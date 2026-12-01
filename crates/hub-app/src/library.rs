@@ -125,7 +125,7 @@ pub struct Entry {
 /// Bump when board colours change: boards are built once and cached, so they keep the colours they were
 /// built with. A new stamp moves the built matches aside (`matches.old-palette`, not deleted) so they
 /// are built again with the current theme constants.
-pub const PALETTE_STAMP: &str = "peacock-1";
+pub const PALETTE_STAMP: &str = "steel-sky-1";
 
 pub fn migrate_palette(root: &Path) {
     let stamp = root.join("palette.stamp");

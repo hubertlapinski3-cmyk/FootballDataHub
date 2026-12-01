@@ -75,7 +75,7 @@ impl App {
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim, hidden: None, selected: None, thumb, crests });
             }
             None => {
-                ui.painter().rect_filled(rect, 10.0, BG_CARD);
+                ui.painter().rect_filled(rect, 10.0, BG_SURFACE);
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board unavailable: rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
@@ -99,12 +99,12 @@ impl App {
 
     /// Sidebar of the computer layouts: brand, the five destinations, and the data status with the weekly update.
     pub fn sidebar(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
-        let (fill, line, idle, ink) = if dark { (BG_CARD, BORDER_SUBTLE, TEXT_SECONDARY, TEXT_PRIMARY) } else { (PRINT_CARD, PRINT_LINE, PRINT_MUTED, BG_BASE) };
+        let (fill, line, idle, ink) = if dark { (BG_SIDEBAR, BORDER_SUBTLE, TEXT_SECONDARY, TEXT_PRIMARY) } else { (LIGHT_SIDEBAR, LIGHT_BORDER, LIGHT_TEXT2, LIGHT_TEXT) };
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
         // brand: the halftone motif and the name
-        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, ACCENT_PRIMARY, 0.9);
+        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, accent(), 0.9);
         ui.painter().text(egui::pos2(rect.left() + 70.0, rect.top() + 46.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
@@ -120,10 +120,10 @@ impl App {
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             let active = i == section;
             if active {
-                ui.painter().rect_filled(r, 6.0, if dark { BG_SELECTED } else { PRINT_CARD_HI });
-                ui.painter().rect_filled(egui::Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), 0.0, ACCENT_PRIMARY);
+                ui.painter().rect_filled(r, 6.0, selected());
+                ui.painter().rect_filled(egui::Rect::from_min_size(r.min, Vec2::new(2.0, r.height())), 0.0, accent());
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, 6.0, if dark { BG_HOVER } else { PRINT_CARD_HI });
+                ui.painter().rect_filled(r, 6.0, if dark { BG_HOVER } else { LIGHT_HOVER });
             }
             let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 28.0, r.center().y), Vec2::splat(22.0)), icon, c);
@@ -151,19 +151,19 @@ impl App {
         f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(11.5)).color(idle));
         if t.running {
             f.add_space(4.0);
-            f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(ACCENT_PRIMARY).desired_height(6.0));
+            f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
             f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(11.5)).color(idle)).truncate());
-            f.label(RichText::new("Updating").font(bold(12.0)).color(ACCENT_PRIMARY));
+            f.label(RichText::new("Pulling matches").font(bold(12.0)).color(accent()));
         } else if due {
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Update now").font(semi(14.0)).color(ON_ACCENT)).fill(ACCENT_PRIMARY).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(14.0)).color(ON_ACCENT)).fill(accent()).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
-            f.label(RichText::new("The weekend's matches are ready").font(body(11.5)).color(ink));
-            f.label(RichText::new("Weekly update").font(bold(12.0)).color(ACCENT_PRIMARY));
+            f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(11.5)).color(ink));
+            f.label(RichText::new("New weekend results").font(bold(12.0)).color(accent()));
         } else if let Some(l) = last {
             f.add_space(4.0);
-            f.label(RichText::new(format!("Weekly update done {l}")).font(body(11.5)).color(idle));
+            f.label(RichText::new(format!("Last pull {l}")).font(body(11.5)).color(idle));
         }
     }
 
@@ -172,7 +172,7 @@ impl App {
     pub fn bottom_nav(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
         let pill = egui::Rect::from_min_max(egui::pos2(rect.left() + 14.0, rect.top() + 8.0), egui::pos2(rect.right() - 14.0, rect.bottom() - 6.0));
         let p = ui.painter();
-        let (fill, line) = if dark { (BG_CARD, BORDER_SUBTLE) } else { (PRINT_CARD, PRINT_LINE) };
+        let (fill, line) = if dark { (BG_SURFACE, BORDER_SUBTLE) } else { (LIGHT_SURFACE, LIGHT_BORDER) };
         p.rect_filled(pill, pill.height() / 2.0, fill);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
         let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
@@ -181,14 +181,14 @@ impl App {
             let r = egui::Rect::from_min_size(egui::pos2(pill.left() + i as f32 * w, pill.top()), Vec2::new(w, pill.height()));
             let resp = ui.interact(r, ui.scope_id().with(("nav", i)), Sense::click());
             let active = cur == target;
-            let idle = if dark { TEXT_SECONDARY } else { PRINT_MUTED };
+            let idle = if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 };
             let c = if active { TEXT_PRIMARY } else { idle };
             let cy = r.center().y - 7.0;
             if active {
                 let d = 44.0;
                 let disc = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(d));
-                ui.painter().circle_filled(disc.center(), d / 2.0, ACCENT_PRIMARY);
-                ui.painter().circle_stroke(disc.center(), d / 2.0, Stroke::new(1.0, ACCENT_PRIMARY));
+                ui.painter().circle_filled(disc.center(), d / 2.0, accent());
+                ui.painter().circle_stroke(disc.center(), d / 2.0, Stroke::new(1.0, accent()));
             }
             let ir = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(22.0));
             crate::screens::browse::draw_icon_col(ui, ir, icon, c);
@@ -208,7 +208,7 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, BG_CARD);
+        ui.painter().rect_filled(rect, 20.0, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
         let sc = self.scenes.get(&self.scene_path(m, board));
         match sc {
@@ -228,7 +228,7 @@ impl App {
                 ui.painter().rect_stroke(inner, 14.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
             }
             None => {
-                ui.painter().rect_filled(inner, 14.0, BG_ELEVATED);
+                ui.painter().rect_filled(inner, 14.0, BG_SIDEBAR);
                 ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "Rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
@@ -236,9 +236,9 @@ impl App {
         let maxw = width - 28.0;
         // both lines stay on one line each: a longer text ends in an ellipsis
         let title_g = one_line(ui, title, semi(14.0), TEXT_PRIMARY, maxw);
-        let badge_g = one_line(ui, badge, body(12.0), ACCENT_PRIMARY, maxw);
+        let badge_g = one_line(ui, badge, body(12.0), accent(), maxw);
         ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
-        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, ACCENT_PRIMARY);
+        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, accent());
         press_overlay(ui, &resp, 20.0, true);
         resp
     }
@@ -248,9 +248,9 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, BG_CARD);
+        ui.painter().rect_filled(rect, 20.0, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        ui.painter().rect_filled(inner, 14.0, BG_ELEVATED);
+        ui.painter().rect_filled(inner, 14.0, BG_SIDEBAR);
         let p = ui.painter().with_clip_rect(inner);
         let c = inner.center();
         let step = 9.0;
@@ -261,14 +261,14 @@ impl App {
                 let d = ((x * x + y * y).sqrt() / 70.0).min(1.0);
                 let r = (1.0 - d) * step * 0.42;
                 if r > 0.5 {
-                    p.circle_filled(egui::pos2(c.x + x, c.y + y), r, Color32::from_rgba_unmultiplied(ACCENT_PRIMARY.r(), ACCENT_PRIMARY.g(), ACCENT_PRIMARY.b(), ((1.0 - d) * 200.0) as u8));
+                    p.circle_filled(egui::pos2(c.x + x, c.y + y), r, Color32::from_rgba_unmultiplied(accent().r(), accent().g(), accent().b(), ((1.0 - d) * 200.0) as u8));
                 }
             }
         }
         p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), head(34.0), TEXT_PRIMARY);
         let tx = rect.left() + 14.0;
         ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(14.0), TEXT_PRIMARY);
-        ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), ACCENT_PRIMARY);
+        ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), accent());
         press_overlay(ui, &resp, 20.0, true);
         resp
     }
@@ -345,7 +345,8 @@ impl App {
     pub fn match_header(&mut self, ui: &mut Ui, m: usize, scope: &str) {
         let entry = self.lib.entries[m].clone();
         let s = &entry.s;
-        let (hc, ac) = (self.team_col(m, 0), self.team_col(m, 1));
+        // series by position: A is the left (home) side, B the right (away) side
+        let (hc, ac) = (series_a(), series_b());
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -354,14 +355,16 @@ impl App {
             let chars = (((w * 0.38 - 44.0) / (bold(14.0).size * 0.72)).floor() as usize).clamp(3, 12);
             ui.allocate_ui_with_layout(Vec2::new(w * 0.38, 40.0), Layout::right_to_left(Align::Center), |ui| {
                 self.crest(ui, m, 0, 30.0);
-                ui.label(RichText::new(fit_name(&s.home, &s.home_short, chars)).font(bold(14.0)).color(hc));
+                ui.label(RichText::new(fit_name(&s.home, &s.home_short, chars)).font(bold(14.0)).color(TEXT_PRIMARY));
+                dot8(ui, hc);
             });
             ui.allocate_ui_with_layout(Vec2::new(w * 0.2, 40.0), Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
                 ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(30.0)).color(TEXT_PRIMARY));
             });
             ui.allocate_ui_with_layout(Vec2::new(w * 0.38, 40.0), Layout::left_to_right(Align::Center), |ui| {
                 self.crest(ui, m, 1, 30.0);
-                ui.label(RichText::new(fit_name(&s.away, &s.away_short, chars)).font(bold(14.0)).color(ac));
+                dot8(ui, ac);
+                ui.label(RichText::new(fit_name(&s.away, &s.away_short, chars)).font(bold(14.0)).color(TEXT_PRIMARY));
             });
         });
         ui.horizontal_wrapped(|ui| {
@@ -378,7 +381,7 @@ impl App {
         let s = &self.lib.entries[m].s;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, 10.0, BG_CARD);
+        p.rect_filled(rect, 10.0, BG_SURFACE);
         let n = s.momentum[0].len().max(2);
         let mx = s.momentum[0].iter().chain(&s.momentum[1]).cloned().fold(0.01f32, f32::max);
         let mid = rect.center().y;
@@ -424,7 +427,7 @@ impl App {
         card(dark).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { ACCENT_PRIMARY } else { sub() }));
+                ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { accent() } else { sub() }));
                 ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }));
             });
             if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
@@ -438,19 +441,19 @@ impl App {
                 let x = rect.left() + 14.0 + i as f32 / (n - 1) as f32 * (rect.width() - 28.0);
                 let done = i < cur || st.step == "done";
                 let active = i == cur && st.running;
-                let c = if done { ACCENT_PRIMARY } else if active { ACCENT_PRIMARY } else { PRINT_LINE };
+                let c = if done { accent() } else if active { accent() } else { LIGHT_BORDER };
                 if i + 1 < n {
                     let x2 = rect.left() + 14.0 + (i + 1) as f32 / (n - 1) as f32 * (rect.width() - 28.0);
-                    p.line_segment([egui::pos2(x, rect.top() + 12.0), egui::pos2(x2, rect.top() + 12.0)], Stroke::new(3.0, if done { ACCENT_PRIMARY } else { PRINT_LINE }));
+                    p.line_segment([egui::pos2(x, rect.top() + 12.0), egui::pos2(x2, rect.top() + 12.0)], Stroke::new(3.0, if done { accent() } else { LIGHT_BORDER }));
                 }
                 p.circle_filled(egui::pos2(x, rect.top() + 12.0), if active { 8.0 } else { 6.0 }, c);
                 // captions only when they fit: at narrow widths or large text the headline names the step
                 if rect.width() / n as f32 >= 62.0 * text_scale_pct() as f32 / 100.0 {
-                    p.text(egui::pos2(x, rect.top() + 34.0), egui::Align2::CENTER_CENTER, *name, body(12.0), if dark { TEXT_SECONDARY } else { PRINT_MUTED });
+                    p.text(egui::pos2(x, rect.top() + 34.0), egui::Align2::CENTER_CENTER, *name, body(12.0), if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 });
                 }
             }
             if st.running {
-                ui.add(egui::ProgressBar::new(st.frac).fill(ACCENT_PRIMARY).desired_height(6.0));
+                ui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
             }
         });
     }
@@ -586,7 +589,13 @@ pub fn shield(ui: &mut Ui, name: &str, size: f32) {
     let (l, r, t, b, c) = (rect.left() + size * 0.12, rect.right() - size * 0.12, rect.top() + size * 0.06, rect.bottom() - size * 0.04, rect.center().x);
     let m = rect.top() + size * 0.58;
     let pts = vec![egui::pos2(l, t), egui::pos2(r, t), egui::pos2(r, m), egui::pos2(c, b), egui::pos2(l, m)];
-    ui.painter().add(egui::Shape::convex_polygon(pts, BG_ELEVATED, Stroke::new(1.2, BORDER_SUBTLE)));
+    ui.painter().add(egui::Shape::convex_polygon(pts, if is_dark() { BG_SURFACE } else { LIGHT_SURFACE }, Stroke::new(1.2, accent())));
     let ini: String = name.split_whitespace().filter(|w| w.chars().count() > 2).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
     ui.painter().text(egui::pos2(c, rect.top() + size * 0.42), egui::Align2::CENTER_CENTER, ini, semi(size * 0.34), TEXT_SECONDARY);
+}
+
+/// An 8px solid dot in a series colour: the only place a side's colour appears next to its name.
+pub fn dot8(ui: &mut Ui, col: Color32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
+    ui.painter().circle_filled(r.center(), 4.0, col);
 }

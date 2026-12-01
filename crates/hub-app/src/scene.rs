@@ -153,7 +153,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
     let mut bg = Mesh::default();
     // translucent violet: the screen backdrop shows through, so boards sit on the same ground as the app
     let top = style::BG_BASE;
-    let bot = style::BG_CARD;
+    let bot = style::BG_SURFACE;
     bg.colored_vertex(rect.left_top(), top);
     bg.colored_vertex(rect.right_top(), top);
     bg.colored_vertex(rect.left_bottom(), bot);
@@ -305,7 +305,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
         if Some(pi) == o.selected {
             if let Some(b) = prim_bounds(p) {
                 let rr = Rect::from_min_max(tp(b.min.x, b.min.y), tp(b.max.x, b.max.y)).expand(5.0);
-                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, ACCENT_PRIMARY), egui::StrokeKind::Outside);
+                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, accent()), egui::StrokeKind::Outside);
             }
         }
     }
@@ -424,7 +424,7 @@ pub fn tooltip(ui: &Ui, anchor: Pos2, text: &str, bounds: Rect) {
     // darkroom tooltip: ink card, emerald indicator dot
     painter.rect_filled(r, 12.0, style::SCRIM);
     painter.rect_stroke(r, 12.0, Stroke::new(1.0, style::BORDER_SUBTLE), egui::StrokeKind::Inside);
-    painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::ACCENT_PRIMARY);
-    painter.circle_filled(anchor, 4.0, ACCENT_PRIMARY);
+    painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::accent());
+    painter.circle_filled(anchor, 4.0, accent());
     painter.galley(pos + Vec2::new(24.0, 9.0), g, TEXT_PRIMARY);
 }

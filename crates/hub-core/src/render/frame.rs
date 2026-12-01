@@ -87,8 +87,8 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     while text_w(title, size, true) > max_w && size > 24.0 {
         size -= 2.0;
     }
-    // HighlightText-style headline: team names inside the sentence carry their colours
-    let runs = highlight_runs(title, &[(c.name(Side::Home), c.col(Side::Home).to_string()), (c.short(Side::Home), c.col(Side::Home).to_string()), (c.name(Side::Away), c.col(Side::Away).to_string()), (c.short(Side::Away), c.col(Side::Away).to_string())]);
+    // team colours never colour text: the headline reads in the text colour
+    let runs = vec![(title.to_string(), theme::TEXT.to_string())];
     s.text_runs(36.0, 88.0, &runs, size, 700, Anchor::Start, HEAD);
     s.t(36.0, 114.0, subtitle, 13.0, 400, theme::MUTED, Anchor::Start);
     // teams + score
@@ -100,8 +100,11 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     crest(s, rx - 20.0, cy, 20.0, &c.crests[1], &c.name(Side::Away), &ac, "crest:1");
     let hn = fit_name(c.m, Side::Home, 15.0, 112.0);
     let an = fit_name(c.m, Side::Away, 15.0, 112.0);
-    s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, &hc, Anchor::End);
-    s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, &ac, Anchor::Start);
+    // names in the text colour; the series dot (A left, B right) is the only colour beside a name
+    s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, theme::TEXT, Anchor::End);
+    s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, theme::TEXT, Anchor::Start);
+    s.circle(rx - 335.0 - text_w(&hn, 15.0, true) - 12.0, cy + 1.0, 4.0, theme::SERIES[0], "none", 0.0, "");
+    s.circle(rx - 160.0 - 12.0, cy + 1.0, 4.0, theme::SERIES[1], "none", 0.0, "");
     let score = format!("{} — {}", c.m.team(Side::Home).score, c.m.team(Side::Away).score);
     s.h(rx - 247.0, cy + 10.0, &score, 30.0, theme::TEXT, Anchor::Middle);
     let scope_s = match scope {
@@ -110,9 +113,9 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
         Scope::Player(t) => format!("PLAYER VIEW · {}", c.name(t).to_uppercase()),
     };
     s.t(rx - 470.0, 104.0, &scope_s, 10.5, 700, theme::MUTED, Anchor::Start);
-    // team-colour rule
-    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, &hc, "");
-    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, &ac, "");
+    // series rule: A left, B right
+    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[0], "");
+    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[1], "");
 }
 
 pub fn footer(s: &mut Svg, _c: &Ctx, how: &str) {

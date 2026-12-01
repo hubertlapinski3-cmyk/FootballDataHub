@@ -6,30 +6,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 
-// Peacock palette: the board layer's single root. Nothing under render/ holds a hex value of its own.
-pub const BG: &str = "#04180C"; // --bg-base
-pub const BG2: &str = "#072414"; // --bg-card
-pub const PANEL: &str = "#072414"; // --bg-card
-pub const PANEL_HI: &str = "#0A2E1C"; // --bg-elevated
-pub const SELECTED: &str = "#003D2E"; // --bg-selected
-pub const LINE: &str = "#1C4A33"; // --border-subtle
-pub const TEXT: &str = "#EAF5EE"; // --text-primary
-pub const MUTED: &str = "#9DBFA9"; // --text-secondary
-pub const GREY: &str = "#9DBFA9";
-pub const FAINT: &str = "#5E8570"; // --text-muted
-pub const PITCH_LINE: &str = "#1C4A33"; // pitch lines stay at --border-subtle
-pub const ACCENT: &str = "#1C988B"; // --accent-primary
-pub const ACCENT_HOVER: &str = "#1C9B88";
-pub const ACCENT_PRESSED: &str = "#0F7B6C";
-pub const LIVE: &str = "#3E5FD9"; // --accent-live
-/// Series order for xG / xA / shot visualisations.
-pub const SERIES: [&str; 5] = ["#1C988B", "#3E5FD9", "#2A157A", "#0F7B6C", "#1C9B88"];
-pub const RATING_LOW: &str = "#D64545";
-pub const RATING_MID: &str = "#E0A83C";
-pub const RATING_HIGH: &str = "#3DBE6B";
-pub const WIN: &str = "#3DBE6B";
-pub const DRAW: &str = "#9DBFA9";
-pub const LOSS: &str = "#D64545";
+// Steel Sky Dark: the board layer's single root. Nothing under render/ holds a hex value of its own.
+pub const BG: &str = "#0F172A"; // --bg-base
+pub const BG2: &str = "#162032"; // --bg-sidebar
+pub const PANEL: &str = "#1E293B"; // --bg-surface
+pub const PANEL_HI: &str = "#334155"; // --bg-hover
+pub const LINE: &str = "#334155"; // --border-subtle
+pub const TEXT: &str = "#F1F5F9"; // --text-primary
+pub const MUTED: &str = "#94A3B8"; // --text-secondary
+pub const GREY: &str = "#94A3B8";
+pub const FAINT: &str = "#64748B"; // muted: large text and labels only
+pub const PITCH_LINE: &str = "#334155"; // pitch lines stay at --border-subtle
+pub const ACCENT: &str = "#38BDF8"; // --accent, also series A
+pub const ACCENT_HOVER: &str = "#7DD3FC";
+pub const LIVE: &str = "#38BDF8";
+/// Series by position: A (left), B (right), then C, D, E.
+pub const SERIES: [&str; 5] = ["#38BDF8", "#F43F5E", "#A78BFA", "#F59E0B", "#2DD4BF"];
+pub const RATING_LOW: &str = "#E11D48";
+pub const RATING_MID: &str = "#F59E0B";
+pub const RATING_HIGH: &str = "#4ADE80";
+pub const WIN: &str = "#4ADE80";
+pub const DRAW: &str = "#94A3B8";
+pub const LOSS: &str = "#E11D48";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb(pub f64, pub f64, pub f64);

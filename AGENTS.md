@@ -27,7 +27,7 @@ compiles to DEX.
 | `crates/hub-app/src/scene.rs` | Native painter for board scenes: tooltips, legend toggles, motion |
 | `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
 | `crates/hub-app/src/bin/screenshot.rs` | Headless screenshot harness: runs the real `App` without a GPU and rasterises in software |
-| `DESIGN.md` | The fixa design system (Print / Darkroom themes, tokens, contrast, type, motif). Read it before any UI change |
+| `DESIGN.md` | Steel Sky design system (dark and light themes, tokens, Visuals mapping, contrast, type). Read it before any UI change |
 | `.github/workflows/android-apk.yml` | CI: tests, then `cargo apk build` → `DataHub-apk` artifact |
 | `.github/workflows/scrape-whoscored.yml` | WhoScored scrape relay (currently blocked by Cloudflare on GitHub runners) |
 

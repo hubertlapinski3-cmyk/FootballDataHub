@@ -336,7 +336,7 @@ impl App {
                 self.toast(&ctx, &format!("Build failed: {e}"));
             }
         }
-        let bg = if dark { style::BG_BASE } else { style::PRINT_SURFACE };
+        let bg = if dark { style::BG_BASE } else { style::LIGHT_BASE };
         let safe = self.safe_rect(&ctx);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(bg).inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
             let full = ui.max_rect();
@@ -384,7 +384,7 @@ impl App {
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
                 egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -32.0]).show(&ctx, |ui| {
-                    egui::Frame::new().fill(style::BG_ELEVATED).stroke(egui::Stroke::new(1.0, style::BORDER_SUBTLE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
+                    egui::Frame::new().fill(style::BG_SIDEBAR).stroke(egui::Stroke::new(1.0, style::BORDER_SUBTLE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
                         ui.set_max_width(360.0);
                         ui.label(egui::RichText::new(msg).color(style::TEXT_PRIMARY));
                     });

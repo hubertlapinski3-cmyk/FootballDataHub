@@ -3,39 +3,59 @@
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
-// ---------------------------------------------------------------- :root (peacock palette, see DESIGN.md)
+// ---------------------------------------------------------------- :root (Steel Sky, see DESIGN.md)
 // The only place in the app crate that holds colour values. Screens use the names below.
 const fn rgb(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
-// surfaces
-pub const BG_BASE: Color32 = rgb(0x04180C); // page background
-pub const BG_CARD: Color32 = rgb(0x072414); // cards, tables, panels
-pub const BG_ELEVATED: Color32 = rgb(0x0A2E1C); // modals, dropdowns, tooltips
-pub const BG_HOVER: Color32 = Color32::from_rgba_premultiplied(3, 24, 22, 51); // #0F7B6C at 20% alpha
-pub const BG_SELECTED: Color32 = rgb(0x003D2E); // selected row, active nav item
-pub const BORDER_SUBTLE: Color32 = rgb(0x1C4A33); // dividers, table lines, card outlines
-// text
-pub const TEXT_PRIMARY: Color32 = rgb(0xEAF5EE);
-pub const TEXT_SECONDARY: Color32 = rgb(0x9DBFA9);
-pub const TEXT_MUTED: Color32 = rgb(0x5E8570); // large text and labels only
-// accents
-pub const ACCENT_PRIMARY: Color32 = rgb(0x1C988B);
-pub const ACCENT_HOVER: Color32 = rgb(0x1C9B88);
-pub const ACCENT_PRESSED: Color32 = rgb(0x0F7B6C);
-pub const NAV_TOP: Color32 = rgb(0x2A157A); // nav bar and page headers only
-pub const NAV_BOTTOM: Color32 = rgb(0x2A1E7A);
-pub const ACCENT_LIVE: Color32 = rgb(0x3E5FD9);
-// series for xG / xA / shots
-pub const SERIES: [Color32; 5] = [rgb(0x1C988B), rgb(0x3E5FD9), rgb(0x2A157A), rgb(0x0F7B6C), rgb(0x1C9B88)];
+/// `top` at `pct` percent over `bottom`, opaque. Computed colours (selected rows) are built with this, not typed.
+const fn mix_channel(t: u8, b: u8, pct: u32) -> u8 {
+    ((t as u32 * pct + b as u32 * (100 - pct) + 50) / 100) as u8
+}
+const fn blend(top: Color32, bottom: Color32, pct: u32) -> Color32 {
+    Color32::from_rgb(mix_channel(top.r(), bottom.r(), pct), mix_channel(top.g(), bottom.g(), pct), mix_channel(top.b(), bottom.b(), pct))
+}
+// dark surfaces
+pub const BG_BASE: Color32 = rgb(0x0F172A); // page canvas
+pub const BG_SIDEBAR: Color32 = rgb(0x162032); // navigation panel, windows and popups, odd table rows
+pub const BG_SURFACE: Color32 = rgb(0x1E293B); // cards, combo boxes, dropdowns, top bar
+pub const BG_HOVER: Color32 = rgb(0x334155); // hover fills
+pub const BG_SELECTED: Color32 = blend(ACCENT, BG_SURFACE, 13); // computed: accent at 13% over surface
+pub const BORDER_SUBTLE: Color32 = rgb(0x334155); // every 1px stroke, divider, bar track edge
+// dark text
+pub const TEXT_PRIMARY: Color32 = rgb(0xF1F5F9);
+pub const TEXT_SECONDARY: Color32 = rgb(0x94A3B8);
+pub const TEXT_MUTED: Color32 = rgb(0x64748B); // large text and labels only
+// dark accent
+pub const ACCENT: Color32 = rgb(0x38BDF8);
+pub const ACCENT_HOVER: Color32 = rgb(0x7DD3FC);
+pub const ON_ACCENT: Color32 = BG_BASE; // dark text on the accent, never white
+// series: A is always left / team A / left player, B always right / team B / right player
+pub const SERIES_A: Color32 = ACCENT;
+pub const SERIES_B: Color32 = rgb(0xF43F5E);
+pub const SERIES_C: Color32 = rgb(0xA78BFA);
+pub const SERIES_D: Color32 = rgb(0xF59E0B);
+pub const SERIES_E: Color32 = rgb(0x2DD4BF);
 // rating scale and results
-pub const RATING_LOW: Color32 = rgb(0xD64545);
-pub const RATING_MID: Color32 = rgb(0xE0A83C);
-pub const RATING_HIGH: Color32 = rgb(0x3DBE6B);
-pub const WIN: Color32 = RATING_HIGH;
-pub const DRAW: Color32 = TEXT_SECONDARY;
-pub const LOSS: Color32 = RATING_LOW;
-// Print theme (light chrome) kept as a separate token set
+pub const RATING_LOW: Color32 = rgb(0xE11D48);
+pub const RATING_MID: Color32 = rgb(0xF59E0B);
+pub const RATING_HIGH: Color32 = rgb(0x4ADE80);
+pub const WIN: Color32 = rgb(0x4ADE80);
+pub const DRAW: Color32 = rgb(0x94A3B8);
+pub const LOSS: Color32 = rgb(0xE11D48);
+// light theme
+pub const LIGHT_BASE: Color32 = rgb(0xF8FAFC);
+pub const LIGHT_SIDEBAR: Color32 = rgb(0xF1F5F9);
+pub const LIGHT_SURFACE: Color32 = rgb(0xE2E8F0);
+pub const LIGHT_HOVER: Color32 = rgb(0xCBD5E1);
+pub const LIGHT_BORDER: Color32 = rgb(0xCBD5E1);
+pub const LIGHT_TEXT: Color32 = rgb(0x0F172A);
+pub const LIGHT_TEXT2: Color32 = rgb(0x475569);
+pub const LIGHT_MUTED: Color32 = rgb(0x64748B);
+pub const LIGHT_ACCENT: Color32 = rgb(0x0284C7);
+pub const LIGHT_SERIES_B: Color32 = rgb(0xE11D48);
+pub const LIGHT_SELECTED: Color32 = blend(LIGHT_ACCENT, LIGHT_SURFACE, 13);
+// Print theme (unchanged token set, not wired to the theme switch)
 pub const PRINT_SURFACE: Color32 = rgb(0xF5F3EE);
 pub const PRINT_CARD: Color32 = rgb(0xE9EFEA);
 pub const PRINT_CARD_HI: Color32 = rgb(0xDCE7DF);
@@ -43,10 +63,41 @@ pub const PRINT_MUTED: Color32 = rgb(0x4F5F56);
 pub const PRINT_LINE: Color32 = rgb(0xC9D6CD);
 pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(3, 20, 10, 240);
-pub const ON_ACCENT: Color32 = BG_BASE; // dark text on teal, never white
+pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(9, 14, 25, 240);
 pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
 pub const BUTTON_RADIUS: u8 = 6;
+
+static THEME_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// True while the dark theme is the one applied (set by `apply_visuals`).
+pub fn is_dark() -> bool {
+    THEME_DARK.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Accent of the applied theme: links, primary buttons, active chips, live badges.
+pub fn accent() -> Color32 {
+    if is_dark() { ACCENT } else { LIGHT_ACCENT }
+}
+/// Series A (left / team A / left player) of the applied theme.
+pub fn series_a() -> Color32 {
+    accent()
+}
+/// Series B (right / team B / right player) of the applied theme.
+pub fn series_b() -> Color32 {
+    if is_dark() { SERIES_B } else { LIGHT_SERIES_B }
+}
+/// Series by position: 0 = A (left), 1 = B (right), then C, D, E.
+pub fn series(i: usize) -> Color32 {
+    match i {
+        0 => series_a(),
+        1 => series_b(),
+        2 => SERIES_C,
+        3 => SERIES_D,
+        _ => SERIES_E,
+    }
+}
+/// Selected row / active nav fill of the applied theme (computed accent blend).
+pub fn selected() -> Color32 {
+    if is_dark() { BG_SELECTED } else { LIGHT_SELECTED }
+}
 
 /// A token at a given alpha (0-255).
 pub fn alpha(c: Color32, a: u8) -> Color32 {
@@ -64,10 +115,10 @@ pub fn rating_col(pct: f64) -> Color32 {
     }
 }
 
-/// Zebra row: odd rows sit on the card colour over the base page.
+/// Zebra row: even rows are the page canvas, odd rows the sidebar tone.
 pub fn zebra(ui: &Ui, r: egui::Rect, i: usize) {
     if i % 2 == 1 {
-        ui.painter().rect_filled(r, 0.0, BG_CARD);
+        ui.painter().rect_filled(r, 0.0, if is_dark() { BG_SIDEBAR } else { LIGHT_SIDEBAR });
     }
 }
 
@@ -81,18 +132,6 @@ pub fn result_badge(ui: &mut Ui, goals_for: u32, goals_against: u32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(28.0, 22.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, 38));
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, semi(12.0), c);
-}
-
-/// 180deg gradient NAV_TOP -> NAV_BOTTOM. Navigation bars and page headers only.
-pub fn nav_gradient(ui: &Ui, rect: egui::Rect) {
-    let mut m = egui::Mesh::default();
-    m.colored_vertex(rect.left_top(), NAV_TOP);
-    m.colored_vertex(rect.right_top(), NAV_TOP);
-    m.colored_vertex(rect.right_bottom(), NAV_BOTTOM);
-    m.colored_vertex(rect.left_bottom(), NAV_BOTTOM);
-    m.add_triangle(0, 1, 2);
-    m.add_triangle(0, 2, 3);
-    ui.painter().add(egui::Shape::mesh(m));
 }
 
 static FORCE_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -205,46 +244,46 @@ pub fn body(size: f32) -> FontId {
 /// "Visuals mapping"). Both themes are always set, so a theme egui picks on its own never shows egui defaults.
 pub fn visuals(dark: bool) -> egui::Visuals {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    let (base, card, elevated, line, text, text2) = if dark {
-        (BG_BASE, BG_CARD, BG_ELEVATED, BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY)
+    let (base, sidebar, surface, hover, border, text, text2, acc, on_acc) = if dark {
+        (BG_BASE, BG_SIDEBAR, BG_SURFACE, BG_HOVER, BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY, ACCENT, ON_ACCENT)
     } else {
-        (PRINT_SURFACE, PRINT_CARD, PRINT_CARD_HI, PRINT_LINE, BG_BASE, PRINT_MUTED)
+        (LIGHT_BASE, LIGHT_SIDEBAR, LIGHT_SURFACE, LIGHT_HOVER, LIGHT_BORDER, LIGHT_TEXT, LIGHT_TEXT2, LIGHT_ACCENT, LIGHT_BASE)
     };
     v.panel_fill = base; // CentralPanel, SidePanel, TopBottomPanel
-    v.window_fill = elevated; // Window, popups, menus, dropdown lists
-    v.extreme_bg_color = card; // text edits, scroll tracks, slider troughs
-    v.text_edit_bg_color = Some(card);
-    v.faint_bg_color = card; // striped rows
-    v.code_bg_color = elevated;
-    v.window_stroke = Stroke::new(1.0, line);
+    v.window_fill = sidebar; // Window, popups, menus
+    v.extreme_bg_color = surface; // text edits, scroll tracks, slider troughs
+    v.text_edit_bg_color = Some(surface);
+    v.faint_bg_color = surface; // striped rows
+    v.code_bg_color = surface;
+    v.window_stroke = Stroke::new(1.0, border);
     v.window_shadow = Shadow::NONE;
     v.popup_shadow = Shadow::NONE;
     v.override_text_color = Some(text);
-    v.hyperlink_color = ACCENT_PRIMARY;
+    v.hyperlink_color = acc;
     v.warn_fg_color = RATING_MID;
     v.error_fg_color = RATING_LOW;
-    v.selection.bg_fill = ACCENT_PRIMARY;
-    v.selection.stroke = Stroke::new(1.0, ON_ACCENT);
+    v.selection.bg_fill = alpha(acc, 56); // accent at 22%
+    v.selection.stroke = Stroke::new(1.0, acc);
     let w = &mut v.widgets;
-    w.noninteractive.bg_fill = card;
-    w.noninteractive.weak_bg_fill = card;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, line);
+    w.noninteractive.bg_fill = base;
+    w.noninteractive.weak_bg_fill = surface;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, border);
     w.noninteractive.fg_stroke = Stroke::new(1.0, text2);
-    w.inactive.bg_fill = card;
-    w.inactive.weak_bg_fill = card;
-    w.inactive.bg_stroke = Stroke::new(1.0, line);
+    w.inactive.bg_fill = surface;
+    w.inactive.weak_bg_fill = surface;
+    w.inactive.bg_stroke = Stroke::new(1.0, border);
     w.inactive.fg_stroke = Stroke::new(1.0, text);
-    w.hovered.bg_fill = if dark { BG_HOVER } else { card };
-    w.hovered.weak_bg_fill = w.hovered.bg_fill;
-    w.hovered.bg_stroke = Stroke::new(1.0, ACCENT_PRIMARY);
+    w.hovered.bg_fill = hover;
+    w.hovered.weak_bg_fill = hover;
+    w.hovered.bg_stroke = Stroke::new(1.0, acc);
     w.hovered.fg_stroke = Stroke::new(1.5, text);
-    w.active.bg_fill = ACCENT_PRESSED;
-    w.active.weak_bg_fill = ACCENT_PRESSED;
-    w.active.bg_stroke = Stroke::new(1.0, ACCENT_PRESSED);
-    w.active.fg_stroke = Stroke::new(2.0, text);
-    w.open.bg_fill = if dark { BG_SELECTED } else { card };
+    w.active.bg_fill = acc;
+    w.active.weak_bg_fill = acc;
+    w.active.bg_stroke = Stroke::new(1.0, acc);
+    w.active.fg_stroke = Stroke::new(2.0, on_acc);
+    w.open.bg_fill = if dark { BG_SELECTED } else { LIGHT_SELECTED };
     w.open.weak_bg_fill = w.open.bg_fill;
-    w.open.bg_stroke = Stroke::new(1.0, line);
+    w.open.bg_stroke = Stroke::new(1.0, border);
     for x in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
         x.corner_radius = CornerRadius::same(BUTTON_RADIUS);
     }
@@ -252,6 +291,7 @@ pub fn visuals(dark: bool) -> egui::Visuals {
 }
 
 pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
+    THEME_DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
     ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
     ctx.set_visuals_of(egui::Theme::Light, visuals(false));
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
@@ -268,95 +308,89 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
 
 pub fn card(dark: bool) -> Frame {
     Frame::new()
-        .fill(if dark { BG_CARD } else { PRINT_CARD })
+        .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .shadow(Shadow::NONE)
-        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
+        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
 }
 
-/// Card on dark surfaces: flat fill, 1px subtle border (no translucency, no shadow).
+/// Card on the applied theme: flat fill, 1px border (no translucency, no shadow).
 pub fn glass() -> Frame {
-    Frame::new()
-        .fill(BG_CARD)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(12))
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+    card(is_dark()).inner_margin(Margin::same(12))
 }
 
 /// Pressed-state feedback for custom tappable surfaces (no layout shift).
 pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
+    let _ = dark;
     if r.is_pointer_button_down_on() {
-        ui.painter().rect_filled(r.rect, radius, if dark { alpha(TEXT_PRIMARY, 22) } else { alpha(ACCENT_PRIMARY, 26) });
+        ui.painter().rect_filled(r.rect, radius, alpha(accent(), 38));
     } else if r.hovered() {
-        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, if dark { alpha(ACCENT_PRIMARY, 110) } else { alpha(ACCENT_PRIMARY, 80) }), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, accent()), egui::StrokeKind::Inside);
     }
 }
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (ACCENT_PRIMARY, ON_ACCENT) } else if lt() { (BG_ELEVATED, TEXT_SECONDARY) } else { (PRINT_CARD_HI, PRINT_MUTED) };
+    let (fill, text) = if enabled { (accent(), if is_dark() { ON_ACCENT } else { LIGHT_BASE }) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
     let btn = egui::Button::new(RichText::new(label).font(semi(16.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add_enabled(enabled, btn).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
-    let c = if dark { TEXT_PRIMARY } else { BG_BASE };
+    let c = if dark { TEXT_PRIMARY } else { LIGHT_TEXT };
     let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add(btn).clicked()
 }
 
-/// Selectable chip; active chips use the primary purple.
+/// Selectable chip, the one chip style: inactive is surface fill, 1px border, secondary text; active is the
+/// accent fill with bold dark text and no border.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
-    let (fill, text, stroke) = if active {
-        (ACCENT_PRIMARY, ON_ACCENT, Stroke::NONE)
+    let (fill, text, stroke, font) = if active {
+        (accent(), if dark { ON_ACCENT } else { LIGHT_BASE }, Stroke::NONE, bold(12.5))
     } else if dark {
-        (Color32::TRANSPARENT, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE))
+        (BG_SURFACE, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE), semi(12.5))
     } else {
-        (Color32::TRANSPARENT, PRINT_MUTED, Stroke::new(1.0, PRINT_LINE))
+        (LIGHT_SURFACE, LIGHT_TEXT2, Stroke::new(1.0, LIGHT_BORDER), semi(12.5))
     };
-    let btn = egui::Button::new(RichText::new(label).font(semi(12.5)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(font).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add(btn).clicked()
 }
 
 /// Static metric chip, e.g. "npxG 2.51 – 1.30".
 pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
     Frame::new()
-        .fill(if dark { BG_CARD } else { PRINT_CARD_HI })
-        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
-        .corner_radius(CornerRadius::same(12))
+        .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
+        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
+        .corner_radius(CornerRadius::same(BUTTON_RADIUS))
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new(label).font(semi(11.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
-                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }).extra_letter_spacing(-0.3));
+                ui.label(RichText::new(label).font(semi(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
+                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }).extra_letter_spacing(-0.3));
             });
         });
 }
 
-/// Shared definition chip: a reconciled definition label shown next to a number.
+/// Definition of a metric: plain secondary text, 11px, indented under the metric. No box.
 pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
-    Frame::new()
-        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(8, 4))
-        .show(ui, |ui| {
-            ui.label(RichText::new(format!("Definition: {text}")).font(body(12.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
-        });
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        ui.label(RichText::new(text).font(body(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
+    });
 }
 
-/// Top bar with a back arrow; returns true when back was pressed.
+/// Top bar with a back arrow; returns true when back was pressed. Flat surface, 1px bottom border.
 pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
     let mut back = false;
     let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 52.0));
-    if dark {
-        nav_gradient(ui, band);
-    }
+    let (fill, line, c) = if dark { (BG_SURFACE, BORDER_SUBTLE, TEXT_PRIMARY) } else { (LIGHT_SURFACE, LIGHT_BORDER, LIGHT_TEXT) };
+    ui.painter().rect_filled(band, 0.0, fill);
+    ui.painter().line_segment([band.left_bottom(), band.right_bottom()], Stroke::new(1.0, line));
     ui.horizontal(|ui| {
         ui.set_min_height(52.0);
-        let c = if dark { TEXT_PRIMARY } else { BG_BASE };
         let r = back_button(ui, c);
         if r.clicked() {
             back = true;
@@ -384,7 +418,7 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y + 7.0)], st);
     if resp.has_focus() {
-        p.circle_stroke(k, 22.0, Stroke::new(2.0, ACCENT_PRIMARY));
+        p.circle_stroke(k, 22.0, Stroke::new(2.0, accent()));
     }
     resp.on_hover_text("Back")
 }
@@ -395,10 +429,9 @@ pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     ui.add_space(8.0);
 }
 
-/// Screen backdrop for dark surfaces: flat `BG_BASE` with the halftone motif top right (no gradient, no glow).
+/// Screen backdrop: the flat page canvas of the applied theme. No gradient, no texture.
 pub fn backdrop(ui: &Ui, rect: egui::Rect) {
-    ui.painter().rect_filled(rect, 0.0, BG_BASE);
-    halftone(ui, egui::pos2(rect.right() - 30.0, rect.top() + 70.0), 170.0, ACCENT_PRIMARY, 0.55);
+    ui.painter().rect_filled(rect, 0.0, if is_dark() { BG_BASE } else { LIGHT_BASE });
 }
 
 /// Halftone / dot-matrix disc: the fixa signature motif. Dots shrink toward the edge.
@@ -439,7 +472,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
             let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(15.0)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, 48.0)));
             if on {
                 let y = r.rect.bottom() - 4.0;
-                ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, ACCENT_PRIMARY));
+                ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, accent()));
             }
             if r.clicked() {
                 hit = Some(i);
@@ -450,12 +483,10 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
 }
 
 
-/// Monogram disc used when no crest image is available.
+/// Mark used when no crest image is available. Team colour is data, not chrome: the mark is a neutral shield.
 pub fn monogram(ui: &mut Ui, name: &str, col: Color32, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    ui.painter().circle_filled(rect.center(), size / 2.0, col);
-    let ini: String = name.split_whitespace().filter(|w| w.len() > 2 || name.split_whitespace().count() == 1).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, ini, head(size * 0.5), on(col));
+    let _ = col;
+    crate::screens::shield(ui, name, size);
 }
 
 /// Fit a team name by width: full -> short -> abbreviation -> 3-letter code. Never truncate mid-word.
@@ -485,13 +516,47 @@ mod palette_tests {
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
+    /// CIE L* of an sRGB colour.
+    fn lstar(c: Color32) -> f32 {
+        let y = luminance(c);
+        if y > 0.008856 { 116.0 * y.cbrt() - 16.0 } else { 903.3 * y }
+    }
     #[test]
-    fn peacock_contrast_targets() {
+    fn steel_sky_dark_contrast_targets() {
         assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 7.0);
         assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 4.5);
-        assert!(contrast(ON_ACCENT, ACCENT_PRIMARY) >= 4.5);
+        assert!(contrast(TEXT_SECONDARY, BG_SURFACE) >= 4.5);
+        assert!(contrast(ON_ACCENT, ACCENT) >= 4.5, "chip and button text on the accent");
         for c in [RATING_LOW, RATING_MID, RATING_HIGH, WIN, LOSS, DRAW] {
-            assert!(contrast(c, BG_CARD) >= 3.0, "{c:?}");
+            assert!(contrast(c, BG_SURFACE) >= 3.0, "{c:?}");
         }
+    }
+    #[test]
+    fn light_theme_text_secondary_on_both_surfaces() {
+        assert!(contrast(LIGHT_TEXT2, LIGHT_BASE) >= 4.5);
+        assert!(contrast(LIGHT_TEXT2, LIGHT_SURFACE) >= 4.5);
+        assert!(contrast(LIGHT_TEXT, LIGHT_BASE) >= 7.0);
+    }
+    #[test]
+    fn win_and_loss_differ_in_lightness() {
+        let gap = lstar(WIN) - lstar(LOSS);
+        assert!(gap >= 25.0, "L* gap {gap}");
+        assert!((lstar(WIN) - 79.0).abs() < 4.0 && (lstar(LOSS) - 49.0).abs() < 5.0, "{} {}", lstar(WIN), lstar(LOSS));
+    }
+    #[test]
+    fn selected_is_a_computed_blend_distinct_from_hover() {
+        assert_ne!(BG_SELECTED, BG_HOVER);
+        assert_ne!(LIGHT_SELECTED, LIGHT_HOVER);
+        assert!(contrast(TEXT_PRIMARY, BG_SELECTED) >= 4.5);
+        assert!(contrast(LIGHT_TEXT, LIGHT_SELECTED) >= 4.5);
+        // about #223C54: 13% of the accent over the surface
+        let c = BG_SELECTED;
+        assert!((c.r() as i32 - 0x22).abs() <= 2 && (c.g() as i32 - 0x3C).abs() <= 2 && (c.b() as i32 - 0x54).abs() <= 3, "{c:?}");
+    }
+    #[test]
+    fn series_a_is_left_and_b_is_right() {
+        assert_eq!(SERIES_A, ACCENT);
+        assert_ne!(SERIES_A, SERIES_B);
+        assert!(contrast(SERIES_A, BG_SURFACE) >= 3.0 && contrast(SERIES_B, BG_SURFACE) >= 3.0);
     }
 }

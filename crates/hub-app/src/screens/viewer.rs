@@ -25,7 +25,7 @@ impl App {
         // inspector: how to read the board and where its numbers come from
         let how = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.how.clone()).unwrap_or_default();
         let panel = Rect::from_min_max(egui::pos2(full.right() - insp_w, full.top() + 8.0), egui::pos2(full.right(), full.bottom() - 8.0));
-        ui.painter().rect_filled(panel, 20.0, BG_CARD);
+        ui.painter().rect_filled(panel, 20.0, BG_SURFACE);
         let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink(18.0)));
         pui.label(RichText::new("Inspector").font(head(22.0)).color(TEXT_PRIMARY));
         pui.add_space(6.0);
@@ -73,7 +73,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(&meta.title).font(head(size)).color(TEXT_PRIMARY)).truncate());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if show_fill && ui.add(egui::Button::new(RichText::new(if self.viewer.zoom > 1.01 { "Fit" } else { "Fill" }).font(semi(14.0)).color(ACCENT_PRIMARY)).fill(Color32::TRANSPARENT).min_size(Vec2::splat(48.0))).clicked() {
+                    if show_fill && ui.add(egui::Button::new(RichText::new(if self.viewer.zoom > 1.01 { "Fit" } else { "Fill" }).font(semi(14.0)).color(accent())).fill(Color32::TRANSPARENT).min_size(Vec2::splat(48.0))).clicked() {
                         // ease to the new zoom (see the animation step below) instead of snapping
                         self.viewer.target_zoom = Some(if self.viewer.zoom > 1.01 { 1.0 } else { fill_zoom });
                         self.viewer.target_pan = Vec2::ZERO;
@@ -81,7 +81,7 @@ impl App {
                     }
                     let icon_btn = |ui: &mut Ui, kind: &str, id: &str| -> bool {
                         let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
-                        let c = if resp.is_pointer_button_down_on() { TEXT_PRIMARY } else { ACCENT_PRIMARY };
+                        let c = if resp.is_pointer_button_down_on() { TEXT_PRIMARY } else { accent() };
                         crate::screens::browse::draw_icon_col(ui, Rect::from_center_size(r.center(), Vec2::splat(24.0)), kind, c);
                         let _ = id;
                         resp.clicked()
@@ -288,7 +288,7 @@ impl App {
                 }
             }
             None => {
-                child.painter().rect_filled(rect, 8.0, BG_CARD);
+                child.painter().rect_filled(rect, 8.0, BG_SURFACE);
                 child.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board data missing: rebuild this match", body(13.0), TEXT_SECONDARY);
             }
         }
@@ -305,7 +305,7 @@ impl App {
         let p = self.lib.entries[m].dir.join("boards").join(format!("{board}.manifest.json"));
         let v: serde_json::Value = std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let sheet = Rect::from_min_max(egui::pos2(full.left(), full.top() + full.height() * 0.35), full.max);
-        ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_ELEVATED);
+        ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_SIDEBAR);
         ui.painter().line_segment([sheet.left_top() + Vec2::new(sheet.width() / 2.0 - 24.0, 10.0), sheet.left_top() + Vec2::new(sheet.width() / 2.0 + 24.0, 10.0)], Stroke::new(4.0, BORDER_SUBTLE));
         let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink(16.0)));
         su.add_space(12.0);
@@ -331,7 +331,7 @@ impl App {
             if !how.is_empty() {
                 ui.label(RichText::new("How to read").font(bold(12.0)).color(TEXT_SECONDARY));
                 ui.label(RichText::new(how).font(body(14.0)).color(TEXT_PRIMARY));
-                ui.label(RichText::new(if docked { "Scroll or pinch to zoom, click a mark for details, click a legend entry to hide it" } else { "Pinch to zoom, tap a mark for details, tap a legend entry to hide it" }).font(body(12.0)).color(ACCENT_PRIMARY));
+                ui.label(RichText::new(if docked { "Scroll or pinch to zoom, click a mark for details, click a legend entry to hide it" } else { "Pinch to zoom, tap a mark for details, tap a legend entry to hide it" }).font(body(12.0)).color(accent()));
                 ui.add_space(8.0);
             }
             row(ui, "board", v["board"].as_str().unwrap_or(board).to_string());
@@ -354,7 +354,7 @@ impl App {
             ui.label(RichText::new("Consistency gates").font(bold(12.0)).color(TEXT_SECONDARY));
             for c in v["checks"].as_array().cloned().unwrap_or_default() {
                 let ok = c["ok"].as_bool().unwrap_or(false);
-                ui.label(RichText::new(format!("{}: {}: {}", if ok { "Pass" } else { "Fail" }, c["name"].as_str().unwrap_or(""), c["detail"].as_str().unwrap_or(""))).font(body(12.0)).color(if ok { ACCENT_PRIMARY } else { RATING_LOW }));
+                ui.label(RichText::new(format!("{}: {}: {}", if ok { "Pass" } else { "Fail" }, c["name"].as_str().unwrap_or(""), c["detail"].as_str().unwrap_or(""))).font(body(12.0)).color(if ok { accent() } else { RATING_LOW }));
             }
     }
 
@@ -398,7 +398,7 @@ impl App {
         if ui.interact(scrim, ui.scope_id().with("export_scrim"), Sense::click()).clicked() {
             self.viewer.show_export = false;
         }
-        ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_ELEVATED);
+        ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_SIDEBAR);
         ui.painter().line_segment([sheet.left_top() + Vec2::new(sheet.width() / 2.0 - 24.0, 10.0), sheet.left_top() + Vec2::new(sheet.width() / 2.0 + 24.0, 10.0)], Stroke::new(4.0, BORDER_SUBTLE));
         let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(Vec2::new(16.0, 0.0))));
         su.add_space(24.0);

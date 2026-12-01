@@ -17,7 +17,7 @@ const CELL_W: f32 = 76.0;
 
 /// Colour of the season wedges and the average-position disc.
 fn accent_hex() -> String {
-    format!("#{:02X}{:02X}{:02X}", ACCENT_PRIMARY.r(), ACCENT_PRIMARY.g(), ACCENT_PRIMARY.b())
+    format!("#{:02X}{:02X}{:02X}", accent().r(), accent().g(), accent().b())
 }
 
 /// "FW" badge colours stay in the neutral ramp: the role is a label, not a team.
@@ -46,7 +46,7 @@ impl App {
     /// `dark`: the screen is always Darkroom (Players, Scout); the Matches screen follows the theme.
     fn search_box(ui: &mut Ui, text: &mut String, hint: &str, dark: bool) {
         let w = ui.available_width();
-        let (fill, ink, muted) = if dark { (BG_ELEVATED, TEXT_PRIMARY, TEXT_SECONDARY) } else { (PRINT_CARD_HI, BG_BASE, PRINT_MUTED) };
+        let (fill, ink, muted) = if dark { (BG_SIDEBAR, TEXT_PRIMARY, TEXT_SECONDARY) } else { (LIGHT_HOVER, BG_BASE, LIGHT_TEXT2) };
         egui::Frame::new().fill(fill).corner_radius(24).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
             ui.set_width(w - 32.0);
             ui.add_sized([w - 32.0, 48.0], egui::TextEdit::singleline(text).hint_text(RichText::new(hint).color(muted)).frame(egui::Frame::NONE).text_color(ink).font(body(15.0)).align(egui::Align2::LEFT_CENTER));
@@ -89,7 +89,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} v {}", m.home, m.away)).font(body(12.0)).color(sub())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
-            let (txt, col) = if saved { ("On device".to_string(), if lt() { ACCENT_PRIMARY } else { BG_SELECTED }) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
+            let (txt, col) = if saved { ("On device".to_string(), accent()) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
             ui.label(RichText::new(txt).font(semi(12.0)).color(col));
         }));
         let resp = r.response.interact(Sense::click());
@@ -160,12 +160,12 @@ impl App {
             "all matches" => "Downloading all matches",
             "setup" => "Setting up",
             other => other,
-        }).font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
+        }).font(bold(13.0)).color(accent()));
         if !t.label.is_empty() {
             ui.add(egui::Label::new(RichText::new(&t.label).font(body(12.0)).color(sub())).truncate());
         }
         let frac = if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 };
-        ui.add(egui::ProgressBar::new(frac).fill(ACCENT_PRIMARY).desired_height(6.0));
+        ui.add(egui::ProgressBar::new(frac).fill(accent()).desired_height(6.0));
         if t.total > 0 {
             ui.label(RichText::new(format!("{} of {}", t.done, t.total)).font(body(12.0)).color(sub()));
         }
@@ -189,15 +189,15 @@ impl App {
             if t.running {
                 self.task_progress(ui, &t);
             } else if due {
-                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
-                ui.label(RichText::new("The weekend's matches are ready. This fetches the league matches played since the last update and any Champions League, Europa League or Conference League matches, each kept apart.").font(body(13.0)).color(fg()));
-                if cta(ui, "Update now", true) {
+                ui.label(RichText::new("New weekend results").font(bold(13.0)).color(accent()));
+                ui.label(RichText::new("Pull the league matches played since your last update, plus any Champions League, Europa League or Conference League ties. UEFA matches stay out of the league percentiles.").font(body(13.0)).color(fg()));
+                if cta(ui, "Pull weekend matches", true) {
                     self.start_weekly(&ctx);
                 }
             } else {
-                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
+                ui.label(RichText::new("Weekend results").font(bold(13.0)).color(accent()));
                 let when = last.map(|d| d.format("%a %-d %b").to_string()).unwrap_or_else(|| "never".into());
-                ui.label(RichText::new(format!("Last update {when}")).font(body(13.0)).color(fg()));
+                ui.label(RichText::new(format!("Last pull {when}")).font(body(13.0)).color(fg()));
                 if let Some(s) = &t.summary {
                     ui.label(RichText::new(s).font(body(12.0)).color(sub()));
                 }
@@ -389,8 +389,8 @@ impl App {
                     pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.56), g2, TEXT_SECONDARY);
                     // role badge
                     let br = egui::Rect::from_min_size(egui::pos2(r.right() - bw - 4.0, r.top() + row_h * 0.14), Vec2::new(bw, bh));
-                    pt.rect_filled(br, bh / 2.0, BG_ELEVATED);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), ACCENT_PRIMARY);
+                    pt.rect_filled(br, bh / 2.0, BG_SIDEBAR);
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), accent());
                     if resp.clicked() {
                         open = Some(p.id);
                     }
@@ -578,8 +578,8 @@ impl App {
                     let gw = g.size().x;
                     pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                     let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
-                    pt.rect_filled(br, 9.0, BG_ELEVATED);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), ACCENT_PRIMARY);
+                    pt.rect_filled(br, 9.0, BG_SIDEBAR);
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), accent());
                     x += widths[0];
                     let crest_r = egui::Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 10.0), Vec2::splat(20.0));
                     {

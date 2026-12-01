@@ -1,5 +1,6 @@
-//! Palette regression: no source file may carry a literal of a previous palette, in hex or in decimal
-//! (r, g, b) form. Colours come from `style.rs` tokens (app) and `theme.rs` constants (boards).
+//! Palette regression: no source file may carry a literal of a previous palette (blue-grey, emerald, violet,
+//! peacock), in hex, 0x or decimal (r, g, b) form, case-insensitive. Colours come from `style.rs` tokens (app)
+//! and `theme.rs` constants (boards).
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,15 @@ const OLD: &[&str] = &[
     "0B1510", "0F1C15", "12211A", "1A2E24", "24382D", "A3B3AA", "6BA68B", "145A3D", "1C7C54", "C5DFD2", // emerald Darkroom
     "0B0A12", "0F0C15", "1A1422", "2A2633", "CFCDD8", "9A98A6", // violet Darkroom
 ];
+
+/// The peacock palette (previous theme), including its rating and result values.
+const PEACOCK: &[&str] = &[
+    "04180C", "072414", "0A2E1C", "1C4A33", "1C988B", "1C9B88", "0F7B6C", "003D2E", "003302", "2A157A", "2A1E7A", "3E5FD9", "EAF5EE", "9DBFA9", "5E8570", // surfaces, accents, text
+    "D64545", "E0A83C", "3DBE6B", // rating and win/draw/loss
+];
+
+/// Files that declare the forbidden lists themselves: skipped by the scan.
+const DECLARES_LISTS: &[&str] = &["palette.rs"];
 
 fn rgb_of(hex: &str) -> [u8; 3] {
     let p = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
@@ -24,7 +34,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             if !matches!(name, "target" | "fixtures" | "data" | "node_modules" | ".git") {
                 walk(&p, out);
             }
-        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("rs" | "py" | "sh" | "yml" | "toml" | "java" | "html" | "css" | "json")) && name != "palette.rs" {
+        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("rs" | "py" | "sh" | "yml" | "toml" | "java" | "html" | "css" | "json")) && !DECLARES_LISTS.contains(&name) {
             out.push(p);
         }
     }
@@ -75,7 +85,7 @@ fn no_previous_palette_literals() {
         let Ok(text) = std::fs::read_to_string(f) else { continue };
         for (n, line) in text.lines().enumerate() {
             let low = line.to_lowercase();
-            for old in OLD {
+            for old in OLD.iter().chain(PEACOCK.iter()) {
                 let lo = old.to_lowercase();
                 let [r, g, b] = rgb_of(old);
                 let hexform = format!("0x{r:02x}, 0x{g:02x}, 0x{b:02x}");
