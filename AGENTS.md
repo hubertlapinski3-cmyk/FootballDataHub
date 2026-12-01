@@ -1,6 +1,6 @@
 # Agent notes: Data Hub
 
-This is a **Rust workspace**. There is no Gradle, Kotlin or Jetpack Compose: do not look for `Theme.kt`, `build.gradle`,
+This is a **Rust workspace**. Primary target: the MacBook app (macOS desktop). Android is a side project, iOS planned (`docs/PLATFORMS.md`). Layouts adapt by window width: Compact <720 pt (phone), Regular 720-1119, Wide >=1120 (`crates/hub-app/src/layout.rs`). A new screen needs a Wide variant using `layout::columns` and `App::in_column`; check it with `SHOT_PRESET=mbp14|mbp16|mbp13|mbp15` and in Compact (`SHOT_W=412`). There is no Gradle, Kotlin or Jetpack Compose: do not look for `Theme.kt`, `build.gradle`,
 `./gradlew` or Compose Previews. The only Java is one WebView helper (`WebFetch.java`) that a script
 compiles to DEX.
 

@@ -559,6 +559,11 @@ pub fn default_data_dir() -> PathBuf {
             return home.join("Library").join("Application Support").join("Data Hub");
         }
     }
+    if cfg!(target_os = "windows") {
+        if let Some(app) = std::env::var_os("APPDATA") {
+            return PathBuf::from(app).join("Data Hub");
+        }
+    }
     PathBuf::from("datahub_data")
 }
 
