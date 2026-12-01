@@ -80,6 +80,25 @@ these and never bundles raw matches.
 5. Test fixture: `crates/hub-core/tests/fixtures/scout/` (synthetic clubs and players, one real packet). Regenerate
    with `cargo test -p hub-core --test scout regenerate_fixture -- --ignored` after changing `METRICS`.
 
+## macOS app, weekly update and the Champions League
+
+- The desktop binary (`datahub`) is the Mac app. `scripts/build_macos.sh` (run on a Mac, or by `macos-app.yml` on
+  a macOS runner) makes `Data Hub.app` (Apple silicon + Intel, ad-hoc signed, not notarised: right-click > Open
+  the first time) and `DataHub.dmg`; the ingest scripts travel inside the bundle (`Contents/Resources/scripts`).
+  On a Mac the data folder is `~/Library/Application Support/Data Hub`. The window is a phone column centred at
+  560 pt (`DESKTOP_COLUMN`). This sandbox cannot build or run the Mac bundle: only CI or a Mac can.
+- Two sources (Settings > League data, `prefs.data_mode`): `download` reads the `data-catalog` branch
+  (`<data>/catalog/`); `mac` runs the ingest on the Mac (`local_ingest.rs`: `scripts/ingest_leagues.py` with the
+  installed Chrome, then `matchhub::ingest` in-process, writing the data-branch layout under `<data>/ingest/`).
+  The two never mix: each has its own store. One-time setup for the Mac source: `scripts/mac_ingest_setup.sh`.
+- Weekly update (`catalog::weekly`, `data.rs`): due once per week from Tuesday (`is_due`), offered on Home. It
+  refreshes the catalog, then fetches the packets of matches played since two days before the last update that
+  are not on the device; league matches and Champions League matches are counted apart.
+- The Champions League is `League::ChampionsLeague`: in `League::COMPETITIONS` (ingested, catalogued) but not in
+  `League::ALL`. `LeagueFilter::All` and `Top5` never include it; `build_index` leaves its rows out and
+  `build_ucl_index` makes `scout_index_ucl.json` from them (lower minute floors). Its entry in
+  `scripts/leagues.json` is `enabled: false` until the 2026-27 WhoScored page is filled in.
+
 ## Rules
 
 - No hardcoded colours in screens: add a token to `style.rs` and document it in `DESIGN.md`.

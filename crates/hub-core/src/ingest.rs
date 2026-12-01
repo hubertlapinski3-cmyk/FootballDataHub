@@ -84,7 +84,7 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
     let mut rep = IngestReport::default();
     let leagues: Vec<League> = match opts.league {
         Some(l) => vec![l],
-        None => League::ALL.to_vec(),
+        None => League::COMPETITIONS.to_vec(),
     };
     'outer: for l in leagues {
         for f in raw_files(&opts.raw_dir.join(l.slug())) {
@@ -114,7 +114,7 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
 pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog, ScoutIndex)> {
     let mut entries: Vec<(League, CatalogMatch)> = vec![];
     let mut rows: Vec<PlayerMatchRow> = vec![];
-    for l in League::ALL {
+    for l in League::COMPETITIONS {
         let dir = out.join("rows").join(l.slug());
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).collect();
@@ -130,5 +130,8 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     let idx = build_index(&rows, season, &now, pool_minutes);
     std::fs::write(out.join("catalog.json"), serde_json::to_vec(&cat)?)?;
     std::fs::write(out.join("scout_index.json"), serde_json::to_vec(&idx)?)?;
+    // the Champions League is scouted on its own, with a lower minutes floor (fewer matches)
+    let ucl = build_ucl_index(&rows, season, &now, (pool_minutes / 3.0).max(90.0));
+    std::fs::write(out.join("scout_index_ucl.json"), serde_json::to_vec(&ucl)?)?;
     Ok((cat, idx))
 }

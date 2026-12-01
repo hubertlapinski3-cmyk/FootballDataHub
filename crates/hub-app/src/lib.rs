@@ -4,6 +4,7 @@
 pub mod android_bridge;
 pub mod data;
 pub mod library;
+pub mod local_ingest;
 pub mod raster;
 pub mod scene;
 pub mod screens;
@@ -60,6 +61,12 @@ pub struct Prefs {
     /// In-app text size in percent (100..=150); 0 follows the system font scale.
     #[serde(default)]
     pub text_scale: u32,
+    /// Where league data comes from: "download" (the data-catalog branch) or "mac" (fetch on this computer).
+    #[serde(default)]
+    pub data_mode: String,
+    /// Day (YYYY-MM-DD) of the last completed weekly update; empty = never.
+    #[serde(default)]
+    pub last_weekly: String,
 }
 
 fn default_theme() -> String {
@@ -176,7 +183,7 @@ impl App {
             let _ = std::fs::write(root.join("theme_overrides.toml"), DEFAULT_OVERRIDES);
         }
         let theme_text = std::fs::read_to_string(root.join("theme_overrides.toml")).unwrap_or_else(|_| DEFAULT_OVERRIDES.to_string());
-        let data = data::DataState::open(&root);
+        let data = data::DataState::open(&root, &prefs.data_mode);
         App {
             raster: raster::Raster::new(ctx, 2),
             root,
@@ -333,6 +340,12 @@ impl App {
                 style::backdrop(ui, full);
             }
             let mut inner = full.intersect(safe);
+            // a computer window is wider than a phone: the phone column stays centred at a readable width
+            #[cfg(not(target_os = "android"))]
+            if inner.width() > DESKTOP_COLUMN {
+                let pad = (inner.width() - DESKTOP_COLUMN) / 2.0;
+                inner = egui::Rect::from_min_max(egui::pos2(inner.left() + pad, inner.top()), egui::pos2(inner.right() - pad, inner.bottom()));
+            }
             let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
             if top_level {
                 let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 80.0), inner.max);
@@ -512,8 +525,32 @@ primary = "#F5F5F5"
 secondary = "#1D3B8B"
 "##;
 
+/// Widest the app column gets in a computer window.
+#[cfg(not(target_os = "android"))]
+const DESKTOP_COLUMN: f32 = 560.0;
+
 pub fn native_options() -> eframe::NativeOptions {
-    eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([412.0, 915.0]).with_title("Data Hub"), ..Default::default() }
+    #[cfg(target_os = "android")]
+    let size = [412.0, 915.0];
+    // a MacBook window: tall enough for the column, resizable, never smaller than a phone
+    #[cfg(not(target_os = "android"))]
+    let size = [520.0, 900.0];
+    eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub"), ..Default::default() }
+}
+
+/// Where the data lives on a computer: `DATAHUB_DIR`, else the platform's application-data folder
+/// (`~/Library/Application Support/Data Hub` on a Mac), else `./datahub_data`.
+pub fn default_data_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("DATAHUB_DIR") {
+        return PathBuf::from(d);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        if cfg!(target_os = "macos") {
+            return home.join("Library").join("Application Support").join("Data Hub");
+        }
+    }
+    PathBuf::from("datahub_data")
 }
 
 #[cfg(target_os = "android")]

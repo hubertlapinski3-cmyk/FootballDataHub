@@ -77,8 +77,11 @@ def selftest() -> int:
     assert months_since(datetime.date(2026, 11, 1), datetime.date(2027, 2, 3)) == ["202611", "202612", "202701", "202702"]
     assert is_finished({"elapsed": "FT"}) and is_finished({}) and not is_finished({"elapsed": "67"})
     cfg = json.loads((HERE / "leagues.json").read_text())
-    assert len(cfg["leagues"]) == 7 and len({l["slug"] for l in cfg["leagues"]}) == 7
+    assert len(cfg["leagues"]) == 8 and len({l["slug"] for l in cfg["leagues"]}) == 8
+    assert [l["slug"] for l in cfg["leagues"]][-1] == "champions-league"
     for l in cfg["leagues"]:
+        if l.get("enabled") is False:
+            continue  # not configured yet (the Champions League until its page is filled in)
         assert "verify" not in l, f"{l['slug']} is still unverified"
         m = re.search(r"(?i)/regions/(\d+)/tournaments/(\d+)", l["url"])
         assert m and (int(m.group(1)), int(m.group(2))) == (l["region_id"], l["tournament_id"]), l["slug"]
@@ -117,6 +120,8 @@ def main() -> int:
     ap.add_argument("--max-matches", type=int, default=0, help="stop after this many newly fetched matches (0 = no limit)")
     ap.add_argument("--backfill", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--channel", default="", help="use an installed browser instead of Playwright's own, e.g. chrome (a Mac with Chrome)")
+    ap.add_argument("--headed", action="store_true", help="show the browser window (helps when the bot wall needs a human once)")
     args = ap.parse_args()
     if args.selftest:
         return selftest()
@@ -148,10 +153,18 @@ def main() -> int:
     if not leagues:
         print(f"unknown league {args.league!r}", file=sys.stderr)
         return 2
+    for l in leagues:
+        if l.get("enabled") is False or not l.get("url"):
+            print(f"{l['slug']}: not configured in scripts/leagues.json, skipped")
+    leagues = [l for l in leagues if l.get("enabled") is not False and l.get("url")]
+    if not leagues:
+        print("nothing to fetch")
+        return 0
     out = pathlib.Path(args.out)
     fetched, failed = 0, 0
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+        opts = {"channel": args.channel} if args.channel else {}
+        browser = p.chromium.launch(headless=not args.headed, args=["--disable-blink-features=AutomationControlled"], **opts)
         ctx = browser.new_context(user_agent=UA, locale="en-GB", viewport={"width": 1366, "height": 900})
         page = ctx.new_page()
         for lg in leagues:

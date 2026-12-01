@@ -31,10 +31,19 @@ pub enum League {
     Ligue1,
     ProLeague,
     Ekstraklasa,
+    /// UEFA Champions League: a competition of its own, never part of the seven domestic leagues or their
+    /// season percentiles.
+    ChampionsLeague,
 }
 
 impl League {
+    /// The seven domestic leagues ("All 7").
     pub const ALL: [League; 7] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa];
+    /// The seven leagues plus the Champions League: everything the nightly job ingests.
+    pub const COMPETITIONS: [League; 8] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa, League::ChampionsLeague];
+    pub fn domestic(self) -> bool {
+        self != League::ChampionsLeague
+    }
     pub fn slug(self) -> &'static str {
         match self {
             League::PremierLeague => "premier-league",
@@ -44,6 +53,7 @@ impl League {
             League::Ligue1 => "ligue-1",
             League::ProLeague => "pro-league",
             League::Ekstraklasa => "ekstraklasa",
+            League::ChampionsLeague => "champions-league",
         }
     }
     pub fn name(self) -> &'static str {
@@ -55,6 +65,7 @@ impl League {
             League::Ligue1 => "Ligue 1",
             League::ProLeague => "Belgian Pro League",
             League::Ekstraklasa => "Ekstraklasa",
+            League::ChampionsLeague => "Champions League",
         }
     }
     /// Short label for filter pills.
@@ -65,15 +76,17 @@ impl League {
         }
     }
     pub fn top5(self) -> bool {
-        !matches!(self, League::ProLeague | League::Ekstraklasa)
+        !matches!(self, League::ProLeague | League::Ekstraklasa | League::ChampionsLeague)
     }
     pub fn from_slug(s: &str) -> Option<League> {
-        League::ALL.iter().copied().find(|l| l.slug() == s)
+        League::COMPETITIONS.iter().copied().find(|l| l.slug() == s)
     }
     /// Reads a competition name as the sources write it ("Premier League", "LaLiga", "Jupiler Pro League", ...).
     pub fn from_competition(name: &str) -> Option<League> {
         let n: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-        if n.contains("premierleague") && !n.contains("belgian") && !n.contains("jupiler") && !n.contains("russia") && !n.contains("ukrain") {
+        if n.contains("championsleague") && !n.contains("afc") && !n.contains("caf") && !n.contains("concacaf") && !n.contains("women") {
+            Some(League::ChampionsLeague)
+        } else if n.contains("premierleague") && !n.contains("belgian") && !n.contains("jupiler") && !n.contains("russia") && !n.contains("ukrain") {
             Some(League::PremierLeague)
         } else if n.contains("laliga") && !n.contains("laliga2") {
             Some(League::LaLiga)
@@ -93,7 +106,7 @@ impl League {
     }
 }
 
-/// Filter used by the app: one league, the top five, or everything.
+/// Filter used by the app: one competition, the top five, or the seven domestic leagues (never the Champions League).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeagueFilter {
     All,
@@ -104,7 +117,7 @@ pub enum LeagueFilter {
 impl LeagueFilter {
     pub fn matches(self, slug: &str) -> bool {
         match (self, League::from_slug(slug)) {
-            (LeagueFilter::All, _) => true,
+            (LeagueFilter::All, Some(l)) => l.domestic(),
             (LeagueFilter::Top5, Some(l)) => l.top5(),
             (LeagueFilter::One(o), Some(l)) => o == l,
             _ => false,
@@ -512,7 +525,7 @@ pub fn catalog_entry(m: &Match, url: &str, bytes: u64) -> CatalogMatch {
 /// Groups catalog entries by league (in the fixed league order), listing each league's teams.
 pub fn build_catalog(season: &str, entries: &[(League, CatalogMatch)], generated_at: &str) -> Catalog {
     let mut leagues = vec![];
-    for l in League::ALL {
+    for l in League::COMPETITIONS {
         let mut matches: Vec<CatalogMatch> = entries.iter().filter(|(x, _)| *x == l).map(|(_, m)| m.clone()).collect();
         matches.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
         matches.dedup_by(|a, b| a.id == b.id);
@@ -524,8 +537,20 @@ pub fn build_catalog(season: &str, entries: &[(League, CatalogMatch)], generated
     Catalog { version: CATALOG_VERSION, season: season.into(), generated_at: generated_at.into(), leagues }
 }
 
-/// Season-to-date index from per-match rows: per-90 figures, minutes-weighted rates and role percentiles.
+/// Season-to-date index of the seven domestic leagues: Champions League rows are left out, so a player's
+/// league percentiles never mix the two competitions.
 pub fn build_index(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
+    let domestic: Vec<PlayerMatchRow> = rows.iter().filter(|r| League::from_slug(&r.league).map(|l| l.domestic()).unwrap_or(true)).cloned().collect();
+    build_index_of(&domestic, season, generated_at, pool_minutes)
+}
+
+/// The Champions League on its own: same figures, pools made of Champions League players only.
+pub fn build_ucl_index(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
+    let ucl: Vec<PlayerMatchRow> = rows.iter().filter(|r| r.league == League::ChampionsLeague.slug()).cloned().collect();
+    build_index_of(&ucl, season, generated_at, pool_minutes)
+}
+
+fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
     #[derive(Default)]
     struct Acc {
         row: Option<PlayerMatchRow>,
@@ -632,7 +657,15 @@ pub fn read_packet(path: &Path) -> Result<Match> {
 
 // ---------------------------------------------------------------- local cache and refresh
 
-/// Local cache of the two published files (and the packets downloaded on demand).
+#[derive(Debug, Default, Clone)]
+pub struct PacketReport {
+    pub downloaded: usize,
+    pub cached: usize,
+    pub failed: Vec<(String, String)>,
+    pub cancelled: bool,
+}
+
+/// Local cache of the published files (and the packets downloaded on demand).
 #[derive(Debug, Clone)]
 pub struct CatalogStore {
     pub dir: PathBuf,
@@ -680,11 +713,17 @@ impl CatalogStore {
     fn scout_path(&self) -> PathBuf {
         self.dir.join("scout_index.json")
     }
+    fn ucl_path(&self) -> PathBuf {
+        self.dir.join("scout_index_ucl.json")
+    }
     pub fn load_catalog(&self) -> Option<Catalog> {
         serde_json::from_slice(&std::fs::read(self.catalog_path()).ok()?).ok()
     }
     pub fn load_scout(&self) -> Option<ScoutIndex> {
         serde_json::from_slice(&std::fs::read(self.scout_path()).ok()?).ok()
+    }
+    pub fn load_scout_ucl(&self) -> Option<ScoutIndex> {
+        serde_json::from_slice(&std::fs::read(self.ucl_path()).ok()?).ok()
     }
     pub fn save_catalog(&self, c: &Catalog) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
@@ -694,6 +733,11 @@ impl CatalogStore {
     pub fn save_scout(&self, s: &ScoutIndex) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         std::fs::write(self.scout_path(), serde_json::to_vec(s)?)?;
+        Ok(())
+    }
+    pub fn save_scout_ucl(&self, s: &ScoutIndex) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        std::fs::write(self.ucl_path(), serde_json::to_vec(s)?)?;
         Ok(())
     }
     /// Age of the cached catalog in seconds, `None` when there is none.
@@ -708,18 +752,98 @@ impl CatalogStore {
         if let Some(s) = &s {
             self.save_scout(s)?;
         }
+        // the Champions League index is optional: a repository that has none yet is not an error
+        if let Some(u) = remote.fetch("scout_index_ucl.json", 60).ok().and_then(|b| serde_json::from_slice::<ScoutIndex>(&b).ok()) {
+            self.save_scout_ucl(&u)?;
+        }
         Ok((c, s.or_else(|| self.load_scout())))
     }
-    /// Local path of a packet, downloading it when it is not cached yet.
+    /// Where a packet already lives on this device: the data-branch layout of a local ingest
+    /// (`matches/<league>/<id>.json.gz` under the store) or the download cache.
+    pub fn cached_packet(&self, m: &CatalogMatch) -> Option<PathBuf> {
+        let rel = m.url.trim_start_matches('/');
+        [self.dir.join(rel), self.dir.join("packets").join(rel.replace('/', "_"))].into_iter().find(|p| p.exists() && read_packet(p).is_ok())
+    }
+    /// Local path of a packet, downloading it when it is not on the device yet.
     pub fn packet(&self, remote: &Remote, m: &CatalogMatch) -> Result<PathBuf> {
-        let path = self.dir.join("packets").join(m.url.trim_start_matches('/').replace('/', "_"));
-        if path.exists() && read_packet(&path).is_ok() {
-            return Ok(path);
+        self.packet_with(&mut |rel| remote.fetch(rel, 60), m)
+    }
+    /// `packet` with an injectable fetcher (tests, bulk download).
+    pub fn packet_with(&self, fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>>, m: &CatalogMatch) -> Result<PathBuf> {
+        if let Some(p) = self.cached_packet(m) {
+            return Ok(p);
         }
-        let bytes = remote.fetch(&m.url, 60)?;
+        let path = self.dir.join("packets").join(m.url.trim_start_matches('/').replace('/', "_"));
+        let bytes = fetch(&m.url)?;
         decode_packet(&bytes).context("downloaded packet is not a match")?;
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(&path, bytes)?;
         Ok(path)
+    }
+    /// Downloads every listed packet that is not on the device yet. `progress(done, total, label)` returns
+    /// false to stop (Cancel); one failed match does not stop the rest.
+    pub fn fetch_packets(&self, fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>>, matches: &[&CatalogMatch], progress: &mut dyn FnMut(usize, usize, &str) -> bool) -> PacketReport {
+        let mut rep = PacketReport::default();
+        for (i, m) in matches.iter().enumerate() {
+            if !progress(i, matches.len(), &format!("{} v {}", m.home, m.away)) {
+                rep.cancelled = true;
+                return rep;
+            }
+            if self.cached_packet(m).is_some() {
+                rep.cached += 1;
+                continue;
+            }
+            match self.packet_with(fetch, m) {
+                Ok(_) => rep.downloaded += 1,
+                Err(e) => rep.failed.push((m.id.clone(), format!("{e:#}"))),
+            }
+        }
+        progress(matches.len(), matches.len(), "");
+        rep
+    }
+}
+
+// ---------------------------------------------------------------- the Tuesday update
+
+/// Weekend matches arrive in the catalog by Tuesday: the update is due once per week, from Tuesday on.
+pub mod weekly {
+    use super::*;
+    use chrono::{Datelike, Duration, NaiveDate};
+
+    /// The Tuesday on or before `today`.
+    pub fn most_recent_tuesday(today: NaiveDate) -> NaiveDate {
+        let back = (today.weekday().num_days_from_monday() as i64 + 6) % 7;
+        today - Duration::days(back)
+    }
+
+    /// Due when no update has run since the most recent Tuesday began (so never on Monday after a Tuesday run).
+    pub fn is_due(today: NaiveDate, last_update: Option<NaiveDate>) -> bool {
+        last_update.map(|l| l < most_recent_tuesday(today)).unwrap_or(true)
+    }
+
+    /// "2026-11-14" or "2026-11-14 15:00:00" -> date.
+    pub fn parse_day(s: &str) -> Option<NaiveDate> {
+        NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
+    }
+
+    /// Matches the Tuesday update fetches: played since two days before the last update (late-published
+    /// matches are caught), not on the device yet, with the Champions League listed apart from the leagues.
+    pub struct Batch<'a> {
+        pub league: Vec<&'a CatalogMatch>,
+        pub ucl: Vec<&'a CatalogMatch>,
+    }
+
+    pub fn new_matches<'a>(cat: &'a Catalog, today: NaiveDate, last_update: Option<NaiveDate>, have: &dyn Fn(&CatalogMatch) -> bool) -> Batch<'a> {
+        let since = last_update.map(|l| l - Duration::days(2)).unwrap_or(today - Duration::days(14));
+        let mut b = Batch { league: vec![], ucl: vec![] };
+        for l in &cat.leagues {
+            let ucl = League::from_slug(&l.slug) == Some(League::ChampionsLeague);
+            for m in &l.matches {
+                if parse_day(&m.date).map(|d| d >= since).unwrap_or(false) && !have(m) {
+                    if ucl { b.ucl.push(m) } else { b.league.push(m) }
+                }
+            }
+        }
+        b
     }
 }

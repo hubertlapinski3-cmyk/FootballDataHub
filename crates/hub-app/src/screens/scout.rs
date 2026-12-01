@@ -2,7 +2,7 @@
 
 use super::one_line;
 use crate::Screen;
-use crate::data::{COLUMNS, MINUTES};
+use crate::data::COLUMNS;
 use crate::library::{self, PacketJob, Source};
 use crate::style::*;
 use crate::App;
@@ -31,7 +31,7 @@ impl App {
     /// Pill strip: Saved, All 7 and the seven leagues. One row that scrolls sideways.
     pub fn league_strip(&mut self, ui: &mut Ui, id: &str) {
         let mut labels: Vec<&str> = vec!["Saved", "All 7"];
-        labels.extend(League::ALL.iter().map(|l| l.pill()));
+        labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
         ScrollArea::horizontal().id_salt(("leagues", id)).auto_shrink([false, true]).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (i, l) in labels.iter().enumerate() {
@@ -102,7 +102,7 @@ impl App {
         let Some(f) = self.data.league_filter() else { return };
         let ctx = ui.ctx().clone();
         let (running, err) = {
-            let j = self.data.job.lock().unwrap();
+            let j = self.data.task.lock().unwrap();
             (j.running, j.error.clone())
         };
         let Some(cat) = self.data.catalog.clone() else {
@@ -143,6 +143,141 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------------ weekly update and season files
+
+    /// Progress of the running data task, with Cancel.
+    fn task_progress(&mut self, ui: &mut Ui, t: &crate::data::Task) {
+        ui.label(RichText::new(match t.kind.as_str() {
+            "weekly update" => "Weekly update",
+            "season files" => "Downloading season files",
+            "all matches" => "Downloading all matches",
+            "setup" => "Setting up",
+            other => other,
+        }).font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+        if !t.label.is_empty() {
+            ui.add(egui::Label::new(RichText::new(&t.label).font(body(12.0)).color(sub())).truncate());
+        }
+        let frac = if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 };
+        ui.add(egui::ProgressBar::new(frac).fill(SECONDARY_VARIANT).desired_height(6.0));
+        if t.total > 0 {
+            ui.label(RichText::new(format!("{} of {}", t.done, t.total)).font(body(12.0)).color(sub()));
+        }
+        if ghost(ui, "Cancel", lt()) {
+            self.data.task.lock().unwrap().cancel = true;
+            matchhub::cancel::request();
+        }
+    }
+
+    /// Home: the Tuesday update when it is due, its progress while it runs, and what the last one fetched.
+    pub fn weekly_card(&mut self, ui: &mut Ui) {
+        let t = self.data.task.lock().unwrap().clone();
+        let due = self.weekly_due();
+        let last = self.last_weekly();
+        if !t.running && !due && t.summary.is_none() && last.is_none() {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if t.running {
+                self.task_progress(ui, &t);
+            } else if due {
+                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+                ui.label(RichText::new("The weekend's matches are ready. This fetches the league matches played since the last update and any Champions League matches, kept apart.").font(body(13.0)).color(fg()));
+                if cta(ui, "Update now", true) {
+                    self.start_weekly(&ctx);
+                }
+            } else {
+                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+                let when = last.map(|d| d.format("%a %-d %b").to_string()).unwrap_or_else(|| "never".into());
+                ui.label(RichText::new(format!("Last update {when}")).font(body(13.0)).color(fg()));
+                if let Some(s) = &t.summary {
+                    ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+                }
+                ui.label(RichText::new("Next one is due on Tuesday").font(body(12.0)).color(sub()));
+            }
+            if let Some(e) = &t.error {
+                ui.label(RichText::new(e.chars().take(200).collect::<String>()).font(body(12.0)).color(sub()));
+            }
+        });
+    }
+
+    /// Settings: where league data comes from and the buttons that fetch it.
+    pub fn league_data_card(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let t = self.data.task.lock().unwrap().clone();
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            #[cfg(not(target_os = "android"))]
+            {
+                ui.label(RichText::new("Source").font(bold(12.0)).color(sub()));
+                ui.horizontal(|ui| {
+                    for (mode, label) in [(crate::data::MODE_DOWNLOAD, "Download"), (crate::data::MODE_MAC, "Fetch on this Mac")] {
+                        if chip(ui, label, self.data.mode == mode, lt()) && self.data.mode != mode && !t.running {
+                            self.prefs.data_mode = mode.to_string();
+                            self.save_prefs();
+                            self.data.switch_mode(mode);
+                        }
+                    }
+                });
+            }
+            let mac = self.data.mode == crate::data::MODE_MAC;
+            let (matches, players) = (self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0), self.data.index.as_ref().map(|i| i.players.len()).unwrap_or(0));
+            ui.label(RichText::new(if mac {
+                "This Mac fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder."
+            } else {
+                "The nightly job publishes a catalog of the seven leagues, the Champions League and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
+            }).font(body(12.0)).color(sub()));
+            ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
+            if t.running {
+                self.task_progress(ui, &t);
+                return;
+            }
+            if let Some(s) = &t.summary {
+                ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+            }
+            if let Some(e) = &t.error {
+                ui.label(RichText::new(e.chars().take(240).collect::<String>()).font(body(12.0)).color(sub()));
+            }
+            if mac {
+                let st = crate::local_ingest::status(&self.root);
+                ui.label(RichText::new(&st.message).font(body(12.0)).color(sub()));
+                if !st.ready && st.chrome && st.scripts.is_some() && ghost(ui, "Set up", lt()) {
+                    let Some(task) = ({
+                        let mut g = self.data.task.lock().unwrap();
+                        if g.running { None } else { *g = crate::data::Task { running: true, kind: "setup".into(), ..Default::default() }; Some(self.data.task.clone()) }
+                    }) else { return };
+                    let (root, c2) = (self.root.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        let r = crate::local_ingest::setup(&root, &task, &c2);
+                        let mut g = task.lock().unwrap();
+                        g.running = false;
+                        match r {
+                            Ok(()) => g.summary = Some("Setup finished".into()),
+                            Err(e) => g.error = Some(format!("{e:#}")),
+                        }
+                        c2.request_repaint();
+                    });
+                }
+                if st.ready && cta(ui, "Fetch new matches now", true) {
+                    self.start_weekly(&ctx);
+                }
+            } else {
+                if ghost(ui, "Download season files", lt()) {
+                    self.refresh_data(&ctx);
+                }
+                if ghost(ui, "Update now (new matches)", lt()) {
+                    self.start_weekly(&ctx);
+                }
+                if self.data.catalog.is_some() && ghost(ui, "Download all matches", lt()) {
+                    self.download_all(&ctx);
+                }
+            }
+            let last = self.last_weekly().map(|d| d.format("%a %-d %b %Y").to_string()).unwrap_or_else(|| "never".into());
+            ui.label(RichText::new(format!("Last weekly update: {last}")).font(body(12.0)).color(sub()));
+        });
+    }
+
     // ------------------------------------------------------------------ league scout
 
     pub fn scout_screen(&mut self, ui: &mut Ui) {
@@ -172,11 +307,11 @@ impl App {
 
     /// Filters and the sortable leaderboard.
     pub fn scout_view(&mut self, ui: &mut Ui) {
-        let Some(ix) = self.data.index.clone() else {
+        let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
             ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(WHITE));
-            let running = self.data.job.lock().unwrap().running;
-            let err = self.data.job.lock().unwrap().error.clone();
+            let running = self.data.task.lock().unwrap().running;
+            let err = self.data.task.lock().unwrap().error.clone();
             ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet".into()) }).font(body(13.0)).color(DARK_TEXT2));
             if !running && ghost(ui, "Try again", true) {
                 let ctx = ui.ctx().clone();
@@ -185,10 +320,10 @@ impl App {
             return;
         };
         let mut league_labels: Vec<&str> = vec!["All 7", "Top 5"];
-        league_labels.extend(League::ALL.iter().map(|l| l.pill()));
+        league_labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
         let mut role_labels: Vec<&str> = vec!["All"];
         role_labels.extend(ScoutRole::ALL.iter().map(|r| r.label()));
-        let min_labels: Vec<String> = MINUTES.iter().map(|m| format!("{m:.0}'")).collect();
+        let min_labels: Vec<String> = self.data.minutes().iter().map(|m| format!("{m:.0}'")).collect();
         let min_refs: Vec<&str> = min_labels.iter().map(|s| s.as_str()).collect();
 
         ui.add_space(4.0);
@@ -334,7 +469,8 @@ impl App {
     // ------------------------------------------------------------------ one player's season
 
     pub fn scout_player(&mut self, ui: &mut Ui, id: u64) {
-        let Some(ix) = self.data.index.clone() else {
+        let ucl = self.data.scout_is_ucl();
+        let Some(ix) = self.data.scout_index() else {
             self.back();
             return;
         };
@@ -352,7 +488,7 @@ impl App {
                     self.compare_scout_player(&ix, &row);
                 }
                 ui.add_space(8.0);
-                let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(&ix, &row, &accent_hex());
+                let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(ucl, &ix, &row, &accent_hex());
                 let w = ui.available_width();
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                 let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));

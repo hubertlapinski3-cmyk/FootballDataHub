@@ -133,6 +133,7 @@ impl App {
                         });
                     });
                 }
+                self.weekly_card(ui);
                 section_title(ui, "Latest built matches", lt());
                 if self.lib.entries.is_empty() {
                     ui.label(RichText::new("No matches yet. Build one above or try the sample.").color(sub()));
@@ -935,23 +936,7 @@ impl App {
                     }
                 });
                 section_title(ui, "League data", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new("The nightly job publishes a catalog of the seven leagues and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token; matches are downloaded one at a time when you open them.").font(body(12.0)).color(sub()));
-                    let (matches, players) = (self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0), self.data.index.as_ref().map(|i| i.players.len()).unwrap_or(0));
-                    ui.label(RichText::new(format!("{matches} matches · {players} players cached")).font(semi(13.0)).color(fg()));
-                    let (running, err) = {
-                        let j = self.data.job.lock().unwrap();
-                        (j.running, j.error.clone())
-                    };
-                    if let Some(e) = err {
-                        ui.label(RichText::new(e.chars().take(200).collect::<String>()).font(body(12.0)).color(sub()));
-                    }
-                    if ghost(ui, if running { "Updating" } else { "Refresh now" }, lt()) && !running {
-                        let ctx = ui.ctx().clone();
-                        self.refresh_data(&ctx);
-                    }
-                });
+                self.league_data_card(ui);
                 section_title(ui, "Theme", lt());
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());

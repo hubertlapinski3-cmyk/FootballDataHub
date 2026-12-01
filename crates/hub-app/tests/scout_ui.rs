@@ -1,6 +1,7 @@
 //! League browser, league scout and cross-league compare, headless, against the bundled multi-league
 //! fixture (synthetic clubs and players; no network).
 use hub_app::{data::COLUMNS, screens::SCOUT_KEY, App, Screen};
+use chrono::NaiveDate;
 use matchhub::catalog::*;
 
 fn run(app: &mut App, ctx: &egui::Context, w: f32, frames: usize) {
@@ -16,7 +17,7 @@ fn app_with_fixture(tag: &str) -> (App, egui::Context) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("catalog")).unwrap();
     let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
-    for f in ["catalog.json", "scout_index.json"] {
+    for f in ["catalog.json", "scout_index.json", "scout_index_ucl.json"] {
         std::fs::copy(fx.join(f), dir.join("catalog").join(f)).unwrap();
     }
     let ctx = egui::Context::default();
@@ -102,4 +103,145 @@ fn opening_a_remote_match_without_a_repository_says_so_and_does_not_start_a_job(
     app.open_remote(&ctx, &m);
     assert!(!app.build.lock().unwrap().running);
     assert!(app.toast.is_some());
+}
+
+fn day(s: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+}
+
+#[test]
+fn the_champions_league_has_its_own_pill_and_scout_index() {
+    let (mut app, _ctx) = app_with_fixture("ucl");
+    assert!(app.data.ucl_index.is_some());
+    // matches pill 9 is the Champions League, "All 7" never includes it
+    app.data.league = hub_app::data::UCL_PILL;
+    let ucl = app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").len();
+    assert!(ucl > 0);
+    app.data.league = 1;
+    assert!(app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").iter().all(|(l, _)| l.slug != "champions-league"));
+    // scout chip 9 shows the Champions League index with its lower minute floors
+    let league_players: std::collections::HashSet<u64> = app.data.leaderboard().iter().map(|p| p.id).collect();
+    app.data.s_league = hub_app::data::UCL_PILL;
+    assert_eq!(app.data.minutes()[0], 90.0);
+    let ucl_rows = app.data.leaderboard();
+    assert!(!ucl_rows.is_empty());
+    // the same player has different figures in the two competitions (the UCL index holds UCL matches only)
+    let both = ucl_rows.iter().find(|p| league_players.contains(&p.id)).expect("a player in both competitions");
+    app.data.s_league = 0;
+    let dom = app.data.leaderboard().into_iter().find(|p| p.id == both.id).unwrap();
+    assert!((dom.minutes - both.minutes).abs() > 1e-3 || (dom.xg90() - both.xg90()).abs() > 1e-6);
+}
+
+#[test]
+fn the_tuesday_update_is_offered_once_a_week_and_screens_render_in_both_sources() {
+    let (mut app, ctx) = app_with_fixture("weekly");
+    // Tuesday 2026-12-01, last update the Tuesday before: due
+    app.prefs.relay_repo = "owner/repo".into();
+    app.data.today = Some(day("2026-12-01"));
+    app.prefs.last_weekly = "2026-11-24".into();
+    assert!(app.weekly_due());
+    for w in [412.0, 320.0] {
+        app.stack = vec![Screen::Home];
+        run(&mut app, &ctx, w, 3);
+        app.stack = vec![Screen::Home, Screen::Settings];
+        run(&mut app, &ctx, w, 3);
+    }
+    // recording the update: not due again until next Tuesday
+    app.prefs.last_weekly = "2026-12-01".into();
+    assert!(!app.weekly_due());
+    app.data.today = Some(day("2026-12-05"));
+    assert!(!app.weekly_due());
+    app.data.today = Some(day("2026-12-08"));
+    assert!(app.weekly_due());
+    // no repository: nothing to offer
+    app.prefs.relay_repo = String::new();
+    assert!(!app.weekly_due());
+    // the other source: a Mac without the one-time setup is not offered the update either, and Settings still renders
+    app.prefs.relay_repo = "owner/repo".into();
+    app.prefs.data_mode = "mac".into();
+    app.data.switch_mode("mac");
+    assert!(app.data.store.dir.ends_with("ingest/data"));
+    assert!(!app.weekly_due(), "setup has not run");
+    app.stack = vec![Screen::Home, Screen::Settings];
+    run(&mut app, &ctx, 412.0, 3);
+    app.stack = vec![Screen::Home];
+    run(&mut app, &ctx, 412.0, 3);
+}
+
+#[test]
+fn the_weekly_download_refreshes_fetches_only_new_matches_and_counts_ucl_apart() {
+    let dir = std::env::temp_dir().join(format!("datahub_weekly_dl_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = CatalogStore::new(&dir);
+    let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
+    let cat: Catalog = serde_json::from_slice(&std::fs::read(fx.join("catalog.json")).unwrap()).unwrap();
+    let packet = std::fs::read(fx.join("sample_packet.json.gz")).unwrap();
+    // pretend today is the Tuesday after the newest match of the catalog, last update a week earlier
+    let newest = cat.leagues.iter().flat_map(|l| l.matches.iter()).map(|m| m.date.clone()).max().unwrap();
+    let today = hub_app::data::next_tuesday_after(day(&newest[..10]));
+    let last = Some(today - chrono::Duration::days(7));
+    let expect = hub_core_weekly(&cat, today, last);
+    assert!(expect.0 > 0 || expect.1 > 0, "the fixture has matches in the window");
+    let mut refreshed = 0;
+    let mut asked: Vec<String> = vec![];
+    let mut progress_calls = 0;
+    let sum = hub_app::data::weekly_download(
+        &store,
+        &mut || {
+            refreshed += 1;
+            Ok((cat.clone(), None))
+        },
+        &mut |rel| {
+            asked.push(rel.to_string());
+            Ok(packet.clone())
+        },
+        today,
+        last,
+        &mut |_, _, _| {
+            progress_calls += 1;
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(refreshed, 1);
+    assert_eq!((sum.league, sum.ucl, sum.failed), expect.clone().into());
+    assert_eq!(asked.len(), expect.0 + expect.1);
+    assert!(asked.iter().all(|r| r.starts_with("matches/")) && progress_calls > 0);
+    assert!(sum.line().contains("Champions League"));
+    // running it again fetches nothing: everything is on the device
+    let mut again = 0;
+    let sum2 = hub_app::data::weekly_download(&store, &mut || Ok((cat.clone(), None)), &mut |_| { again += 1; Ok(packet.clone()) }, today, last, &mut |_, _, _| true).unwrap();
+    assert_eq!(again, 0);
+    assert_eq!((sum2.league, sum2.ucl), (0, 0));
+}
+
+fn hub_core_weekly(cat: &Catalog, today: NaiveDate, last: Option<NaiveDate>) -> (usize, usize, usize) {
+    let b = matchhub::catalog::weekly::new_matches(cat, today, last, &|_| false);
+    (b.league.len(), b.ucl.len(), 0)
+}
+
+#[test]
+fn fetch_on_this_mac_reports_what_is_missing_and_builds_the_fetch_command() {
+    let dir = std::env::temp_dir().join(format!("datahub_localingest_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let scripts = dir.join("scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(scripts.join("ingest_leagues.py"), "").unwrap();
+    // SAFETY: tests in this file do not read this variable concurrently with other writers
+    unsafe { std::env::set_var("DATAHUB_SCRIPTS", &scripts) };
+    let st = hub_app::local_ingest::status(&dir);
+    assert!(!st.ready && st.python.is_none(), "no environment yet: {}", st.message);
+    assert!(st.message.contains("setup"));
+    std::fs::create_dir_all(dir.join("ingest-venv/bin")).unwrap();
+    std::fs::write(dir.join("ingest-venv/bin/python"), "").unwrap();
+    std::fs::create_dir_all(dir.join("fat/src")).unwrap();
+    let st = hub_app::local_ingest::status(&dir);
+    assert_eq!(st.ready, hub_app::local_ingest::chrome_installed());
+    let (python, args, src) = hub_app::local_ingest::fetch_command(&dir, &scripts, true);
+    assert!(python.ends_with("ingest-venv/bin/python") && src.ends_with("fat/src"));
+    for want in ["--league", "all", "--channel", "chrome", "--backfill", "--out"] {
+        assert!(args.iter().any(|a| a == want), "{want} in {args:?}");
+    }
+    assert!(args[0].ends_with("ingest_leagues.py") && args.iter().any(|a| a.ends_with("ingest/raw")));
 }

@@ -181,8 +181,13 @@ fn main() {
     std::fs::create_dir_all(root.join("catalog")).unwrap();
     std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
+    std::fs::write(root.join("catalog/scout_index_ucl.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_ucl.json")).unwrap();
     let mut app = App::new(&ctx, root.clone());
     app.data.refresh_started = true;
+    // Tuesday 1 Dec 2026, a week after the last update: the weekly update is due
+    app.prefs.relay_repo = "owner/repo".into();
+    app.data.today = chrono::NaiveDate::from_ymd_opt(2026, 12, 1);
+    app.prefs.last_weekly = "2026-11-24".into();
     if app.lib.entries.is_empty() {
         eprintln!("building sample match…");
         library::build_match(&root, Source::Sample, false, None, None, Default::default()).expect("sample build");
@@ -306,6 +311,38 @@ fn main() {
     h.app.compare.players_mode = false;
     h.app.compare.pl_left = None;
     h.app.compare.pl_right = None;
+    // weekly update: due, running, finished; Champions League apart; both sources in Settings
+    h.app.stack = vec![Screen::Home];
+    h.shot(&o("20_home_weekly_due.png"), -5000.0);
+    {
+        let mut t = h.app.data.task.lock().unwrap();
+        *t = hub_app::data::Task { running: true, kind: "weekly update".into(), done: 7, total: 19, label: "Harbourside Town v Northgate Athletic".into(), ..Default::default() };
+    }
+    h.shot(&o("20b_home_weekly_running.png"), -5000.0);
+    {
+        let mut t = h.app.data.task.lock().unwrap();
+        *t = hub_app::data::Task { summary: Some("12 league matches · 3 Champions League".into()), ..Default::default() };
+    }
+    h.app.prefs.last_weekly = "2026-12-01".into();
+    h.shot(&o("20c_home_weekly_done.png"), -5000.0);
+    *h.app.data.task.lock().unwrap() = Default::default();
+    h.app.stack = vec![Screen::Home, Screen::Settings];
+    h.shot(&o("zz_top.png"), -9000.0);
+    h.shot(&o("21_settings_league_data.png"), 1020.0);
+    h.app.data.switch_mode("mac");
+    h.shot(&o("zz_top2.png"), -9000.0);
+    h.shot(&o("21b_settings_mac_source.png"), 1020.0);
+    h.app.data.switch_mode("download");
+    h.app.data.league = 9;
+    h.app.stack = vec![Screen::Home, Screen::Matches];
+    h.shot(&o("22_matches_ucl.png"), -5000.0);
+    h.app.data.league = 0;
+    h.app.data.scout_on = true;
+    h.app.data.s_league = 9;
+    h.app.stack = vec![Screen::Home, Screen::Players(sample)];
+    h.shot(&o("23_scout_ucl.png"), -5000.0);
+    h.app.data.s_league = 0;
+    h.app.data.scout_on = false;
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("8_settings.png"), 0.0);
     h.app.stack = vec![Screen::Home, Screen::Matches];
