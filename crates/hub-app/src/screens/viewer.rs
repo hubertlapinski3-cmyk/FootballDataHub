@@ -394,7 +394,7 @@ impl App {
         let sheet = Rect::from_min_max(egui::pos2(full.left(), (full.bottom() - sheet_h).max(full.top())), full.max);
         // scrim: tapping outside closes the sheet
         let scrim = Rect::from_min_max(full.min, egui::pos2(full.right(), sheet.top()));
-        ui.painter().rect_filled(scrim, 0.0, Color32::from_black_alpha(140));
+        ui.painter().rect_filled(scrim, 0.0, crate::style::alpha(crate::style::BG_BASE, 140));
         if ui.interact(scrim, ui.scope_id().with("export_scrim"), Sense::click()).clicked() {
             self.viewer.show_export = false;
         }

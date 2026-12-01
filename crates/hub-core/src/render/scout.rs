@@ -6,12 +6,12 @@ use super::svg::{Anchor, Scene, Svg};
 use crate::catalog::*;
 
 const PW: f64 = 640.0;
-const PAPER: &str = "#F5F3EE";
-const SAGE: &str = "#6BA68B";
-const CARD: &str = "#12211A";
-const CARD_HI: &str = "#1A2E24";
-const HAIR: &str = "#24382D";
-const SOFT: &str = "#A3B3AA";
+const PAPER: &str = crate::theme::TEXT;
+const SAGE: &str = crate::theme::ACCENT;
+const CARD: &str = crate::theme::PANEL;
+const CARD_HI: &str = crate::theme::PANEL_HI;
+const HAIR: &str = crate::theme::LINE;
+const SOFT: &str = crate::theme::MUTED;
 
 fn wrap(text: &str, size: f64, max_w: f64) -> Vec<String> {
     let per = ((max_w / (size * 0.56)) as usize).max(8);

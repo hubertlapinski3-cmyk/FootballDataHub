@@ -121,3 +121,30 @@ type, layout details, motion). The method is by Damir Sokolovsky (@heydamir),
 - Copy: no trailing period on short labels and captions; no exclamation marks.
 - Type: sentence case for labels (no tracked all-caps); weights Regular, Medium and SemiBold; digits tabular; no italics.
 - Motion: exponential fling decay, eased zoom (`1 - 0.001^dt`), 0.18 s legend fade, one cubic-out entrance stagger; all of it off under reduced motion.
+
+
+## Peacock palette (dark theme)
+
+All colour values live in the `:root` block at the top of `crates/hub-app/src/style.rs` (app) and `crates/hub-core/src/theme.rs` (boards). Screens and board renderers hold no hex values.
+
+| Token | Value | Use |
+|---|---|---|
+| BG_BASE | #04180C | page |
+| BG_CARD | #072414 | cards, tables, panels |
+| BG_ELEVATED | #0A2E1C | modals, dropdowns, tooltips |
+| BG_HOVER | #0F7B6C at 20% | hover |
+| BG_SELECTED | #003D2E | selected row, active nav |
+| BORDER_SUBTLE | #1C4A33 | dividers, outlines, pitch lines |
+| TEXT_PRIMARY / SECONDARY / MUTED | #EAF5EE / #9DBFA9 / #5E8570 | 7:1 / 4.5:1 / large labels only |
+| ACCENT_PRIMARY | #1C988B (hover #1C9B88, pressed #0F7B6C) | buttons, links, active filters |
+| NAV_TOP to NAV_BOTTOM | #2A157A to #2A1E7A, 180deg | nav bar and page headers only |
+| ACCENT_LIVE | #3E5FD9 | live badge, unread |
+| SERIES | #1C988B, #3E5FD9, #2A157A, #0F7B6C, #1C9B88 | xG / xA / shots |
+| RATING_LOW / MID / HIGH | #D64545 / #E0A83C / #3DBE6B | 3:1 on BG_CARD |
+| WIN / DRAW / LOSS | #3DBE6B / #9DBFA9 / #D64545 | badges on 15% tint |
+
+Rules: one button style (ACCENT_PRIMARY fill, BG_BASE text, 6 px radius); cards are flat with a 1 px BORDER_SUBTLE outline and no shadow; tables zebra BG_BASE and BG_CARD with tabular digits; team colours are data, never chrome. `style.rs` tests check the contrast targets. The Print (light) theme keeps its own token set.
+
+## Club crests
+
+`scripts/fetch_crests.py` saves Transfermarkt crests to `<data>/crests/<key>.png`; `matchhub::crests::key` names the files. `App::club_crest` draws the file, or a shield with initials when absent.

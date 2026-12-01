@@ -107,7 +107,7 @@ pub fn xg_flow(c: &Ctx) -> Board {
         let before: f64 = c.a.t(sd).shots.iter().take_while(|&&k| k != q).map(|&k| c.m.events[k].shot.as_ref().unwrap().xg).sum();
         let (gx, gy) = (px(e.t / 60.0), py(before + sh.xg));
         let (lx, ly) = (gx.clamp(x0 + 160.0, x0 + w - 160.0) - 120.0, (gy - 120.0).max(y0 + 30.0));
-        s.curved_arrow(lx + 110.0, ly + 8.0, gx - 6.0, gy - 8.0, 0.25, "#F5F3EE", 1.6);
+        s.curved_arrow(lx + 110.0, ly + 8.0, gx - 6.0, gy - 8.0, 0.25, crate::theme::TEXT, 1.6);
         let runs = vec![("Biggest chance: ".to_string(), theme::MUTED.to_string()), (format!("{} {} · {:.2} xG", c.pname(sd, e.player), e.label_minute(), sh.xg), c.col(sd).to_string())];
         s.text_runs(lx - 60.0, ly, &runs, 14.0, 700, Anchor::Start, BODY);
     }
@@ -178,7 +178,7 @@ pub fn goal_origins(c: &Ctx) -> Vec<Board> {
                 }
                 if e.kind != Kind::Carry {
                     s.tip = Some(format!("{}. {} · {:?} · {}'{:02}", num, c.pname(e.side, e.player), e.kind, e.minute, e.second));
-                    s.circle(sx, sy, 10.0, "#12211A", &col, 2.0, "");
+                    s.circle(sx, sy, 10.0, crate::theme::PANEL, &col, 2.0, "");
                     s.t(sx, sy + 4.0, &num.to_string(), 10.5, 700, theme::TEXT, Anchor::Middle);
                     num += 1;
                 }
@@ -216,13 +216,13 @@ pub fn win_odds(c: &Ctx) -> Board {
     let l = &c.a.live;
     s.t(60.0, 205.0, &format!("LIKELIER WINNER FOR   {} {:.0}% OF THE MATCH   ·   {} {:.0}%   ·   LEVEL {:.0}%", c.name(Side::Home).to_uppercase(), l.likelier_home * 100.0, c.name(Side::Away).to_uppercase(), l.likelier_away * 100.0, l.likelier_draw * 100.0), 15.0, 800, theme::TEXT, Anchor::Start);
     let (bx, by, bw, bh) = (60.0, 235.0, W - 120.0, 120.0);
-    let segs = [(w.p_home, c.col(Side::Home).to_string(), format!("{} win", c.name(Side::Home))), (w.p_draw, "#A3B3AA".to_string(), "Draw".into()), (w.p_away, c.col(Side::Away).to_string(), format!("{} win", c.name(Side::Away)))];
+    let segs = [(w.p_home, c.col(Side::Home).to_string(), format!("{} win", c.name(Side::Home))), (w.p_draw, crate::theme::MUTED.to_string(), "Draw".into()), (w.p_away, c.col(Side::Away).to_string(), format!("{} win", c.name(Side::Away)))];
     let mut x = bx;
     for (p, col, lab) in segs.iter() {
         let ww = bw * p;
         s.rect(x, by, ww, bh, col, "");
         if ww > 90.0 {
-            let on = if theme::Rgb::hex(col).unwrap().luminance() > 0.42 { "#0B1510" } else { "#F5F3EE" };
+            let on = if theme::Rgb::hex(col).unwrap().luminance() > 0.42 { crate::theme::BG } else { crate::theme::TEXT };
             s.t(x + ww / 2.0, by + bh / 2.0 - 4.0, lab, 17.0, 700, on, Anchor::Middle);
             s.t(x + ww / 2.0, by + bh / 2.0 + 18.0, &pct(*p), 17.0, 700, on, Anchor::Middle);
         }
@@ -250,11 +250,11 @@ pub fn win_odds(c: &Ctx) -> Board {
     let ap: Vec<(f64, f64)> = l.minutes.iter().zip(&l.away).map(|(m, v)| (px(*m), py(*v))).collect();
     s.polyline(&ap, c.col(Side::Away), 3.0, "");
     let dp: Vec<(f64, f64)> = l.minutes.iter().zip(&l.draw).map(|(m, v)| (px(*m), py(*v))).collect();
-    s.polyline(&dp, "#A3B3AA", 2.0, r#"stroke-dasharray="6 5""#);
+    s.polyline(&dp, crate::theme::MUTED, 2.0, r#"stroke-dasharray="6 5""#);
     let mut lx = x0;
     lx = legend_item(&mut s, lx, y0 - 16.0, "line", c.col(Side::Home), &format!("{} win", c.name(Side::Home)));
     lx = legend_item(&mut s, lx, y0 - 16.0, "line", c.col(Side::Away), &format!("{} win", c.name(Side::Away)));
-    legend_item(&mut s, lx, y0 - 16.0, "dash", "#A3B3AA", "Draw");
+    legend_item(&mut s, lx, y0 - 16.0, "dash", crate::theme::MUTED, "Draw");
     s.t(x0, y0 + ch + 76.0, &format!("Replayed {} times. The curve is a transparent heuristic on score, time and xG, not a betting model.", w.sims), 12.0, 400, theme::GREY, Anchor::Start);
     footer(&mut s, c, "Read the stated event, time window and denominator before comparing the teams. At most one goal is drawn per possession so rebounds are not double counted.");
     Board::new("03_win_odds", "Simulated win odds and expected points", s)
@@ -324,7 +324,7 @@ pub fn corridors(c: &Ctx) -> Board {
         s.t(bx + 370.0, 190.0, &format!("{}  ·  Zone 14: {}  ·  Half-spaces: {}", c.name(*sd), t.z14.len(), t.hs_left.len() + t.hs_right.len()), 14.0, 800, &col, Anchor::Middle);
         s.t(bx + 370.0, 212.0, &format!("L {} / R {}  ·  Cutbacks: {}  ·  Through-balls: {}", t.hs_left.len(), t.hs_right.len(), t.cutbacks.len(), t.through_balls.len()), 12.5, 600, &col, Anchor::Middle);
         let p = Pitch::up(bx, 240.0, 740.0, 700.0, 45.0);
-        p.zone(&mut s, 70.0, 88.5, 24.85, 43.15, "#ffffff", 0.08);
+        p.zone(&mut s, 70.0, 88.5, 24.85, 43.15, crate::theme::TEXT, 0.08);
         p.zone(&mut s, 60.0, 88.5, 43.15, 54.16, &sem.hs_left, 0.10);
         p.zone(&mut s, 60.0, 88.5, 13.84, 24.85, &sem.hs_right, 0.10);
         p.label_attack(&mut s);
@@ -354,7 +354,7 @@ pub fn corridors(c: &Ctx) -> Board {
         draw(&mut s, &t.through_balls, &sem.through, 3.4, "Through-ball attempt", true);
         for (lab, xm, n) in [("LHS", 48.6, t.hs_left.len()), ("ZONE 14", 34.0, t.z14.len()), ("RHS", 19.4, t.hs_right.len())] {
             let (lx, ly) = p.p(60.0, xm);
-            s.rrect(lx - 38.0, ly - 12.0, 76.0, 22.0, 4.0, "#0B1510", "#F5F3EE", 1.0);
+            s.rrect(lx - 38.0, ly - 12.0, 76.0, 22.0, 4.0, crate::theme::BG, crate::theme::TEXT, 1.0);
             s.t(lx, ly + 4.0, &format!("{lab}: {n}"), 11.0, 700, theme::TEXT, Anchor::Middle);
         }
     }
@@ -415,8 +415,8 @@ pub fn shot_anatomy(c: &Ctx) -> Board {
         let bx = 40.0 + k as f64 * 780.0;
         s.t(bx + 370.0, 205.0, &format!("{}  ·  npxG {:.2}  ·  Box {} ({:.2} xG)", c.name(*sd), t.npxg, t.in_box.n, t.in_box.xg), 15.0, 800, &col, Anchor::Middle);
         let p = Pitch::up(bx, 245.0, 740.0, 560.0, 60.0);
-        p.zone(&mut s, 88.5, 105.0, 13.84, 54.16, "#3b5bdb", 0.12);
-        p.zone(&mut s, 99.5, 105.0, 24.84, 43.16, "#ffffff", 0.12);
+        p.zone(&mut s, 88.5, 105.0, 13.84, 54.16, crate::theme::LIVE, 0.12);
+        p.zone(&mut s, 99.5, 105.0, 24.84, 43.16, crate::theme::TEXT, 0.12);
         p.label_attack(&mut s);
         p.draw(&mut s);
         for &q in &t.shots {
@@ -425,7 +425,7 @@ pub fn shot_anatomy(c: &Ctx) -> Board {
             if sh.penalty {
                 continue;
             }
-            let fill = if crate::derive::in_six(e.x, e.y) { "#ffffff" } else if crate::derive::in_box(e.x, e.y) { "#3b82f6" } else { "#A3B3AA" };
+            let fill = if crate::derive::in_six(e.x, e.y) { crate::theme::TEXT } else if crate::derive::in_box(e.x, e.y) { crate::theme::LIVE } else { crate::theme::MUTED };
             let (x, y) = p.p(e.x, e.y);
             let r = shot_r(sh.xg) * 0.8;
             s.tip = Some(shot_tip(c, e));
@@ -447,16 +447,16 @@ pub fn shot_anatomy(c: &Ctx) -> Board {
             let x = bx + tw * i as f64 + tw / 2.0;
             s.t(x, 870.0, lab, 11.0, 700, theme::MUTED, Anchor::Middle);
             let v = format!("{} ({:.2})", b.n, b.xg);
-            s.t(x, 905.0, &v, 18.0, 800, if *lab == "ALL BOX" { "#60a5fa" } else { theme::TEXT }, Anchor::Middle);
+            s.t(x, 905.0, &v, 18.0, 800, if *lab == "ALL BOX" { crate::theme::LIVE } else { theme::TEXT }, Anchor::Middle);
         }
     }
     let mut lx = 180.0;
     let y = 980.0;
-    lx = legend_item(&mut s, lx, y, "circle", "#ffffff", "6-yard box");
-    lx = legend_item(&mut s, lx, y, "circle", "#3b82f6", "18-yard box");
-    lx = legend_item(&mut s, lx, y, "circle", "#A3B3AA", "Outside box");
-    lx = legend_item(&mut s, lx, y, "triangle", "#F5F3EE", "Headed shot");
-    lx = legend_item(&mut s, lx, y, "diamond", "#F5F3EE", "First-touch shot");
+    lx = legend_item(&mut s, lx, y, "circle", crate::theme::TEXT, "6-yard box");
+    lx = legend_item(&mut s, lx, y, "circle", crate::theme::LIVE, "18-yard box");
+    lx = legend_item(&mut s, lx, y, "circle", crate::theme::MUTED, "Outside box");
+    lx = legend_item(&mut s, lx, y, "triangle", crate::theme::TEXT, "Headed shot");
+    lx = legend_item(&mut s, lx, y, "diamond", crate::theme::TEXT, "First-touch shot");
     legend_item(&mut s, lx, y, "ring", &c.th.semantic.goal, "Goal (gold ring)");
     footer(&mut s, c, "Shading separates the 6-yard box, the rest of the 18-yard box and outside the box; marker shape identifies headed vs first-touch efforts and size scales with xG. Penalties excluded.");
     Board::new("06_shot_anatomy", "Shot anatomy", s)
@@ -568,7 +568,7 @@ pub fn box_entries(c: &Ctx, sd: Side) -> Board {
         let e = &c.m.events[en.idx];
         let (a1, b1) = p.p(e.x, e.y);
         let (a2, b2) = p.p(e.end().0, e.end().1);
-        let lc = if en.shot_followed { "#ffffff" } else { col.as_str() };
+        let lc = if en.shot_followed { crate::theme::TEXT } else { col.as_str() };
         s.layer = Some(if en.shot_followed { "Shot followed" } else { "No shot followed" }.to_string());
         s.tip = Some(format!("{} {} · {} into the box{}", c.pname(sd, e.player), e.label_minute(), if en.carry { "carry" } else { "pass" }, if en.shot_followed { " · shot followed" } else { "" }));
         if en.shot_followed {
@@ -612,7 +612,7 @@ pub fn box_entries(c: &Ctx, sd: Side) -> Board {
     legend_item(&mut s, px0 + 28.0, yy + 40.0, "circle", &col, &format!("Pass entry ({passes})"));
     legend_item(&mut s, px0 + 28.0, yy + 75.0, "diamond", &col, &format!("Carry / take-on ({})", t.entries.len() - passes));
     legend_item(&mut s, px0 + 28.0, yy + 110.0, "line", &col, "No shot followed");
-    legend_item(&mut s, px0 + 28.0, yy + 145.0, "line", "#ffffff", &format!("Shot followed ({shot_n})"));
+    legend_item(&mut s, px0 + 28.0, yy + 145.0, "line", crate::theme::TEXT, &format!("Shot followed ({shot_n})"));
     s.t(px0 + 28.0, yy + 190.0, &format!("Total entries: {}", t.entries.len()), 15.0, 800, theme::TEXT, Anchor::Start);
     footer(&mut s, c, "Successful movements from outside into the penalty area; highlighted entries were followed by a shot in the same possession. Repeated entries in one possession count separately; corner deliveries are excluded.");
     Board::new(&format!("08_box_entries_{}", side_tag(sd)), "Box entries", s)
@@ -639,13 +639,13 @@ pub fn passing_by_third(c: &Ctx, sd: Side) -> Board {
             1 => (35.0, 70.0),
             _ => (70.0, 105.0),
         };
-        p.zone(&mut s, a, b, 0.0, 68.0, "#c9a227", 0.10);
+        p.zone(&mut s, a, b, 0.0, 68.0, crate::theme::RATING_MID, 0.10);
         p.label_attack(&mut s);
         p.draw(&mut s);
         for x in [35.0, 70.0] {
             let (l1, y1) = p.p(x, 0.0);
             let (l2, y2) = p.p(x, 68.0);
-            s.line(l1, y1, l2, y2, "#ffffff", 1.0, r#"stroke-dasharray="5 5" opacity="0.6""#);
+            s.line(l1, y1, l2, y2, crate::theme::TEXT, 1.0, r#"stroke-dasharray="5 5" opacity="0.6""#);
         }
         let mut order: Vec<usize> = bt.passes.clone();
         order.sort_by_key(|&q| {
@@ -655,7 +655,7 @@ pub fn passing_by_third(c: &Ctx, sd: Side) -> Board {
         for q in order {
             let e = &c.m.events[q];
             let key = e.pass.as_ref().map(|p| p.key_pass).unwrap_or(false);
-            let lc = if key { "#ffffff" } else if e.success { col.as_str() } else { "#A3B3AA" };
+            let lc = if key { crate::theme::TEXT } else if e.success { col.as_str() } else { crate::theme::MUTED };
             let (a1, b1) = p.p(e.x, e.y);
             let (a2, b2) = p.p(e.end().0, e.end().1);
             s.line(a1, b1, a2, b2, lc, if key { 2.4 } else { 1.0 }, if e.success { r#"opacity="0.75""# } else { r#"opacity="0.5""# });
@@ -718,7 +718,7 @@ pub fn pass_network(c: &Ctx, sd: Side, half: u8) -> Board {
         let (x2, y2) = p.p(pb.0 / pb.2, pb.1 / pb.2);
         let w = 1.0 + 9.0 * (*n as f64 / maxp);
         s.tip = Some(format!("{} ↔ {} · {} completed passes", c.pname(sd, Some(*a)), c.pname(sd, Some(*b)), n));
-        s.line(x1, y1, x2, y2, "#A3B3AA", w, &format!(r#"opacity="{:.2}" stroke-linecap="round""#, 0.25 + 0.6 * (*n as f64 / maxp)));
+        s.line(x1, y1, x2, y2, crate::theme::MUTED, w, &format!(r#"opacity="{:.2}" stroke-linecap="round""#, 0.25 + 0.6 * (*n as f64 / maxp)));
     }
     // replacement dotted lines
     for pl in &participants {
@@ -726,7 +726,7 @@ pub fn pass_network(c: &Ctx, sd: Side, half: u8) -> Board {
             if let (Some(pa), Some(pb)) = (pos.get(&pl.id), pos.get(&r)) {
                 let (x1, y1) = p.p(pa.0 / pa.2, pa.1 / pa.2);
                 let (x2, y2) = p.p(pb.0 / pb.2, pb.1 / pb.2);
-                s.line(x1, y1, x2, y2, "#ffffff", 2.0, r#"stroke-dasharray="2 5" stroke-linecap="round""#);
+                s.line(x1, y1, x2, y2, crate::theme::TEXT, 2.0, r#"stroke-dasharray="2 5" stroke-linecap="round""#);
             }
         }
     }
@@ -739,12 +739,12 @@ pub fn pass_network(c: &Ctx, sd: Side, half: u8) -> Board {
         let went_off = pl.off_t.map(|o| o >= h0 && o <= h1 + 1.0).unwrap_or(false);
         s.tip = Some(format!("#{} {} · {:.0} touches this half{}{}", pl.shirt, pl.name, v.2, if came_on { " · came on" } else { "" }, if went_off { " · went off" } else { "" }));
         if came_on {
-            s.square(x, y, r * 0.85, &col, "#ffffff", 1.5);
+            s.square(x, y, r * 0.85, &col, crate::theme::TEXT, 1.5);
         } else if went_off {
-            s.circle(x, y, r, "#1A2E24", "#ffffff", 3.0, "");
+            s.circle(x, y, r, crate::theme::PANEL_HI, crate::theme::TEXT, 3.0, "");
             s.circle(x, y, r - 5.0, &col, "none", 0.0, r#"opacity="0.65""#);
         } else {
-            s.circle(x, y, r, &col, "#ffffff", 1.5, "");
+            s.circle(x, y, r, &col, crate::theme::TEXT, 1.5, "");
         }
         let on = &c.th.team(sd).on_primary;
         s.t(x, y + 5.0, &pl.shirt.to_string(), 13.0, 800, on, Anchor::Middle);
@@ -805,9 +805,9 @@ pub fn pass_network(c: &Ctx, sd: Side, half: u8) -> Board {
     s.t(px0 + 380.0, py0 + 822.0, "MOST PASSING ROUTES RAN THROUGH HIM", 10.0, 700, theme::MUTED, Anchor::Start);
     let mut lx = 60.0;
     lx = legend_item(&mut s, lx, 1070.0, "circle", &col, "STARTED, STAYED");
-    lx = legend_item(&mut s, lx, 1070.0, "ring", "#ffffff", "WENT OFF");
+    lx = legend_item(&mut s, lx, 1070.0, "ring", crate::theme::TEXT, "WENT OFF");
     lx = legend_item(&mut s, lx, 1070.0, "square", &col, "CAME ON");
-    legend_item(&mut s, lx, 1070.0, "dash", "#ffffff", "REPLACEMENT");
+    legend_item(&mut s, lx, 1070.0, "dash", crate::theme::TEXT, "REPLACEMENT");
     footer(&mut s, c, "Circles are touch-based average player locations within the named half, numbered by shirt. Each line joins a pair weighted by completed passes in both directions (pairs with 2+ shown).");
     Board::new(&format!("10_pass_network_{}_h{}", side_tag(sd), half), "Pass network", s)
 }

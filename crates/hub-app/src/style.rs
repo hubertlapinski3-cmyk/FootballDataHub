@@ -3,47 +3,124 @@
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
-// ---------------------------------------------------------------- fixa tokens (see DESIGN.md)
-// Brand
-pub const FIXER: Color32 = Color32::from_rgb(0x1C, 0x7C, 0x54); // primary emerald
-pub const FOREST: Color32 = Color32::from_rgb(0x14, 0x5A, 0x3D); // emerald scale 1 (deep)
-pub const SAGE: Color32 = Color32::from_rgb(0x6B, 0xA6, 0x8B); // emerald scale 3 (text/links on Darkroom)
-pub const MINT: Color32 = Color32::from_rgb(0xC5, 0xDF, 0xD2); // emerald scale 4 (pale)
-// Print (light)
-pub const PRINT: Color32 = Color32::from_rgb(0xF5, 0xF3, 0xEE); // surface
-pub const PRINT_CARD: Color32 = Color32::from_rgb(0xE9, 0xEF, 0xEA); // surfaceContainer
-pub const PRINT_CARD_HI: Color32 = Color32::from_rgb(0xDC, 0xE7, 0xDF); // surfaceContainerHigh
-pub const PRINT_MUTED: Color32 = Color32::from_rgb(0x4F, 0x5F, 0x56); // onSurfaceVariant (6.1:1 on Print)
-pub const PRINT_LINE: Color32 = Color32::from_rgb(0xC9, 0xD6, 0xCD); // outlineVariant
-// Darkroom (dark)
-pub const INK: Color32 = Color32::from_rgb(0x0B, 0x15, 0x10); // surface / ink
-pub const ROOM_CARD: Color32 = Color32::from_rgb(0x12, 0x21, 0x1A); // surfaceContainer
-pub const ROOM_CARD_HI: Color32 = Color32::from_rgb(0x1A, 0x2E, 0x24); // surfaceContainerHigh
-pub const ROOM_MUTED: Color32 = Color32::from_rgb(0xA3, 0xB3, 0xAA); // onSurfaceVariant (8.5:1 on Ink)
-pub const ROOM_LINE: Color32 = Color32::from_rgb(0x24, 0x38, 0x2D); // outlineVariant
-// Feedback
-pub const ERROR_PRINT: Color32 = Color32::from_rgb(0xB3, 0x26, 0x1E);
-pub const ERROR_ROOM: Color32 = Color32::from_rgb(0xF2, 0xB8, 0xB5);
+// ---------------------------------------------------------------- :root (peacock palette, see DESIGN.md)
+// The only place in the app crate that holds colour values. Screens use the names below.
+const fn rgb(h: u32) -> Color32 {
+    Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
+}
+// surfaces
+pub const BG_BASE: Color32 = rgb(0x04180C); // page background
+pub const BG_CARD: Color32 = rgb(0x072414); // cards, tables, panels
+pub const BG_ELEVATED: Color32 = rgb(0x0A2E1C); // modals, dropdowns, tooltips
+pub const BG_HOVER: Color32 = Color32::from_rgba_premultiplied(3, 24, 22, 51); // #0F7B6C at 20% alpha
+pub const BG_SELECTED: Color32 = rgb(0x003D2E); // selected row, active nav item
+pub const BORDER_SUBTLE: Color32 = rgb(0x1C4A33); // dividers, table lines, card outlines
+// text
+pub const TEXT_PRIMARY: Color32 = rgb(0xEAF5EE);
+pub const TEXT_SECONDARY: Color32 = rgb(0x9DBFA9);
+pub const TEXT_MUTED: Color32 = rgb(0x5E8570); // large text and labels only
+// accents
+pub const ACCENT_PRIMARY: Color32 = rgb(0x1C988B);
+pub const ACCENT_HOVER: Color32 = rgb(0x1C9B88);
+pub const ACCENT_PRESSED: Color32 = rgb(0x0F7B6C);
+pub const NAV_TOP: Color32 = rgb(0x2A157A); // nav bar and page headers only
+pub const NAV_BOTTOM: Color32 = rgb(0x2A1E7A);
+pub const ACCENT_LIVE: Color32 = rgb(0x3E5FD9);
+// series for xG / xA / shots
+pub const SERIES: [Color32; 5] = [rgb(0x1C988B), rgb(0x3E5FD9), rgb(0x2A157A), rgb(0x0F7B6C), rgb(0x1C9B88)];
+// rating scale and results
+pub const RATING_LOW: Color32 = rgb(0xD64545);
+pub const RATING_MID: Color32 = rgb(0xE0A83C);
+pub const RATING_HIGH: Color32 = rgb(0x3DBE6B);
+pub const WIN: Color32 = RATING_HIGH;
+pub const DRAW: Color32 = TEXT_SECONDARY;
+pub const LOSS: Color32 = RATING_LOW;
+// Print theme (light chrome) kept as a separate token set
+pub const PRINT_SURFACE: Color32 = rgb(0xF5F3EE);
+pub const PRINT_CARD: Color32 = rgb(0xE9EFEA);
+pub const PRINT_CARD_HI: Color32 = rgb(0xDCE7DF);
+pub const PRINT_MUTED: Color32 = rgb(0x4F5F56);
+pub const PRINT_LINE: Color32 = rgb(0xC9D6CD);
+pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
-// Role aliases used across the screens (kept so every screen reads from the same tokens)
-pub const PRIMARY: Color32 = FIXER;
-pub const PRIMARY_VARIANT: Color32 = FOREST;
-pub const PRIMARY_ON_DARK: Color32 = SAGE;
-pub const SECONDARY: Color32 = SAGE;
-pub const SECONDARY_VARIANT: Color32 = FIXER;
+// legacy names, all pointing at the tokens above
+pub const FIXER: Color32 = ACCENT_PRIMARY;
+pub const FOREST: Color32 = BG_SELECTED;
+pub const SAGE: Color32 = ACCENT_PRIMARY;
+pub const PRINT: Color32 = TEXT_PRIMARY;
+pub const INK: Color32 = BG_BASE;
+pub const ROOM_CARD: Color32 = BG_CARD;
+pub const ROOM_CARD_HI: Color32 = BG_ELEVATED;
+pub const ROOM_MUTED: Color32 = TEXT_SECONDARY;
+pub const ROOM_LINE: Color32 = BORDER_SUBTLE;
+pub const ERROR_ROOM: Color32 = RATING_LOW;
+pub const PRIMARY: Color32 = ACCENT_PRIMARY;
+pub const PRIMARY_VARIANT: Color32 = BG_SELECTED;
+pub const PRIMARY_ON_DARK: Color32 = ACCENT_PRIMARY;
+pub const SECONDARY: Color32 = ACCENT_PRIMARY;
+pub const SECONDARY_VARIANT: Color32 = ACCENT_PRIMARY;
 pub const ERROR: Color32 = ERROR_PRINT;
-pub const WHITE: Color32 = PRINT;
-pub const BLACK: Color32 = INK;
+pub const WHITE: Color32 = TEXT_PRIMARY;
+pub const BLACK: Color32 = BG_BASE;
 pub const TEXT2: Color32 = PRINT_MUTED;
 pub const DIVIDER: Color32 = PRINT_LINE;
-pub const DARK_BASE: Color32 = INK;
-pub const BOARD_BG: Color32 = INK;
-pub const BOARD_BG2: Color32 = Color32::from_rgb(0x0F, 0x1C, 0x15);
-pub const DARK_CARD: Color32 = ROOM_CARD;
-pub const DARK_TEXT2: Color32 = ROOM_MUTED;
-pub const DARK_LINE: Color32 = ROOM_LINE;
-/// Darkroom scrim for tooltips and toasts.
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(10, 19, 14, 240);
+pub const DARK_BASE: Color32 = BG_BASE;
+pub const BOARD_BG: Color32 = BG_BASE;
+pub const BOARD_BG2: Color32 = BG_CARD;
+pub const DARK_CARD: Color32 = BG_CARD;
+pub const DARK_TEXT2: Color32 = TEXT_SECONDARY;
+pub const DARK_LINE: Color32 = BORDER_SUBTLE;
+pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(3, 20, 10, 240);
+pub const ON_ACCENT: Color32 = BG_BASE; // dark text on teal, never white
+pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
+pub const BUTTON_RADIUS: u8 = 6;
+
+/// A token at a given alpha (0-255).
+pub fn alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+/// Red-amber-green for a 0-100 percentile or a 1-20 rating scaled to percent.
+pub fn rating_col(pct: f64) -> Color32 {
+    if pct >= 70.0 {
+        RATING_HIGH
+    } else if pct >= 40.0 {
+        RATING_MID
+    } else {
+        RATING_LOW
+    }
+}
+
+/// Zebra row: odd rows sit on the card colour over the base page.
+pub fn zebra(ui: &Ui, r: egui::Rect, i: usize) {
+    if i % 2 == 1 {
+        ui.painter().rect_filled(r, 0.0, BG_CARD);
+    }
+}
+
+/// Win / draw / loss badge: letter in the result colour on a 15% tint of it.
+pub fn result_badge(ui: &mut Ui, goals_for: u32, goals_against: u32) {
+    let (letter, c) = match goals_for.cmp(&goals_against) {
+        std::cmp::Ordering::Greater => ("W", WIN),
+        std::cmp::Ordering::Equal => ("D", DRAW),
+        std::cmp::Ordering::Less => ("L", LOSS),
+    };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(28.0, 22.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, 38));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, semi(12.0), c);
+}
+
+/// 180deg gradient NAV_TOP -> NAV_BOTTOM. Navigation bars and page headers only.
+pub fn nav_gradient(ui: &Ui, rect: egui::Rect) {
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(rect.left_top(), NAV_TOP);
+    m.colored_vertex(rect.right_top(), NAV_TOP);
+    m.colored_vertex(rect.right_bottom(), NAV_BOTTOM);
+    m.colored_vertex(rect.left_bottom(), NAV_BOTTOM);
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(m));
+}
 
 static FORCE_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn set_force_dark(v: bool) {
@@ -127,7 +204,7 @@ fn ts() -> f32 {
 }
 
 /// Shared surface tokens (dark / violet look).
-pub const ERROR_ON_DARK: Color32 = ERROR_ROOM;
+pub const ERROR_ON_DARK: Color32 = RATING_LOW;
 
 /// Board type: unscaled, in the faces the board generator measured.
 pub fn board_font(size: f32, hd: bool, weight: u16) -> FontId {
@@ -154,12 +231,24 @@ pub fn body(size: f32) -> FontId {
 
 pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    v.panel_fill = if dark { INK } else { PRINT };
-    v.window_fill = v.panel_fill;
+    v.panel_fill = if dark { BG_BASE } else { PRINT_SURFACE };
+    v.window_fill = if dark { BG_ELEVATED } else { v.panel_fill };
     v.extreme_bg_color = if dark { ROOM_CARD } else { PRINT_CARD };
-    v.widgets.inactive.corner_radius = CornerRadius::same(24);
-    v.widgets.hovered.corner_radius = CornerRadius::same(24);
-    v.widgets.active.corner_radius = CornerRadius::same(24);
+    v.widgets.inactive.corner_radius = CornerRadius::same(BUTTON_RADIUS);
+    v.widgets.hovered.corner_radius = CornerRadius::same(BUTTON_RADIUS);
+    v.widgets.active.corner_radius = CornerRadius::same(BUTTON_RADIUS);
+    if dark {
+        v.widgets.inactive.weak_bg_fill = BG_CARD;
+        v.widgets.inactive.bg_fill = BG_CARD;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
+        v.widgets.hovered.weak_bg_fill = BG_HOVER;
+        v.widgets.hovered.bg_fill = BG_HOVER;
+        v.widgets.active.weak_bg_fill = ACCENT_PRESSED;
+        v.widgets.active.bg_fill = ACCENT_PRESSED;
+        v.window_stroke = Stroke::new(1.0, BORDER_SUBTLE);
+        v.window_shadow = Shadow::NONE;
+        v.popup_shadow = Shadow::NONE;
+    }
     v.selection.bg_fill = PRIMARY;
     v.selection.stroke = Stroke::new(1.0, if dark { PRIMARY_ON_DARK } else { PRIMARY });
     v.hyperlink_color = if dark { PRIMARY_ON_DARK } else { PRIMARY };
@@ -181,61 +270,62 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
 pub fn card(dark: bool) -> Frame {
     Frame::new()
         .fill(if dark { ROOM_CARD } else { PRINT_CARD })
-        .corner_radius(CornerRadius::same(20))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .shadow(Shadow::NONE)
-        .stroke(Stroke::NONE)
+        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
 }
 
-/// Glass card for dark surfaces: translucent fill, hairline light border.
+/// Card on dark surfaces: flat fill, 1px subtle border (no translucency, no shadow).
 pub fn glass() -> Frame {
     Frame::new()
-        .fill(ROOM_CARD)
-        .corner_radius(CornerRadius::same(16))
+        .fill(BG_CARD)
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(12))
-        .stroke(Stroke::NONE)
+        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
 }
 
 /// Pressed-state feedback for custom tappable surfaces (no layout shift).
 pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
     if r.is_pointer_button_down_on() {
-        ui.painter().rect_filled(r.rect, radius, if dark { Color32::from_rgba_unmultiplied(255, 255, 255, 22) } else { Color32::from_rgba_unmultiplied(28, 124, 84, 26) });
+        ui.painter().rect_filled(r.rect, radius, if dark { alpha(TEXT_PRIMARY, 22) } else { alpha(ACCENT_PRIMARY, 26) });
     } else if r.hovered() {
-        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, if dark { Color32::from_rgba_unmultiplied(107, 166, 139, 110) } else { Color32::from_rgba_unmultiplied(28, 124, 84, 80) }), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, if dark { alpha(ACCENT_PRIMARY, 110) } else { alpha(ACCENT_PRIMARY, 80) }), egui::StrokeKind::Inside);
     }
 }
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (FIXER, PRINT) } else if lt() { (ROOM_CARD_HI, ROOM_MUTED) } else { (PRINT_CARD_HI, PRINT_MUTED) };
-    let btn = egui::Button::new(RichText::new(label).font(semi(16.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(24)).min_size(Vec2::new(0.0, 48.0));
+    let (fill, text) = if enabled { (ACCENT_PRIMARY, ON_ACCENT) } else if lt() { (ROOM_CARD_HI, ROOM_MUTED) } else { (PRINT_CARD_HI, PRINT_MUTED) };
+    let btn = egui::Button::new(RichText::new(label).font(semi(16.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add_enabled(enabled, btn).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
     let c = if dark { PRINT } else { INK };
-    let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(24)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add(btn).clicked()
 }
 
 /// Selectable chip; active chips use the primary purple.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let (fill, text, stroke) = if active {
-        (FIXER, PRINT, Stroke::NONE)
+        (ACCENT_PRIMARY, ON_ACCENT, Stroke::NONE)
     } else if dark {
         (Color32::TRANSPARENT, ROOM_MUTED, Stroke::new(1.0, ROOM_LINE))
     } else {
         (Color32::TRANSPARENT, PRINT_MUTED, Stroke::new(1.0, PRINT_LINE))
     };
-    let btn = egui::Button::new(RichText::new(label).font(semi(12.5)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(18)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(semi(12.5)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add(btn).clicked()
 }
 
 /// Static metric chip, e.g. "npxG 2.51 – 1.30".
 pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
     Frame::new()
-        .fill(if dark { ROOM_CARD_HI } else { PRINT_CARD_HI })
+        .fill(if dark { BG_CARD } else { PRINT_CARD_HI })
+        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
@@ -261,9 +351,13 @@ pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
 /// Top bar with a back arrow; returns true when back was pressed.
 pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
     let mut back = false;
+    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 52.0));
+    if dark {
+        nav_gradient(ui, band);
+    }
     ui.horizontal(|ui| {
         ui.set_min_height(52.0);
-        let c = if dark { WHITE } else { BLACK };
+        let c = if dark { TEXT_PRIMARY } else { BG_BASE };
         let r = back_button(ui, c);
         if r.clicked() {
             back = true;
@@ -285,7 +379,7 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     let st = Stroke::new(2.4, c);
     let p = ui.painter();
     if resp.is_pointer_button_down_on() {
-        p.circle_filled(k, 22.0, Color32::from_rgba_unmultiplied(255, 255, 255, 24));
+        p.circle_filled(k, 22.0, alpha(TEXT_PRIMARY, 24));
     }
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x + 9.0, k.y)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
@@ -383,4 +477,22 @@ pub fn fit_name(full: &str, short: &str, max_chars: usize) -> String {
         }
     }
     full.chars().filter(|c| c.is_alphabetic()).take(3).collect::<String>().to_uppercase()
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+    #[test]
+    fn peacock_contrast_targets() {
+        assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 7.0);
+        assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 4.5);
+        assert!(contrast(ON_ACCENT, ACCENT_PRIMARY) >= 4.5);
+        for c in [RATING_LOW, RATING_MID, RATING_HIGH, WIN, LOSS, DRAW] {
+            assert!(contrast(c, BG_CARD) >= 3.0, "{c:?}");
+        }
+    }
 }

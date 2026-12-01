@@ -25,7 +25,7 @@ pub fn xt_heatmap(c: &Ctx, sd: Side) -> Board {
     // the grid is the visual: no pitch markings, cells with thin dark gutters. Top-3 pass vectors sit
     // on a translucent toggleable layer, and the numbers are drawn last, on dark pills, so they stay readable.
     let p = Pitch::up(80.0, 200.0, 760.0, 780.0, 0.0);
-    s.rect(p.x0 - 2.0, p.y0 - 2.0, p.w + 4.0, p.h + 4.0, "#24382D", "");
+    s.rect(p.x0 - 2.0, p.y0 - 2.0, p.w + 4.0, p.h + 4.0, crate::theme::LINE, "");
     let mut labels: Vec<(f64, f64, String)> = vec![];
     for row in 0..12 {
         for col in 0..8 {
@@ -35,7 +35,7 @@ pub fn xt_heatmap(c: &Ctx, sd: Side) -> Board {
             let (ax, ay) = p.p(x0, y0);
             let (bx, by) = p.p(x0 + 105.0 / 12.0, y0 + 8.5);
             let (rx, ry, rw, rh) = (ax.min(bx) + 1.0, ay.min(by) + 1.0, (bx - ax).abs() - 2.0, (by - ay).abs() - 2.0);
-            let fill = if v > 0.0 { c.th.seq(sd, v / top) } else { "#12211A".to_string() };
+            let fill = if v > 0.0 { c.th.seq(sd, v / top) } else { crate::theme::PANEL.to_string() };
             if v > 0.0 {
                 s.tip = Some(format!("xT added from this square: {v:.3}"));
             }
@@ -52,15 +52,15 @@ pub fn xt_heatmap(c: &Ctx, sd: Side) -> Board {
         let (a2, b2) = p.p(e.end().0, e.end().1);
         s.layer = Some("Top 3 xT passes".to_string());
         s.tip = Some(format!("{}. {} {:02}:{:02} · xT {v:.3}", rank + 1, c.pname(sd, e.player), e.minute, e.second));
-        s.arrow(a1, b1, a2, b2, "#F5F3EE", 2.0, 11.0, r#"opacity="0.55""#);
-        s.circle(a1, b1, 4.0, "#F5F3EE", "none", 0.0, r#"opacity="0.7""#);
+        s.arrow(a1, b1, a2, b2, crate::theme::TEXT, 2.0, 11.0, r#"opacity="0.55""#);
+        s.circle(a1, b1, 4.0, crate::theme::TEXT, "none", 0.0, r#"opacity="0.7""#);
         s.layer = None;
     }
     s.layer_idx("Top 3 xT passes");
     // numbers on top of everything, on small dark pills
     for (cx, cy, txt) in &labels {
-        s.rrect(cx - 25.0, cy - 14.0, 50.0, 28.0, 14.0, "#0B1510", "none", 0.0);
-        s.t(*cx, cy + 7.0, txt, 19.0, 800, "#F5F3EE", Anchor::Middle);
+        s.rrect(cx - 25.0, cy - 14.0, 50.0, 28.0, 14.0, crate::theme::BG, "none", 0.0);
+        s.t(*cx, cy + 7.0, txt, 19.0, 800, crate::theme::TEXT, Anchor::Middle);
     }
     // horizontal colour scale under the grid
     let (bx, by, bw) = (p.x0, p.y0 + p.h + 30.0, p.w);
@@ -82,7 +82,7 @@ pub fn xt_heatmap(c: &Ctx, sd: Side) -> Board {
         s.t(px0 + 24.0, yy, &format!("{}. {} {:02}:{:02}", k + 1, c.pname(sd, e.player), e.minute, e.second), 15.0, 700, theme::TEXT, Anchor::Start);
         s.t(px0 + 536.0, yy, &format!("{v:.3}"), 15.0, 700, theme::TEXT, Anchor::End);
     }
-    legend_item(&mut s, px0 + 24.0, py0 + 590.0, "line", "#F5F3EE", "Top 3 xT passes");
+    legend_item(&mut s, px0 + 24.0, py0 + 590.0, "line", crate::theme::TEXT, "Top 3 xT passes");
     footer(&mut s, c, "Positive xT is the increase in local zone threat from successful passes or carries, summed in 8 by 12 squares where each began. Both teams share one colour scale; it is not a probability of scoring. xT grid fitted on StatsBomb Open Data.");
     Board::new(&format!("21_xt_heatmap_{}", side_tag(sd)), "xT heatmap", s)
 }
@@ -102,13 +102,13 @@ pub fn gk_frames(c: &Ctx) -> Board {
         let (gx0, gy0, gw, gh) = (bx + 40.0, 270.0, 660.0, 320.0);
         let pu = |u: f64| gx0 + (1.8 - u) / 3.6 * gw; // viewed from behind shooter: u>0 (left post) on the left
         let pz = |z: f64| gy0 + gh - z / 1.9 * gh;
-        s.line(gx0, pz(0.0), gx0 + gw, pz(0.0), "#F5F3EE", 2.0, "");
-        s.rect(pu(1.0), pz(1.0), pu(-1.0) - pu(1.0), pz(0.0) - pz(1.0), "#1A2E24", "");
+        s.line(gx0, pz(0.0), gx0 + gw, pz(0.0), crate::theme::TEXT, 2.0, "");
+        s.rect(pu(1.0), pz(1.0), pu(-1.0) - pu(1.0), pz(0.0) - pz(1.0), crate::theme::PANEL_HI, "");
         for i in 1..8 {
             let x = pu(1.0) + (pu(-1.0) - pu(1.0)) * i as f64 / 8.0;
-            s.line(x, pz(1.0), x, pz(0.0), "#24382D", 1.0, "");
+            s.line(x, pz(1.0), x, pz(0.0), crate::theme::LINE, 1.0, "");
         }
-        s.polyline(&[(pu(1.0), pz(0.0)), (pu(1.0), pz(1.0)), (pu(-1.0), pz(1.0)), (pu(-1.0), pz(0.0))], "#ffffff", 5.0, "");
+        s.polyline(&[(pu(1.0), pz(0.0)), (pu(1.0), pz(1.0)), (pu(-1.0), pz(1.0)), (pu(-1.0), pz(0.0))], crate::theme::TEXT, 5.0, "");
         for &q in &g.shots_faced {
             let e = &c.m.events[q];
             let sh = e.shot.as_ref().unwrap();
@@ -158,7 +158,7 @@ pub fn gk_frames(c: &Ctx) -> Board {
         let tw = 700.0 / 7.0;
         for (i, (l, v)) in tiles.iter().enumerate() {
             let x = bx + i as f64 * tw;
-            s.rrect(x + 4.0, 640.0, tw - 8.0, 110.0, 6.0, "#12211A", "#24382D", 1.0);
+            s.rrect(x + 4.0, 640.0, tw - 8.0, 110.0, 6.0, crate::theme::PANEL, crate::theme::LINE, 1.0);
             s.h(x + tw / 2.0, 700.0, v, 34.0, theme::TEXT, Anchor::Middle);
             s.t(x + tw / 2.0, 732.0, l, 10.5, 700, theme::MUTED, Anchor::Middle);
         }
@@ -171,9 +171,9 @@ pub fn gk_frames(c: &Ctx) -> Board {
     lx = legend_item(&mut s, lx, y, "circle", &sem.woodwork, "WOODWORK");
     lx = legend_item(&mut s, lx, y, "circle", &sem.saved, "SAVED");
     lx = legend_item(&mut s, lx, y, "circle", &sem.goal, "GOAL");
-    lx = legend_item(&mut s, lx, y, "circle", "#ffffff", "RIGHT FOOT");
-    lx = legend_item(&mut s, lx, y, "square", "#ffffff", "LEFT FOOT");
-    legend_item(&mut s, lx, y, "triangle", "#ffffff", "HEADER");
+    lx = legend_item(&mut s, lx, y, "circle", crate::theme::TEXT, "RIGHT FOOT");
+    lx = legend_item(&mut s, lx, y, "square", crate::theme::TEXT, "LEFT FOOT");
+    legend_item(&mut s, lx, y, "triangle", crate::theme::TEXT, "HEADER");
     let src = if c.m.events.iter().any(|e| e.shot.as_ref().map(|s| s.xgot_ext.is_some()).unwrap_or(false)) { "PSxG from FotMob/SofaScore xGOT." } else { "PSxG from the local placement model: no shot velocity or keeper position." };
     s.t(80.0, 920.0, &format!("Goal frame seen from behind the shooter · off-target shots sit outside the posts · blocked shots are excluded because they never reached the keeper. {src}"), 11.5, 400, theme::GREY, Anchor::Start);
     footer(&mut s, c, "Prevented = post-shot xG faced minus goals conceded, penalties and own goals left out; post-shot xG prices each attempt from its chance and where it crossed the line. Handling reads where each save sent the ball.");
@@ -209,14 +209,14 @@ pub fn height_length(c: &Ctx) -> Board {
         }
         s.t(x0 - 60.0, y0 + h / 2.0, label, 12.0, 500, theme::MUTED, Anchor::Middle);
         if !ylab.is_empty() {
-            s.line(x0, py(52.5), x0 + w, py(52.5), "#ffffff", 1.0, r#"opacity="0.5""#);
+            s.line(x0, py(52.5), x0 + w, py(52.5), crate::theme::TEXT, 1.0, r#"opacity="0.5""#);
             s.t(x0 + w + 6.0, py(52.5) + 4.0, ylab, 11.0, 500, theme::MUTED, Anchor::Start);
         }
         let smoothed: Vec<Vec<Option<f64>>> = series.iter().map(|v| rolling_median(v)).collect();
         let mut allv: Vec<f64> = smoothed.iter().flatten().filter_map(|x| *x).collect();
         allv.sort_by(|a, b| a.partial_cmp(b).unwrap());
         if let Some(med) = allv.get(allv.len() / 2) {
-            s.line(x0, py(*med), x0 + w, py(*med), "#A3B3AA", 1.0, r#"stroke-dasharray="3 4""#);
+            s.line(x0, py(*med), x0 + w, py(*med), crate::theme::MUTED, 1.0, r#"stroke-dasharray="3 4""#);
             s.t(x0 + w + 6.0, py(*med) + 16.0, &format!("match median {:.0}", med), 11.0, 500, theme::MUTED, Anchor::Start);
         }
         // shaded band between the two lines, coloured by the higher side
@@ -237,7 +237,7 @@ pub fn height_length(c: &Ctx) -> Board {
         }
         if let Some(p2) = c.m.periods.iter().find(|p| p.period == 2) {
             let x = px(p2.start_t / 60.0);
-            s.line(x, y0, x, y0 + h, "#ffffff", 1.0, r#"stroke-dasharray="3 5" opacity="0.4""#);
+            s.line(x, y0, x, y0 + h, crate::theme::TEXT, 1.0, r#"stroke-dasharray="3 5" opacity="0.4""#);
             s.t(x + 4.0, y0 + h - 8.0, "half time", 10.5, 500, theme::MUTED, Anchor::Start);
         }
         for mm in (0..=(dur as i32)).step_by(20) {
@@ -307,9 +307,9 @@ pub fn chance_vs_finishing(c: &Ctx) -> Board {
         let (a1, a2) = (dx0 + xg / dmax * dw, dx0 + ps / dmax * dw);
         s.tip = Some(format!("{} · chance {:.2} xG → struck {:.2} PSxG", shot_tip(c, e), xg, ps));
         s.line(a1, y, a2, y, c.col(*sd), 2.5, "");
-        s.circle(a1, y, 6.0, "#0B1510", c.col(*sd), 2.0, "");
+        s.circle(a1, y, 6.0, crate::theme::BG, c.col(*sd), 2.0, "");
         if *goal {
-            s.star(a2, y, 10.0, "#ffffff", "none");
+            s.star(a2, y, 10.0, crate::theme::TEXT, "none");
         } else {
             s.circle(a2, y, 6.0, c.col(*sd), "none", 0.0, "");
         }
@@ -409,8 +409,8 @@ pub fn progression_scatter(c: &Ctx) -> Board {
         v.get(v.len() / 2).copied().unwrap_or(0.0)
     };
     let (mx, my) = (med(&xs), med(&ys));
-    s.line(px(mx), y0, px(mx), y0 + h, "#A3B3AA", 1.0, r#"stroke-dasharray="3 4""#);
-    s.line(x0, py(my), x0 + w, py(my), "#A3B3AA", 1.0, r#"stroke-dasharray="3 4""#);
+    s.line(px(mx), y0, px(mx), y0 + h, crate::theme::MUTED, 1.0, r#"stroke-dasharray="3 4""#);
+    s.line(x0, py(my), x0 + w, py(my), crate::theme::MUTED, 1.0, r#"stroke-dasharray="3 4""#);
     s.t(x0 + w / 2.0, y0 + h + 48.0, "Progressive passes + explicit carries", 14.0, 600, theme::TEXT, Anchor::Middle);
     s.t(x0, y0 - 26.0, "Inferred xA", 14.0, 600, theme::TEXT, Anchor::Start);
     // simple label repel: shift labels vertically when overlapping
@@ -468,7 +468,7 @@ pub fn funnel(c: &Ctx) -> Board {
             s.t(x0 + 24.0, ry + 20.0, &c.name(*sd).to_uppercase(), 14.0, 700, c.col(*sd), Anchor::Start);
             s.h(x0 + 200.0, ry + 23.0, &f[i].to_string(), 28.0, theme::TEXT, Anchor::End);
             s.tip = Some(format!("{} · {}: {} of {} possessions", c.name(*sd), l, f[i], f[0]));
-            s.rect(bar_x, ry + 4.0, bar_w, 22.0, "#1A2E24", "");
+            s.rect(bar_x, ry + 4.0, bar_w, 22.0, crate::theme::PANEL_HI, "");
             s.rect(bar_x, ry + 4.0, w, 22.0, c.col(*sd), "");
         }
         if i > 0 {
@@ -506,8 +506,8 @@ pub fn entry_routes(c: &Ctx) -> Board {
             let all = t.entries.iter().filter(|e| e.lane == *lane).count();
             let sh = t.entries.iter().filter(|e| e.lane == *lane && e.shot_followed).count();
             s.t(x0 - 14.0, y + 5.0, lab, 14.0, 500, theme::TEXT, Anchor::End);
-            s.line(x0, y, x0 + all as f64 / mx * w, y, "#A3B3AA", 4.0, "");
-            s.circle(x0 + all as f64 / mx * w, y, 9.0, "#F5F3EE", "none", 0.0, "");
+            s.line(x0, y, x0 + all as f64 / mx * w, y, crate::theme::MUTED, 4.0, "");
+            s.circle(x0 + all as f64 / mx * w, y, 9.0, crate::theme::TEXT, "none", 0.0, "");
             s.tip = Some(format!("{} · {} lane: {} entries, {} followed by a shot", c.name(*sd), lab, all, sh));
             s.square(x0 + sh as f64 / mx * w, y, 8.0, c.col(*sd), "none", 0.0);
             s.t(x0 + sh as f64 / mx * w, y - 18.0, &format!("{} shot{} · {:.0}%", sh, if sh == 1 { "" } else { "s" }, if all > 0 { sh as f64 / all as f64 * 100.0 } else { 0.0 }), 13.0, 600, theme::TEXT, Anchor::Middle);
@@ -517,7 +517,7 @@ pub fn entry_routes(c: &Ctx) -> Board {
             s.t(x0 + g as f64 / mx * w, 760.0, &g.to_string(), 12.0, 400, theme::MUTED, Anchor::Middle);
         }
         s.t(x0 + w / 2.0, 784.0, "Entries and entries followed by a shot", 12.0, 500, theme::MUTED, Anchor::Middle);
-        legend_item(&mut s, bx + 480.0, 260.0, "circle", "#F5F3EE", "All entries");
+        legend_item(&mut s, bx + 480.0, 260.0, "circle", crate::theme::TEXT, "All entries");
         legend_item(&mut s, bx + 480.0, 282.0, "square", c.col(*sd), "Shot followed");
         if t.crosses.1 > 0 {
             s.t(bx + 90.0, 812.0, &format!("Crosses: {} of {} found a teammate", t.crosses.0, t.crosses.1), 12.0, 400, theme::GREY, Anchor::Start);
@@ -561,13 +561,13 @@ fn context_scatter(c: &Ctx, rows: &[TeamMatchRow], id: &str, title: &str, sub: &
             Some(sd) => later.push((px(xs[i]), py(ys[i]), sd, r.match_id == c.m.id)),
             None => {
                 s.tip = Some(format!("{} v {} · {} · {:.1}, {:.1}", r.team, r.opponent, r.date, xs[i], ys[i]));
-                s.circle(px(xs[i]), py(ys[i]), 4.5, "#A3B3AA", "none", 0.0, r#"opacity="0.7""#);
+                s.circle(px(xs[i]), py(ys[i]), 4.5, crate::theme::MUTED, "none", 0.0, r#"opacity="0.7""#);
             }
         }
     }
     for (x, y, sd, this) in later {
         if this {
-            s.circle(x, y, 11.0, c.col(sd), "#ffffff", 2.5, "");
+            s.circle(x, y, 11.0, c.col(sd), crate::theme::TEXT, 2.5, "");
             s.t(x + 14.0, y - 10.0, "this match", 12.0, 600, theme::TEXT, Anchor::Start);
         } else {
             s.circle(x, y, 5.5, c.col(sd), "none", 0.0, "");
@@ -677,12 +677,12 @@ fn wrap_text(text: &str, size: f64, max_w: f64) -> Vec<String> {
 /// percentile ring, touch map, tactical snapshot and grouped stat sections.
 pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
     const PW: f64 = 640.0;
-    const PAPER: &str = "#F5F3EE";
-    const SAGE: &str = "#6BA68B";
-    const CARD: &str = "#12211A";
-    const CARD_HI: &str = "#1A2E24";
-    const HAIR: &str = "#24382D";
-    const SOFT: &str = "#A3B3AA";
+    const PAPER: &str = crate::theme::TEXT;
+    const SAGE: &str = crate::theme::ACCENT;
+    const CARD: &str = crate::theme::PANEL;
+    const CARD_HI: &str = crate::theme::PANEL_HI;
+    const HAIR: &str = crate::theme::LINE;
+    const SOFT: &str = crate::theme::MUTED;
     let mut s = Svg::new(PW, 4000.0);
     let sd = p.side.unwrap();
     let col = c.col(sd).to_string();
@@ -811,7 +811,7 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
             let a = a0 + (a1 - a0) * k as f64 / 12.0;
             (cx + ra * a.cos(), cy + ra * a.sin())
         }).collect();
-        s.polyline(&pts, "#A3B3AA", 2.0, "");
+        s.polyline(&pts, crate::theme::MUTED, 2.0, "");
         // labels sit outside the ring, anchored away from the centre so they never cross it
         let am = (a0 + a1) / 2.0;
         let (lx, ly) = (cx + (r1 + 16.0) * am.cos(), cy + (r1 + 16.0) * am.sin());
@@ -849,18 +849,18 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
         if matches!(e.kind, Kind::Tackle | Kind::Interception | Kind::Recovery | Kind::Clearance | Kind::Block | Kind::Challenge) {
             s.diamond(x, yy, 6.5, &c.th.semantic.defending, "#000", 0.8);
         } else if e.kind == Kind::Shot {
-            s.star(x, yy, 10.0, "#ffffff", "none");
+            s.star(x, yy, 10.0, crate::theme::TEXT, "none");
         } else if e.kind.is_on_ball() {
-            s.circle(x, yy, 2.6, "#ffffff", "none", 0.0, r#"opacity="0.75""#);
+            s.circle(x, yy, 2.6, crate::theme::TEXT, "none", 0.0, r#"opacity="0.75""#);
         }
         if e.kind == Kind::Pass && e.success {
             let (ex, ey) = e.end();
             let into_box = !crate::derive::in_box(e.x, e.y) && crate::derive::in_box(ex, ey);
             let (a2, b2) = pm.p(ex, ey);
             if into_box {
-                s.arrow(x, yy, a2, b2, "#ffffff", 2.4, 9.0, "");
+                s.arrow(x, yy, a2, b2, crate::theme::TEXT, 2.4, 9.0, "");
             } else if ex - e.x >= 15.0 {
-                s.line(x, yy, a2, b2, "#F5F3EE", 1.2, r#"opacity="0.6""#);
+                s.line(x, yy, a2, b2, crate::theme::TEXT, 1.2, r#"opacity="0.6""#);
             }
         }
     }
@@ -871,7 +871,7 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
     }
     y = pm.y0 + pm.h + 22.0;
     // legend as wrapped pills
-    let items: [(&str, &str, String); 5] = [("square", "Touch density", c.th.semantic.touch.clone()), ("circle", "Touch", "#ffffff".into()), ("diamond", "Defending", c.th.semantic.defending.clone()), ("dash", "Defensive height", c.th.semantic.defending.clone()), ("star", "Shot", "#ffffff".into())];
+    let items: [(&str, &str, String); 5] = [("square", "Touch density", c.th.semantic.touch.clone()), ("circle", "Touch", crate::theme::TEXT.into()), ("diamond", "Defending", c.th.semantic.defending.clone()), ("dash", "Defensive height", c.th.semantic.defending.clone()), ("star", "Shot", crate::theme::TEXT.into())];
     let (mut lx, mut ly) = (20.0, y);
     for (kind, label, colr) in items.iter() {
         let w = 12.0 + 22.0 + text_w(label, 12.5, false) + 12.0;

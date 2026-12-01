@@ -13,7 +13,7 @@ const PAD: f32 = 20.0;
 const TEXT_BOOST: f32 = 1.3;
 /// Smallest type on a portrait board, in board px (about 11 dp on a phone).
 const MIN_TEXT: f32 = 14.0;
-const PANEL_FILL: &str = "#12211A";
+const PANEL_FILL: &str = crate::theme::PANEL;
 const GAP: f32 = 22.0;
 
 type Box4 = (f32, f32, f32, f32);
@@ -406,7 +406,7 @@ fn leaf(items: &[usize], b: Box4, sc: &Scene, x: f32, y: f32, sx: f32, sy: f32, 
     // a soft card behind sizeable blocks that do not already carry their own panel
     let (w, h) = ((b.2 - b.0) * sx, (b.3 - b.1) * sy);
     if w > 160.0 && h > 90.0 && !has_panel(items, sc) {
-        out.prims.push(Prim::R { x: x - 10.0, y: y - 10.0, w: w + 20.0, h: h + 20.0, r: 16.0, f: "#ffffff".into(), s: "none".into(), sw: 0.0, o: 0.045, t: -1, l: -1 });
+        out.prims.push(Prim::R { x: x - 10.0, y: y - 10.0, w: w + 20.0, h: h + 20.0, r: 16.0, f: crate::theme::TEXT.into(), s: "none".into(), sw: 0.0, o: 0.045, t: -1, l: -1 });
     }
     for &i in items {
         let mut q = boost(xf(&sc.prims[i], b.0, b.1, sx, sy, x, y), TEXT_BOOST);

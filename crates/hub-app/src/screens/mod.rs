@@ -120,13 +120,14 @@ impl App {
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             let active = i == section;
             if active {
-                ui.painter().rect_filled(r, 14.0, FIXER);
+                ui.painter().rect_filled(r, 6.0, if dark { BG_SELECTED } else { PRINT_CARD_HI });
+                ui.painter().rect_filled(egui::Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), 0.0, ACCENT_PRIMARY);
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, 14.0, if dark { ROOM_CARD_HI } else { PRINT_CARD_HI });
+                ui.painter().rect_filled(r, 6.0, if dark { BG_HOVER } else { PRINT_CARD_HI });
             }
-            let c = if active { PRINT } else { idle };
+            let c = if active { if dark { TEXT_PRIMARY } else { INK } } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 28.0, r.center().y), Vec2::splat(22.0)), icon, c);
-            ui.painter().text(egui::pos2(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(15.0) } else { body(15.0) }, if active { PRINT } else { ink });
+            ui.painter().text(egui::pos2(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(15.0) } else { body(15.0) }, ink);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
                     self.go_home();
@@ -155,7 +156,7 @@ impl App {
             f.label(RichText::new("Updating").font(bold(12.0)).color(SAGE));
         } else if due {
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Update now").font(semi(14.0)).color(PRINT)).fill(FIXER).corner_radius(24).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+            if f.add(egui::Button::new(RichText::new("Update now").font(semi(14.0)).color(ON_ACCENT)).fill(ACCENT_PRIMARY).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
             f.label(RichText::new("The weekend's matches are ready").font(body(11.5)).color(ink));
@@ -193,7 +194,7 @@ impl App {
             crate::screens::browse::draw_icon_col(ui, ir, icon, c);
             ui.painter().text(egui::pos2(r.center().x, r.bottom() - 10.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 360.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), if active { if dark { PRINT } else { FOREST } } else { idle });
             if resp.is_pointer_button_down_on() {
-                ui.painter().circle_filled(egui::pos2(r.center().x, cy), 24.0, Color32::from_rgba_unmultiplied(255, 255, 255, 22));
+                ui.painter().circle_filled(egui::pos2(r.center().x, cy), 24.0, alpha(TEXT_PRIMARY, 22));
             }
             if resp.clicked() && !active {
                 self.tab(target.clone());
@@ -275,7 +276,7 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(14.0)).color(if lt() { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { PRINT } else { INK })).corner_radius(24).min_size(Vec2::new(84.0, 48.0));
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(14.0)).color(if lt() { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { PRINT } else { INK })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }
@@ -286,6 +287,34 @@ impl App {
                 self.toast(ui.ctx(), msg);
                 None
             }
+        }
+    }
+
+    /// Club crest from `<data>/crests` (Transfermarkt files from scripts/fetch_crests.py, PNG or SVG),
+    /// or a shield with the club's initials when none was fetched.
+    pub fn club_crest(&mut self, ui: &mut Ui, club: &str, size: f32) {
+        let k = format!("club:{}", matchhub::crests::key(club));
+        if !self.crest_tex.contains_key(&k) {
+            if let Some(p) = matchhub::crests::find(&self.root.join("crests"), club) {
+                let img = if p.extension().map(|e| e == "svg").unwrap_or(false) {
+                    std::fs::read_to_string(&p).ok().and_then(|s| matchhub::render::rasterize(&s, 2.0).ok()).map(|(w, h, d)| egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &d))
+                } else {
+                    image::open(&p).ok().map(|i| {
+                        let i = i.to_rgba8();
+                        egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i)
+                    })
+                };
+                if let Some(ci) = img {
+                    let t = ui.ctx().load_texture(&k, ci, egui::TextureOptions::LINEAR);
+                    self.crest_tex.insert(k.clone(), t);
+                }
+            }
+        }
+        match self.crest_tex.get(&k) {
+            Some(t) => {
+                ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(size)));
+            }
+            None => shield(ui, club, size),
         }
     }
 
@@ -398,7 +427,7 @@ impl App {
                 ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { SAGE } else { sub() }));
                 ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { PRINT } else { INK }));
             });
-            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { PRINT } else { INK })).corner_radius(24).min_size(Vec2::new(96.0, 48.0))).clicked() {
+            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { PRINT } else { INK })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
                 matchhub::cancel::request();
             }
             let cur = STEPS.iter().position(|s| *s == st.step).unwrap_or(if st.step == "done" { STEPS.len() } else { 0 });
@@ -549,4 +578,15 @@ pub fn scope_variants(e: &Entry, id: &str) -> Vec<(String, String)> {
 
 pub fn style_ref() -> &'static str {
     style::CONDENSED
+}
+
+/// Fallback club mark: a shield outline with the club's initials, in surface tokens.
+pub fn shield(ui: &mut Ui, name: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let (l, r, t, b, c) = (rect.left() + size * 0.12, rect.right() - size * 0.12, rect.top() + size * 0.06, rect.bottom() - size * 0.04, rect.center().x);
+    let m = rect.top() + size * 0.58;
+    let pts = vec![egui::pos2(l, t), egui::pos2(r, t), egui::pos2(r, m), egui::pos2(c, b), egui::pos2(l, m)];
+    ui.painter().add(egui::Shape::convex_polygon(pts, BG_ELEVATED, Stroke::new(1.2, BORDER_SUBTLE)));
+    let ini: String = name.split_whitespace().filter(|w| w.chars().count() > 2).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
+    ui.painter().text(egui::pos2(c, rect.top() + size * 0.42), egui::Align2::CENTER_CENTER, ini, semi(size * 0.34), TEXT_SECONDARY);
 }

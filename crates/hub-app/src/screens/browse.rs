@@ -348,7 +348,7 @@ impl App {
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         // destructive: a second tap confirms, Cancel backs out
                                         if self.confirm_delete == Some(i) {
-                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(14.0)).color(WHITE)).fill(ERROR).corner_radius(24).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(14.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
                                                 del = Some(i);
                                                 self.confirm_delete = None;
                                             }
@@ -870,6 +870,11 @@ impl App {
                 ui.add_space(8.0);
                 ui.set_max_width(ui.available_width() - 26.0);
                 versus_header(ui, &tl.name, cl, &tr.name, cr, 22.0);
+                ui.horizontal(|ui| {
+                    result_badge(ui, tl.goals as u32, tr.goals as u32);
+                    ui.add_space((ui.available_width() - 28.0 - 26.0).max(0.0));
+                    result_badge(ui, tr.goals as u32, tl.goals as u32);
+                });
                 let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);
                 let mut rows: Vec<(&str, String, String, f64, f64, Option<&str>)> = vec![];
                 if self.compare.groups[0] {
@@ -1042,7 +1047,7 @@ impl App {
         // team colours for match players; league players take the two accents
         let colour = |s: &CmpSrc, slot: usize| match s {
             CmpSrc::Match(m, p) => self.team_col(*m, p.side),
-            CmpSrc::Scout(_) => if slot == 0 { SAGE } else { WHITE },
+            CmpSrc::Scout(_) => if slot == 0 { SERIES[0] } else { SERIES[1] },
         };
         let (cl, cr) = (colour(&l, 0), colour(&r, 1));
         let (pl, pr) = (CmpP::new(&l), CmpP::new(&r));
@@ -1248,7 +1253,7 @@ impl App {
                         let _ = std::fs::remove_dir_all(&cache);
                         self.toast(ui.ctx(), "Source cache cleared");
                     }
-                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(WHITE)).fill(ERROR).corner_radius(24).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(WHITE)).fill(ERROR).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
                         let _ = std::fs::remove_dir_all(&mdir);
                         self.lib.reload();
                         self.raster.clear();

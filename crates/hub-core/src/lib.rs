@@ -2,6 +2,7 @@
 //! Platform-agnostic: used by the CLI and by the Android/desktop app.
 
 pub mod cancel;
+pub mod crests;
 pub mod catalog;
 pub mod derive;
 pub mod fonts;

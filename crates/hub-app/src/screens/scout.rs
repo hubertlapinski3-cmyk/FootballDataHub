@@ -6,7 +6,7 @@ use crate::data::{COLUMNS, COLUMNS_WIDE};
 use crate::library::{self, PacketJob, Source};
 use crate::style::*;
 use crate::App;
-use egui::{Color32, Layout, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
+use egui::{Layout, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 use matchhub::catalog::*;
 use std::sync::Arc;
 
@@ -378,8 +378,9 @@ impl App {
                 ui.set_width(name_w);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(name_w, 40.0), Sense::hover());
                 ui.painter().text(egui::pos2(r.left() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, "Player", semi(12.0), DARK_TEXT2);
-                for p in rows.iter().take(shown) {
+                for (zi, p) in rows.iter().take(shown).enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(name_w, row_h), Sense::click());
+                    zebra(ui, r, zi);
                     let pt = ui.painter();
                     pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, DARK_LINE));
                     let g = one_line(ui, &p.short, semi(14.0), WHITE, name_w - bw - 10.0);
@@ -419,10 +420,11 @@ impl App {
                             }
                         }
                     });
-                    for p in rows.iter().take(shown) {
+                    for (zi, p) in rows.iter().take(shown).enumerate() {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w + 20.0, row_h), Sense::click());
+                            zebra(ui, egui::Rect::from_min_size(r.min, Vec2::new(cell_w * (2.0 + COLUMNS.len() as f32), row_h)), zi);
                             let pt = ui.painter();
                             pt.line_segment([r.left_bottom(), egui::pos2(r.right() + cell_w * 5.0, r.bottom())], Stroke::new(1.0, DARK_LINE));
                             let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
@@ -445,8 +447,8 @@ impl App {
                                 // role percentile badge: strong ones in the accent, the rest muted
                                 let pc = p.percentile_of(metric);
                                 let br = egui::Rect::from_min_size(egui::pos2(r.right() - 8.0 - 36.0 * k, r.top() + row_h * 0.62), Vec2::new(36.0 * k, 16.0 * k));
-                                pt.rect_filled(br, 8.0 * k, if pc >= 75.0 { FIXER } else { ROOM_CARD_HI });
-                                pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), if pc >= 75.0 { PRINT } else { DARK_TEXT2 });
+                                pt.rect_filled(br, 8.0 * k, alpha(rating_col(pc), 38));
+                                pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
                                 if resp.clicked() {
                                     open = Some(p.id);
                                 }
@@ -563,10 +565,11 @@ impl App {
             ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, DARK_LINE));
             ScrollArea::vertical().id_salt("scout_rows").max_height((h - 90.0).max(200.0)).show(ui, |ui| {
                 ui.set_width(table_w);
-                for p in rows.iter().take(self.data.s_rows.max(120)) {
+                for (zi, p) in rows.iter().take(self.data.s_rows.max(120)).enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(table_w, row_h), Sense::click());
+                    zebra(ui, r, zi);
                     if resp.hovered() {
-                        ui.painter().rect_filled(r, 10.0, ROOM_CARD);
+                        ui.painter().rect_filled(r, 0.0, BG_HOVER);
                     }
                     let pt = ui.painter().clone();
                     pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, DARK_LINE));
@@ -578,8 +581,13 @@ impl App {
                     pt.rect_filled(br, 9.0, ROOM_CARD_HI);
                     pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), SAGE);
                     x += widths[0];
-                    let g = one_line(ui, &p.team, body(13.5), DARK_TEXT2, widths[1] - 12.0);
-                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
+                    let crest_r = egui::Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 10.0), Vec2::splat(20.0));
+                    {
+                        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
+                        self.club_crest(&mut cui, &p.team, 20.0);
+                    }
+                    let g = one_line(ui, &p.team, body(13.5), DARK_TEXT2, widths[1] - 40.0);
+                    pt.galley(egui::pos2(x + 34.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
                     x += widths[1];
                     let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
                     let g = one_line(ui, lg, body(13.5), DARK_TEXT2, widths[2] - 12.0);
@@ -592,8 +600,8 @@ impl App {
                         let pc = p.percentile_of(metric);
                         // value, with its role-percentile badge on the right
                         let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
-                        pt.rect_filled(br, 9.0, if pc >= 75.0 { FIXER } else { ROOM_CARD_HI });
-                        pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), if pc >= 75.0 { PRINT } else { DARK_TEXT2 });
+                        pt.rect_filled(br, 9.0, alpha(rating_col(pc), 38));
+                        pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
                         pt.text(egui::pos2(br.left() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), WHITE);
                         x += w;
                     }
@@ -651,7 +659,6 @@ impl App {
                 ui.add_space(24.0);
             });
         });
-        let _ = Color32::WHITE;
     }
 
     /// Opens Compare in Players mode with this scout player on the left and the strongest same-role

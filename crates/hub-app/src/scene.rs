@@ -42,23 +42,6 @@ fn col(s: &str, o: f32) -> Option<Color32> {
     if s == "none" || s.is_empty() || s.starts_with("url(") {
         return None;
     }
-    // near-black board panels become violet glass on the app backdrop
-    // Scenes built before the Darkroom palette carry the old violet-grey tones: map them on the fly so
-    // every board panel, axis and label matches the fixa surfaces.
-    let lower = s.to_ascii_lowercase();
-    let mapped: Option<Color32> = match lower.as_str() {
-        "#0f0c15" | "#0e0b14" | "#100d17" | "#16121c" | "#151220" | "#120d16" => Some(style::ROOM_CARD),
-        "#1a1422" | "#1a1420" | "#1c1826" => Some(style::ROOM_CARD_HI),
-        "#2a2633" | "#2b2433" | "#29202a" => Some(style::ROOM_LINE),
-        "#0b0a12" => Some(style::INK),
-        "#140c18" => Some(style::BOARD_BG2),
-        "#cfcdd8" | "#f2f2f5" | "#e8e8ee" => Some(style::PRINT),
-        "#9a98a6" | "#8d8b98" | "#6b6878" | "#5f5c6b" | "#b9b6c8" | "#b8b6c2" | "#a7a5b2" => Some(style::ROOM_MUTED),
-        _ => None,
-    };
-    if let Some(c) = mapped {
-        return Some(Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (o.clamp(0.0, 1.0) * 255.0) as u8));
-    }
     let c = style::hex(s);
     Some(Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (o.clamp(0.0, 1.0) * 255.0) as u8))
 }
@@ -315,7 +298,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                     _ => None,
                 };
                 if let Some(t) = tex {
-                    painter.image(t, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    painter.image(t, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), style::NO_TINT);
                 }
             }
         }
@@ -331,7 +314,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
         for lg in &sc.legend {
             if h.contains(&lg.layer) {
                 let rr = Rect::from_min_size(tp(lg.x, lg.y), Vec2::new(lg.w * s, lg.h * s));
-                painter.rect_filled(rr, 4.0, Color32::from_rgba_unmultiplied(11, 21, 16, 190));
+                painter.rect_filled(rr, 4.0, style::alpha(style::BG_BASE, 190));
                 painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, DARK_TEXT2));
             }
         }

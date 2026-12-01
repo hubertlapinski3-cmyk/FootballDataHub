@@ -6,14 +6,30 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 
-pub const BG: &str = "#0B1510";
-pub const BG2: &str = "#0F1C15";
-pub const PANEL: &str = "#12211A";
-pub const LINE: &str = "#24382D";
-pub const TEXT: &str = "#F5F3EE";
-pub const MUTED: &str = "#A3B3AA";
-pub const GREY: &str = "#A3B3AA";
-pub const PITCH_LINE: &str = "#F5F3EE";
+// Peacock palette: the board layer's single root. Nothing under render/ holds a hex value of its own.
+pub const BG: &str = "#04180C"; // --bg-base
+pub const BG2: &str = "#072414"; // --bg-card
+pub const PANEL: &str = "#072414"; // --bg-card
+pub const PANEL_HI: &str = "#0A2E1C"; // --bg-elevated
+pub const SELECTED: &str = "#003D2E"; // --bg-selected
+pub const LINE: &str = "#1C4A33"; // --border-subtle
+pub const TEXT: &str = "#EAF5EE"; // --text-primary
+pub const MUTED: &str = "#9DBFA9"; // --text-secondary
+pub const GREY: &str = "#9DBFA9";
+pub const FAINT: &str = "#5E8570"; // --text-muted
+pub const PITCH_LINE: &str = "#1C4A33"; // pitch lines stay at --border-subtle
+pub const ACCENT: &str = "#1C988B"; // --accent-primary
+pub const ACCENT_HOVER: &str = "#1C9B88";
+pub const ACCENT_PRESSED: &str = "#0F7B6C";
+pub const LIVE: &str = "#3E5FD9"; // --accent-live
+/// Series order for xG / xA / shot visualisations.
+pub const SERIES: [&str; 5] = ["#1C988B", "#3E5FD9", "#2A157A", "#0F7B6C", "#1C9B88"];
+pub const RATING_LOW: &str = "#D64545";
+pub const RATING_MID: &str = "#E0A83C";
+pub const RATING_HIGH: &str = "#3DBE6B";
+pub const WIN: &str = "#3DBE6B";
+pub const DRAW: &str = "#9DBFA9";
+pub const LOSS: &str = "#D64545";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb(pub f64, pub f64, pub f64);
@@ -184,7 +200,7 @@ impl MatchTheme {
     }
     /// Sequential scale from background to the team colour (t in 0..1).
     pub fn seq(&self, s: Side, t: f64) -> String {
-        Rgb::hex("#12211A").unwrap().mix(Rgb::hex(self.c(s)).unwrap(), t.clamp(0.0, 1.0)).to_hex()
+        Rgb::hex(PANEL).unwrap().mix(Rgb::hex(self.c(s)).unwrap(), t.clamp(0.0, 1.0)).to_hex()
     }
     /// Diverging scale: -1 away .. 0 near-black .. +1 home.
     pub fn div(&self, v: f64) -> String {
