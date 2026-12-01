@@ -187,6 +187,7 @@ pub fn parse(meta: &Value, events: &Value, lineups: &Value) -> Result<Match> {
             possession: 0,
             sequence: 0,
             related_player: None,
+            card: None,
         };
         let ti = |k: usize| teams_idx(side, k);
         let _ = ti;
@@ -281,6 +282,12 @@ pub fn parse(meta: &Value, events: &Value, lineups: &Value) -> Result<Match> {
                 }
             }
             "Error" => out.push(mk(Kind::Error, false)),
+            "Bad Behaviour" if !e["bad_behaviour"]["card"].is_null() => {
+                let c = e["bad_behaviour"]["card"]["name"].as_str().unwrap_or("Yellow Card");
+                let mut ev = mk(Kind::Card, true);
+                ev.card = Some(if c.contains("Second") { CardKind::SecondYellow } else if c.contains("Red") { CardKind::Red } else { CardKind::Yellow });
+                out.push(ev);
+            }
             "Bad Behaviour" => out.push(mk(Kind::Card, true)),
             "Substitution" => {
                 let mut ev = mk(Kind::SubOff, true);

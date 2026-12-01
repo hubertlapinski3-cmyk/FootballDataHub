@@ -153,6 +153,13 @@ pub struct ShotInfo {
     pub psxg: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CardKind {
+    Yellow,
+    SecondYellow,
+    Red,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Event {
     pub id: u64,
@@ -178,6 +185,9 @@ pub struct Event {
     pub possession: u32,
     pub sequence: u32,
     pub related_player: Option<u64>,
+    /// the colour of a `Kind::Card` event
+    #[serde(default)]
+    pub card: Option<CardKind>,
 }
 
 impl Event {

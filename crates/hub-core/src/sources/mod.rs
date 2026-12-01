@@ -144,6 +144,7 @@ fn infer_carries(m: &mut Match) {
                         possession: 0,
                         sequence: 0,
                         related_player: None,
+                        card: None,
                     });
                     next += 1;
                 }

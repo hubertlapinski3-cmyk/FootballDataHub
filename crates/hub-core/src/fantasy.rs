@@ -120,24 +120,61 @@ rules! {
     PenaltyMissed, "Penalty missed", Deductions, [-60, -60, -60, -60], false;
 }
 
-/// Counts of the events with no value in the 2026/27 matrix: saves, cards, fouls, own goals, penalties conceded. They are
-/// kept so a value can be set later in `EXTRA_POINTS` without changing the scorer; every value is 0 until then.
+/// Counts of the events outside the 23 matrix rules: goalkeeper saves and penalty saves, cards, own goals, penalties
+/// conceded, fouls won and conceded.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extras {
     pub saves: u32,
-    pub cards: u32,
-    pub fouls: u32,
+    pub penalty_saves: u32,
+    pub yellows: u32,
+    pub second_yellows: u32,
+    pub reds: u32,
     pub own_goals: u32,
     pub penalties_conceded: u32,
+    pub fouls_won: u32,
+    pub fouls_conceded: u32,
 }
 
-/// Points per extra event for GK, DEF, MID, FOR: saves, cards, fouls, own goals, penalties conceded.
-pub const EXTRA_POINTS: [[i32; 4]; 5] = [[0; 4]; 5];
+/// Points of the extra events for GK, DEF, MID and FOR. `fantasy.json` may override any of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExtraPoints {
+    pub save: [i32; 4],
+    pub penalty_save: [i32; 4],
+    pub yellow: [i32; 4],
+    pub second_yellow: [i32; 4],
+    pub red: [i32; 4],
+    pub own_goal: [i32; 4],
+    pub penalty_conceded: [i32; 4],
+    pub foul_won: [i32; 4],
+    pub foul_conceded: [i32; 4],
+}
+
+/// The defaults: a goalkeeper save 30 and a penalty save 120 (goalkeepers only), yellow card -10, second yellow -25, straight
+/// red -30, own goal -25, penalty conceded -20, foul won +2, foul conceded -2.
+pub const EXTRA_POINTS: ExtraPoints = ExtraPoints { save: [30, 0, 0, 0], penalty_save: [120, 0, 0, 0], yellow: [-10; 4], second_yellow: [-25; 4], red: [-30; 4], own_goal: [-25; 4], penalty_conceded: [-20; 4], foul_won: [2; 4], foul_conceded: [-2; 4] };
+
+impl Default for ExtraPoints {
+    fn default() -> Self {
+        EXTRA_POINTS
+    }
+}
 
 impl Extras {
-    pub fn points(&self, pos: Pos) -> i32 {
-        let c = [self.saves, self.cards, self.fouls, self.own_goals, self.penalties_conceded];
-        (0..5).map(|i| c[i] as i32 * EXTRA_POINTS[i][pos.idx()]).sum()
+    pub fn points(&self, pos: Pos, ep: &ExtraPoints) -> i32 {
+        let i = pos.idx();
+        self.saves as i32 * ep.save[i] + self.penalty_saves as i32 * ep.penalty_save[i] + self.yellows as i32 * ep.yellow[i] + self.second_yellows as i32 * ep.second_yellow[i] + self.reds as i32 * ep.red[i] + self.own_goals as i32 * ep.own_goal[i] + self.penalties_conceded as i32 * ep.penalty_conceded[i] + self.fouls_won as i32 * ep.foul_won[i] + self.fouls_conceded as i32 * ep.foul_conceded[i]
+    }
+    pub fn add(&mut self, o: &Extras) {
+        self.saves += o.saves;
+        self.penalty_saves += o.penalty_saves;
+        self.yellows += o.yellows;
+        self.second_yellows += o.second_yellows;
+        self.reds += o.reds;
+        self.own_goals += o.own_goals;
+        self.penalties_conceded += o.penalties_conceded;
+        self.fouls_won += o.fouls_won;
+        self.fouls_conceded += o.fouls_conceded;
     }
 }
 
@@ -254,6 +291,16 @@ pub fn score_match(m: &Match) -> Vec<MatchLine> {
         }
     }
 
+    // penalty saves: the goalkeeper's save in the three events after a saved penalty is a penalty save, not a plain save
+    let mut penalty_saves: std::collections::HashSet<usize> = Default::default();
+    for (i, e) in ev.iter().enumerate() {
+        if matches!(&e.shot, Some(s) if (s.penalty || e.restart == Some(Restart::Penalty)) && s.outcome == ShotOutcome::Saved) {
+            if let Some(j) = (i + 1..ev.len().min(i + 4)).find(|&j| ev[j].kind == Kind::Save && ev[j].side != e.side) {
+                penalty_saves.insert(j);
+                add_extra(&mut out, &idx, ev[j].side, ev[j].player, |x| x.penalty_saves += 1);
+            }
+        }
+    }
     let mut goals_by: BTreeMap<(usize, u64), u32> = BTreeMap::new();
     for (i, e) in ev.iter().enumerate() {
         let side = e.side;
@@ -345,9 +392,17 @@ pub fn score_match(m: &Match) -> Vec<MatchLine> {
                     add(&mut out, side, e.player, Src::GoalLineClearance, 1);
                 }
             }
-            Kind::Save => add_extra(&mut out, &idx, side, e.player, |x| x.saves += 1),
-            Kind::Card => add_extra(&mut out, &idx, side, e.player, |x| x.cards += 1),
-            Kind::Foul => add_extra(&mut out, &idx, side, e.player, |x| x.fouls += 1),
+            Kind::Save if !penalty_saves.contains(&i) => add_extra(&mut out, &idx, side, e.player, |x| x.saves += 1),
+            Kind::Card => add_extra(&mut out, &idx, side, e.player, |x| match e.card.unwrap_or(CardKind::Yellow) {
+                CardKind::Yellow => x.yellows += 1,
+                CardKind::SecondYellow => x.second_yellows += 1,
+                CardKind::Red => x.reds += 1,
+            }),
+            Kind::Foul => {
+                add_extra(&mut out, &idx, side, e.player, |x| x.fouls_conceded += 1);
+                // the fouled player, when the source names one
+                add_extra(&mut out, &idx, side.other(), e.related_player, |x| x.fouls_won += 1);
+            }
             _ => {}
         }
     }
@@ -360,7 +415,7 @@ pub fn score_match(m: &Match) -> Vec<MatchLine> {
         }
     }
     for l in &mut out {
-        l.points = points_of(&l.tally, l.pos) + l.extras.points(l.pos);
+        l.points = points_of(&l.tally, l.pos) + l.extras.points(l.pos, &EXTRA_POINTS);
     }
     out
 }
@@ -407,6 +462,7 @@ pub struct PlayerSeason {
     pub matches: u32,
     pub minutes: f64,
     pub tally: Tally,
+    pub extras: Extras,
     pub total: i32,
     pub pts_90: f64,
     pub floor_pts_90: f64,
@@ -442,7 +498,7 @@ pub fn season(matches: &[Match]) -> Vec<PlayerSeason> {
     for m in sorted {
         for l in score_match(m) {
             let e = by.entry(l.id).or_insert_with(|| {
-                (PlayerSeason { id: l.id, name: l.name.clone(), short: l.short.clone(), team: l.team.clone(), club: crate::entities::entities().club_key(&l.team, Some("Germany")), pos: l.pos, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None }, vec![])
+                (PlayerSeason { id: l.id, name: l.name.clone(), short: l.short.clone(), team: l.team.clone(), club: crate::entities::entities().club_key(&l.team, Some("Germany")), pos: l.pos, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], extras: Extras::default(), total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None }, vec![])
             });
             e.0.matches += 1;
             e.0.minutes += l.minutes;
@@ -451,27 +507,29 @@ pub fn season(matches: &[Match]) -> Vec<PlayerSeason> {
             for k in 0..Src::COUNT {
                 e.0.tally[k] += l.tally[k];
             }
-            e.0.total += l.points;
+            e.0.extras.add(&l.extras);
             e.0.log.push((l.date.clone(), l.points));
             e.1.push(l.pos);
         }
     }
     let mut out: Vec<PlayerSeason> = by.into_values().map(|(mut p, poss)| {
         p.pos = most_common_pos(&poss);
-        finish(&mut p);
+        finish(&mut p, &EXTRA_POINTS);
         p
     }).collect();
     out.sort_by(|a, b| b.pts_90.partial_cmp(&a.pts_90).unwrap().then(a.id.cmp(&b.id)));
     out
 }
 
-/// Fills the per-90 figures and the rolling form of a player whose tally, minutes and log are set. Extras (cards, saves and
-/// the like) carry no value today, so the tally alone gives the total.
-pub fn finish(p: &mut PlayerSeason) {
+/// Fills the total, the per-90 figures and the rolling form of a player whose tally, extras, minutes and log are set. Extra
+/// events (saves, cards, fouls and the like) count with `ep`; all of them are floor.
+pub fn finish(p: &mut PlayerSeason, ep: &ExtraPoints) {
     let (f, c) = floor_ceiling(&p.tally, p.pos);
+    let x = p.extras.points(p.pos, ep);
+    p.total = points_of(&p.tally, p.pos) + x;
     let per90 = |v: f64| if p.minutes > 0.0 { v * 90.0 / p.minutes } else { 0.0 };
-    p.pts_90 = per90(points_of(&p.tally, p.pos) as f64);
-    p.floor_pts_90 = per90(f as f64);
+    p.pts_90 = per90(p.total as f64);
+    p.floor_pts_90 = per90((f + x) as f64);
     p.ceiling_pts_90 = per90(c as f64);
     let last: Vec<i32> = p.log.iter().rev().take(5).map(|l| l.1).collect();
     p.recent5 = if last.is_empty() { 0.0 } else { last.iter().sum::<i32>() as f64 / last.len() as f64 };
@@ -510,6 +568,10 @@ pub struct Next {
     pub opponent_club: String,
     pub opponent: String,
     pub home: bool,
+    /// kickoff date `YYYY-MM-DD` (empty for an estimated fixture)
+    pub date: String,
+    /// true when the fixture comes from the schedule fallback, not from a pulled feed
+    pub estimated: bool,
 }
 
 /// How kind the next opponents are to a player of this position, as a ratio around 1. Attackers want an opponent that
@@ -542,7 +604,7 @@ fn percentile(sorted: &[f64], x: f64) -> f64 {
     (below + equal / 2.0) / sorted.len() as f64
 }
 
-/// Sets `buy_score` (0 to 99) and `proj_next` of every player. The score is 45% season points per 90, 25% the mean of the
+/// Sets `buy_score` (0 to 99) of every player. The score is 45% season points per 90, 25% the mean of the
 /// last five appearances and 30% the fixture ease of the next three opponents, each as a percentile among players of the
 /// same position with at least `min_minutes`; a player without fixtures takes the neutral 50% for the fixture part.
 pub fn rate(players: &mut [PlayerSeason], st: &BTreeMap<String, Strength>, next: &BTreeMap<String, Vec<Next>>, min_minutes: f64) {
@@ -566,9 +628,6 @@ pub fn rate(players: &mut [PlayerSeason], st: &BTreeMap<String, Strength>, next:
                 let s = 0.45 * percentile(&a, p.pts_90) + 0.25 * percentile(&b, p.recent5) + 0.30 * fx;
                 p.buy_score = (s * 99.0).round().clamp(0.0, 99.0) as u8;
             }
-            // next matchday: season rate per appearance and recent form, scaled by the fixture (clamped to 0.8 to 1.25)
-            let per_app = if p.matches > 0 { p.pts_90 * p.minutes / p.matches as f64 / 90.0 } else { 0.0 };
-            p.proj_next = next.get(&p.club).filter(|n| !n.is_empty()).map(|_| (0.6 * per_app + 0.4 * p.recent5) * eases[i].unwrap_or(1.0).clamp(0.8, 1.25));
         }
     }
 }
@@ -686,13 +745,29 @@ pub fn with_stars(eleven: &Eleven, squad: &[Member], stars: &[u64]) -> f64 {
 
 // ------------------------------------------------------------------ what the app keeps
 
-/// Prices (millions), shortlist, squad and Star picks: what the person sets, saved by the app.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+fn default_budget() -> f32 {
+    150.0
+}
+
+/// Prices (millions), start chances, shortlist, squad and Star picks: what the person sets, saved by the app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Keep {
     pub prices: BTreeMap<u64, f32>,
+    /// chance to start in percent (100 fit, 75 doubtful, 25 bench or late test, 0 out); absent means 100
+    pub start: BTreeMap<u64, u8>,
     pub shortlist: Vec<u64>,
     pub squad: Vec<u64>,
     pub stars: Vec<u64>,
+    /// squad budget cap in millions
+    pub budget_m: f32,
+    pub extra_points: ExtraPoints,
+}
+
+impl Default for Keep {
+    fn default() -> Self {
+        Keep { prices: BTreeMap::new(), start: BTreeMap::new(), shortlist: vec![], squad: vec![], stars: vec![], budget_m: default_budget(), extra_points: ExtraPoints::default() }
+    }
 }
 
 impl Keep {
@@ -706,4 +781,512 @@ impl Keep {
         std::fs::write(path, serde_json::to_vec(self)?)?;
         Ok(())
     }
+    pub fn start_prob(&self, id: u64) -> f64 {
+        self.start.get(&id).copied().unwrap_or(100).min(100) as f64 / 100.0
+    }
+}
+
+// ------------------------------------------------------------------ the matchday projection table
+
+/// Start chances a person can lock in: percent and label.
+pub const START_CHOICES: [(u8, &str); 4] = [(100, "Fit"), (75, "Doubtful"), (25, "Bench"), (0, "Out")];
+
+/// The next start choice in the cycle 100, 75, 25, 0, 100 (a click on the row's selector).
+pub fn next_start(p: u8) -> u8 {
+    let i = START_CHOICES.iter().position(|c| c.0 == p).unwrap_or(0);
+    START_CHOICES[(i + 1) % START_CHOICES.len()].0
+}
+
+/// One player in one coming matchday. Every view reads these rows: `expected_pts = start_prob * projected_pts_90 *
+/// fixture_multiplier`, where the per-90 figure assumes a full match for a starter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchdayProjection {
+    pub player: u64,
+    /// 1 to 3: MD+1 is the next matchday
+    pub md: u8,
+    pub opponent_club: String,
+    pub opponent: String,
+    pub home: bool,
+    pub date: String,
+    pub estimated: bool,
+    pub start_prob: f64,
+    pub projected_pts_90: f64,
+    pub fixture_multiplier: f64,
+    pub expected_pts: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Projections {
+    pub rows: Vec<MatchdayProjection>,
+    index: std::collections::HashMap<(u64, u8), usize>,
+}
+
+impl Projections {
+    pub fn get(&self, player: u64, md: u8) -> Option<&MatchdayProjection> {
+        self.index.get(&(player, md)).map(|&i| &self.rows[i])
+    }
+    /// Expected points of a player in a matchday; 0 without a fixture.
+    pub fn expected(&self, player: u64, md: u8) -> f64 {
+        self.get(player, md).map(|r| r.expected_pts).unwrap_or(0.0)
+    }
+    /// Expected points over the first `horizon` matchdays.
+    pub fn sum(&self, player: u64, horizon: u8) -> f64 {
+        (1..=horizon).map(|m| self.expected(player, m)).sum()
+    }
+    pub fn total(&self, player: u64) -> f64 {
+        self.sum(player, 3)
+    }
+}
+
+/// The per-90 baseline of a player: his floor plus his ceiling scaled by recent form (the last five appearances against his
+/// season mean, kept between 0.7 and 1.3).
+pub fn projected_pts_90(p: &PlayerSeason) -> f64 {
+    let per_app = if p.matches > 0 { p.total as f64 / p.matches as f64 } else { 0.0 };
+    let form = if per_app > 0.0 { (p.recent5 / per_app).clamp(0.7, 1.3) } else { 1.0 };
+    p.floor_pts_90 + p.ceiling_pts_90 * form
+}
+
+/// The projection table of the next three matchdays for every player with a fixture. `start` holds the chosen start chances
+/// in percent (absent means 100).
+pub fn project(players: &[PlayerSeason], st: &BTreeMap<String, Strength>, next: &BTreeMap<String, Vec<Next>>, start: &BTreeMap<u64, u8>) -> Projections {
+    let mut out = Projections::default();
+    for p in players {
+        let Some(fixtures) = next.get(&p.club) else { continue };
+        let base = projected_pts_90(p);
+        let sp = start.get(&p.id).copied().unwrap_or(100).min(100) as f64 / 100.0;
+        for (i, n) in fixtures.iter().take(3).enumerate() {
+            let mult = ease(p.pos, std::slice::from_ref(n), st).map(|e| e.clamp(0.8, 1.25)).unwrap_or(1.0);
+            out.index.insert((p.id, i as u8 + 1), out.rows.len());
+            out.rows.push(MatchdayProjection { player: p.id, md: i as u8 + 1, opponent_club: n.opponent_club.clone(), opponent: n.opponent.clone(), home: n.home, date: n.date.clone(), estimated: n.estimated, start_prob: sp, projected_pts_90: base, fixture_multiplier: mult, expected_pts: sp * base * mult });
+        }
+    }
+    out
+}
+
+/// Sets `proj_next` of every player from MD+1 of the table, so the Star cards and the table read the same numbers.
+pub fn apply_projections(players: &mut [PlayerSeason], pr: &Projections) {
+    for p in players {
+        p.proj_next = pr.get(p.id, 1).map(|r| r.expected_pts);
+    }
+}
+
+/// Fixtures to show when no feed has been pulled: every home and away pairing of the clubs that has not been played yet this
+/// season, `played` being (home club, away club) of the matches on the device. The order is by opponent, so it is an
+/// estimate of the order, marked `estimated`.
+pub fn fallback_next(played: &[(String, String)], clubs: &[(String, String)]) -> BTreeMap<String, Vec<Next>> {
+    let done: std::collections::HashSet<(&str, &str)> = played.iter().map(|(h, a)| (h.as_str(), a.as_str())).collect();
+    let mut out: BTreeMap<String, Vec<Next>> = BTreeMap::new();
+    for (i, (c, _)) in clubs.iter().enumerate() {
+        let mut v = vec![];
+        // start the walk after the club itself so that neighbouring clubs do not all meet the same opponent first
+        for k in 1..clubs.len() {
+            let (o, oname) = &clubs[(i + k) % clubs.len()];
+            if !done.contains(&(c.as_str(), o.as_str())) {
+                v.push(Next { opponent_club: o.clone(), opponent: oname.clone(), home: true, date: String::new(), estimated: true });
+            }
+            if !done.contains(&(o.as_str(), c.as_str())) {
+                v.push(Next { opponent_club: o.clone(), opponent: oname.clone(), home: false, date: String::new(), estimated: true });
+            }
+            if v.len() >= 3 {
+                break;
+            }
+        }
+        v.truncate(3);
+        out.insert(c.clone(), v);
+    }
+    out
+}
+
+/// The pulled fixtures of a club first, filled up to three from the fallback.
+pub fn merge_next(pulled: BTreeMap<String, Vec<Next>>, fallback: BTreeMap<String, Vec<Next>>) -> BTreeMap<String, Vec<Next>> {
+    let mut out = fallback;
+    for (c, v) in pulled {
+        if v.is_empty() {
+            continue;
+        }
+        // the pulled fixtures first; a feed that reaches less than three matchdays is filled up from the fallback
+        let mut merged = v;
+        for f in out.get(&c).cloned().unwrap_or_default() {
+            if merged.len() >= 3 {
+                break;
+            }
+            if !merged.iter().any(|m| m.opponent_club == f.opponent_club && m.home == f.home) {
+                merged.push(f);
+            }
+        }
+        merged.truncate(3);
+        out.insert(c, merged);
+    }
+    out
+}
+
+// ------------------------------------------------------------------ the exact squad, eleven and Star solver
+
+pub const BUDGET_M: f64 = 150.0;
+/// The price assumed for a player without one (millions).
+pub const DEFAULT_PRICE_M: f64 = 5.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub id: u64,
+    pub pos: Pos,
+    pub club: String,
+    pub price: f64,
+    /// expected points in the matchday or over the horizon being solved
+    pub e: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solution {
+    pub squad: Vec<u64>,
+    pub xi: Vec<u64>,
+    /// one defender, one midfielder and one forward of the eleven
+    pub stars: [u64; 3],
+    pub formation: (usize, usize, usize),
+    /// the eleven's points with the three Stars at 1.5x
+    pub total: f64,
+    pub cost: f64,
+}
+
+/// Candidates of the players of a set: expected points over the first `horizon` matchdays, price from `keep` or the default.
+pub fn candidates(players: &[PlayerSeason], pr: &Projections, prices: &BTreeMap<u64, f32>, horizon: u8) -> Vec<Candidate> {
+    players.iter().map(|p| Candidate { id: p.id, pos: p.pos, club: p.club.clone(), price: prices.get(&p.id).map(|v| *v as f64).filter(|v| *v > 0.0).unwrap_or(DEFAULT_PRICE_M), e: pr.sum(p.id, horizon) }).collect()
+}
+
+fn dominates(j: &Candidate, i: &Candidate) -> bool {
+    j.pos == i.pos && j.id != i.id && j.price <= i.price && (j.e > i.e || j.e == i.e && (j.price < i.price || j.id < i.id))
+}
+
+/// Drops the players that no optimal squad needs: player `i` goes when so many players of his position are better and no
+/// dearer that, whatever 14 other squad places and four full clubs take, one of them can still replace him. This changes
+/// no optimum: the replacement keeps the budget, the position counts and the club limit and cannot lower the points.
+pub fn prune(c: &[Candidate]) -> Vec<Candidate> {
+    c.iter().filter(|i| {
+        let dom: Vec<&Candidate> = c.iter().filter(|j| dominates(j, i)).collect();
+        if dom.len() <= 14 {
+            return true;
+        }
+        let mut per: BTreeMap<&str, usize> = BTreeMap::new();
+        for j in &dom {
+            *per.entry(j.club.as_str()).or_default() += 1;
+        }
+        let mut counts: Vec<usize> = per.into_values().collect();
+        counts.sort_by(|a, b| b.cmp(a));
+        let blocked: usize = counts.iter().take(4).sum();
+        dom.len() <= 14 + blocked
+    }).cloned().collect()
+}
+
+/// The exact best 15-player squad within the budget, with its best eleven and Stars, by mixed-integer branch and bound:
+/// 2 GK, at most 6 DEF, 6 MID and 4 FOR, at most 3 per club, an eleven of 1 GK, 3 to 5 DEF, 2 to 5 MID and 1 to 3 FOR (every
+/// valid formation), and Stars on one DEF, one MID and one FOR of the eleven. Bench places carry a tiny weight so ties go to
+/// the stronger bench. `None` when no squad fits the budget.
+pub fn solve_squad(cands: &[Candidate], budget: f64) -> Option<Solution> {
+    use microlp::{ComparisonOp, OptimizationDirection, Problem};
+    let c = prune(cands);
+    let mut p = Problem::new(OptimizationDirection::Maximize);
+    let eps = 1e-4;
+    let n = c.len();
+    let s: Vec<_> = c.iter().map(|x| p.add_binary_var(eps * x.e)).collect();
+    let xi: Vec<_> = c.iter().map(|x| p.add_binary_var(x.e)).collect();
+    let st: Vec<_> = c.iter().map(|x| p.add_binary_var(if x.pos == Pos::GK { 0.0 } else { 0.5 * x.e })).collect();
+    for i in 0..n {
+        p.add_constraint(&[(xi[i], 1.0), (s[i], -1.0)], ComparisonOp::Le, 0.0);
+        p.add_constraint(&[(st[i], 1.0), (xi[i], -1.0)], ComparisonOp::Le, 0.0);
+        if c[i].pos == Pos::GK {
+            p.add_constraint(&[(st[i], 1.0)], ComparisonOp::Le, 0.0);
+        }
+    }
+    let of = |pos: Pos, v: &Vec<microlp::Variable>| -> Vec<(microlp::Variable, f64)> { (0..n).filter(|&i| c[i].pos == pos).map(|i| (v[i], 1.0)).collect() };
+    let all = |v: &Vec<microlp::Variable>| -> Vec<(microlp::Variable, f64)> { (0..n).map(|i| (v[i], 1.0)).collect() };
+    p.add_constraint(of(Pos::GK, &s), ComparisonOp::Eq, 2.0);
+    for (pos, max) in [(Pos::DEF, 6.0), (Pos::MID, 6.0), (Pos::FOR, 4.0)] {
+        p.add_constraint(of(pos, &s), ComparisonOp::Le, max);
+    }
+    p.add_constraint(all(&s), ComparisonOp::Eq, SQUAD_SIZE as f64);
+    p.add_constraint(of(Pos::GK, &xi), ComparisonOp::Eq, 1.0);
+    for (pos, lo, hi) in [(Pos::DEF, 3.0, 5.0), (Pos::MID, 2.0, 5.0), (Pos::FOR, 1.0, 3.0)] {
+        p.add_constraint(of(pos, &xi), ComparisonOp::Ge, lo);
+        p.add_constraint(of(pos, &xi), ComparisonOp::Le, hi);
+        p.add_constraint(of(pos, &st), ComparisonOp::Eq, 1.0);
+    }
+    p.add_constraint(all(&xi), ComparisonOp::Eq, 11.0);
+    let mut clubs: BTreeMap<&str, Vec<(microlp::Variable, f64)>> = BTreeMap::new();
+    for i in 0..n {
+        clubs.entry(c[i].club.as_str()).or_default().push((s[i], 1.0));
+    }
+    for (_, v) in clubs {
+        if v.len() > MAX_PER_CLUB {
+            p.add_constraint(v, ComparisonOp::Le, MAX_PER_CLUB as f64);
+        }
+    }
+    p.add_constraint((0..n).map(|i| (s[i], c[i].price)), ComparisonOp::Le, budget);
+    let sol = p.solve().ok()?.into_solution().ok()?;
+    let on = |v: microlp::Variable| sol.var_value(v) > 0.5;
+    let squad: Vec<u64> = (0..n).filter(|&i| on(s[i])).map(|i| c[i].id).collect();
+    let xi_ids: Vec<u64> = (0..n).filter(|&i| on(xi[i])).map(|i| c[i].id).collect();
+    let star_ids: Vec<u64> = (0..n).filter(|&i| on(st[i])).map(|i| c[i].id).collect();
+    if squad.len() != SQUAD_SIZE || xi_ids.len() != 11 || star_ids.len() != 3 {
+        return None;
+    }
+    let by = |id: u64| c.iter().find(|x| x.id == id).unwrap();
+    let cnt = |pos: Pos| xi_ids.iter().filter(|i| by(**i).pos == pos).count();
+    let mut stars = [0u64; 3];
+    for id in &star_ids {
+        stars[match by(*id).pos { Pos::DEF => 0, Pos::MID => 1, _ => 2 }] = *id;
+    }
+    let total = xi_ids.iter().map(|i| by(*i).e).sum::<f64>() + star_ids.iter().map(|i| by(*i).e * (STAR_MULTIPLIER - 1.0)).sum::<f64>();
+    let cost = squad.iter().map(|i| by(*i).price).sum();
+    let formation = (cnt(Pos::DEF), cnt(Pos::MID), cnt(Pos::FOR));
+    Some(Solution { squad, xi: xi_ids, stars, formation, total, cost })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lineup {
+    pub eleven: Eleven,
+    pub stars: [u64; 3],
+    /// the eleven's points with the three Stars at 1.5x
+    pub total: f64,
+}
+
+/// The best eleven of a squad and the best three Stars of it: the highest-scoring defender, midfielder and forward of the
+/// eleven. For a fixed eleven those are the best Stars, and the eleven of the best formation is the best eleven, so the pair
+/// is optimal.
+pub fn optimize_xi(squad: &[Member]) -> Option<Lineup> {
+    let eleven = auto_eleven(squad)?;
+    let best = |pos: Pos| squad.iter().filter(|m| m.pos == pos && eleven.ids.contains(&m.id)).max_by(|a, b| a.score.partial_cmp(&b.score).unwrap().then(b.id.cmp(&a.id))).map(|m| m.id);
+    let stars = [best(Pos::DEF)?, best(Pos::MID)?, best(Pos::FOR)?];
+    let total = with_stars(&eleven, squad, &stars);
+    Some(Lineup { eleven, stars, total })
+}
+
+// ------------------------------------------------------------------ the three-matchday planner
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanRow {
+    pub player: u64,
+    pub md: [f64; 3],
+    pub total: f64,
+}
+
+/// The rolling matrix of a squad: expected points in MD+1 to MD+3 and their sum.
+pub fn plan_matrix(ids: &[u64], pr: &Projections) -> Vec<PlanRow> {
+    ids.iter().map(|&id| {
+        let md = [pr.expected(id, 1), pr.expected(id, 2), pr.expected(id, 3)];
+        PlanRow { player: id, md, total: md.iter().sum() }
+    }).collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoolPlayer {
+    pub id: u64,
+    pub pos: Pos,
+    pub club: String,
+    pub price: f64,
+}
+
+/// The points of a squad's best eleven with Stars in each of the three matchdays.
+pub fn squad_value(squad: &[PoolPlayer], pr: &Projections) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for md in 1..=3u8 {
+        let m: Vec<Member> = squad.iter().map(|p| Member { id: p.id, pos: p.pos, club: 0, score: pr.expected(p.id, md) }).collect();
+        out[md as usize - 1] = optimize_xi(&m).map(|l| l.total).unwrap_or(0.0);
+    }
+    out
+}
+
+/// Free transfers in normal planning (an assumption of this tool: change it here); the Wildcard has no limit.
+pub const NORMAL_TRANSFER_LIMIT: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferMode {
+    Normal,
+    Unlimited,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransferResult {
+    pub squad: Vec<u64>,
+    pub before: [f64; 3],
+    pub after: [f64; 3],
+    /// the change of the three-matchday total of the eleven with Stars
+    pub delta_xp: f64,
+    pub value: f64,
+    pub problems: Vec<String>,
+}
+
+/// Applies `(out, in)` transfers to a squad and reports the budget, the squad rules, the transfer limit and the three-
+/// matchday gain. A transfer whose player is not where it should be is a problem and is skipped.
+pub fn evaluate_transfers(squad: &[PoolPlayer], pool: &[PoolPlayer], transfers: &[(u64, u64)], mode: TransferMode, budget: f64, pr: &Projections) -> TransferResult {
+    let mut problems = vec![];
+    let mut next: Vec<PoolPlayer> = squad.to_vec();
+    for (out, inn) in transfers {
+        let Some(k) = next.iter().position(|p| p.id == *out) else {
+            problems.push(format!("player {out} is not in the squad"));
+            continue;
+        };
+        let Some(newp) = pool.iter().find(|p| p.id == *inn) else {
+            problems.push(format!("player {inn} is not available"));
+            continue;
+        };
+        if next.iter().any(|p| p.id == *inn) {
+            problems.push(format!("player {inn} is already in the squad"));
+            continue;
+        }
+        next[k] = newp.clone();
+    }
+    if mode == TransferMode::Normal && transfers.len() > NORMAL_TRANSFER_LIMIT {
+        problems.push(format!("{} transfers: {NORMAL_TRANSFER_LIMIT} at most without the Wildcard", transfers.len()));
+    }
+    let value: f64 = next.iter().map(|p| p.price).sum();
+    if value > budget + 1e-9 {
+        problems.push(format!("squad value {value:.1}M is over the {budget:.1}M budget"));
+    }
+    let pairs: Vec<(Pos, &str)> = next.iter().map(|p| (p.pos, p.club.as_str())).collect();
+    problems.extend(squad_problems(&pairs, true));
+    let before = squad_value(squad, pr);
+    let after = squad_value(&next, pr);
+    TransferResult { squad: next.iter().map(|p| p.id).collect(), before, after, delta_xp: after.iter().sum::<f64>() - before.iter().sum::<f64>(), value, problems }
+}
+
+// ------------------------------------------------------------------ the public model scorecard
+
+/// ISO week of a date or timestamp (`YYYY-MM-DD...`): `2026-W49`. A Bundesliga matchday sits inside one ISO week.
+pub fn week_key(date: &str) -> Option<String> {
+    use chrono::Datelike;
+    let d = chrono::NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
+    let w = d.iso_week();
+    Some(format!("{}-W{:02}", w.year(), w.week()))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pred {
+    pub player: u64,
+    pub pos: Pos,
+    pub club: String,
+    pub opponent_club: String,
+    pub date: String,
+    pub expected: f64,
+    pub start_prob: f64,
+}
+
+/// The predictions of one matchday as they stood before kickoff.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub key: String,
+    pub taken_at: String,
+    /// earliest fixture date of the matchday: the snapshot is frozen from then on
+    pub first_kickoff: String,
+    pub preds: Vec<Pred>,
+    pub xi: Vec<u64>,
+    pub stars: Vec<u64>,
+    pub xi_predicted: f64,
+}
+
+/// The MD+1 snapshot of the players: one prediction for each player with a fixture in the matchday of the earliest MD+1
+/// fixture. `solution` is the optimal squad of the same table, when one fits the budget.
+pub fn snapshot(players: &[PlayerSeason], pr: &Projections, solution: Option<&Solution>, now: &str) -> Option<Snapshot> {
+    let rows: Vec<&MatchdayProjection> = pr.rows.iter().filter(|r| r.md == 1 && !r.estimated && !r.date.is_empty()).collect();
+    let first = rows.iter().map(|r| r.date.as_str()).min()?;
+    let key = week_key(first)?;
+    let by: BTreeMap<u64, &PlayerSeason> = players.iter().map(|p| (p.id, p)).collect();
+    let preds: Vec<Pred> = rows.iter().filter(|r| week_key(&r.date).as_deref() == Some(key.as_str())).filter_map(|r| by.get(&r.player).map(|p| Pred { player: r.player, pos: p.pos, club: p.club.clone(), opponent_club: r.opponent_club.clone(), date: r.date.clone(), expected: r.expected_pts, start_prob: r.start_prob })).collect();
+    let first_kickoff = preds.iter().map(|p| p.date.get(..10).unwrap_or("").to_string()).min()?;
+    Some(Snapshot { key, taken_at: now.to_string(), first_kickoff, preds, xi: solution.map(|s| s.xi.clone()).unwrap_or_default(), stars: solution.map(|s| s.stars.to_vec()).unwrap_or_default(), xi_predicted: solution.map(|s| s.total).unwrap_or(0.0) })
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Predictions {
+    pub snapshots: BTreeMap<String, Snapshot>,
+}
+
+impl Predictions {
+    pub fn load(path: &std::path::Path) -> Predictions {
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+    pub fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(path, serde_json::to_vec(self)?)?;
+        Ok(())
+    }
+    /// Keeps the snapshot, replacing an earlier one of the same matchday until its first kickoff: from the kickoff day on a
+    /// snapshot is frozen. `now` is an ISO date or timestamp. True when it was stored.
+    pub fn record(&mut self, snap: Snapshot, now: &str) -> bool {
+        let today = now.get(..10).unwrap_or(now);
+        if let Some(old) = self.snapshots.get(&snap.key) {
+            if old.first_kickoff.as_str() <= today {
+                return false;
+            }
+            if *old == snap {
+                return false;
+            }
+        }
+        self.snapshots.insert(snap.key.clone(), snap);
+        true
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scorecard {
+    pub key: String,
+    pub players: usize,
+    /// mean absolute error of expected against actual points
+    pub mae: f64,
+    pub pearson: Option<f64>,
+    pub star_hits: usize,
+    pub star_picks: usize,
+    pub xi_predicted: f64,
+    pub xi_actual: f64,
+    /// (player, expected minus actual) of the three biggest over-predictions and the three biggest under-predictions (actual minus expected)
+    pub over: Vec<(u64, f64)>,
+    pub under: Vec<(u64, f64)>,
+}
+
+fn pearson(a: &[f64], b: &[f64]) -> Option<f64> {
+    let n = a.len() as f64;
+    if a.len() < 3 {
+        return None;
+    }
+    let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
+    let (mut sab, mut saa, mut sbb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(b) {
+        sab += (x - ma) * (y - mb);
+        saa += (x - ma).powi(2);
+        sbb += (y - mb).powi(2);
+    }
+    if saa <= 1e-12 || sbb <= 1e-12 {
+        return None;
+    }
+    Some(sab / (saa.sqrt() * sbb.sqrt()))
+}
+
+/// Scores a snapshot against the played matches of its matchday (`actual`: every line of the season; those of the snapshot's
+/// ISO week count). A player without a line did not play and scored 0. `None` while no match of the week has been played.
+pub fn score_snapshot(snap: &Snapshot, actual: &[MatchLine]) -> Option<Scorecard> {
+    let lines: BTreeMap<u64, &MatchLine> = actual.iter().filter(|l| week_key(&l.date).as_deref() == Some(snap.key.as_str())).map(|l| (l.id, l)).collect();
+    if lines.is_empty() || snap.preds.is_empty() {
+        return None;
+    }
+    let pts = |id: u64| lines.get(&id).map(|l| l.points as f64).unwrap_or(0.0);
+    let e: Vec<f64> = snap.preds.iter().map(|p| p.expected).collect();
+    let a: Vec<f64> = snap.preds.iter().map(|p| pts(p.player)).collect();
+    let mae = e.iter().zip(&a).map(|(x, y)| (x - y).abs()).sum::<f64>() / e.len() as f64;
+    // a Star pick hits when he is among the three best scorers of his position that matchday
+    let mut hits = 0;
+    for s in &snap.stars {
+        let Some(sp) = snap.preds.iter().find(|p| p.player == *s) else { continue };
+        let mut same: Vec<f64> = snap.preds.iter().filter(|p| p.pos == sp.pos).map(|p| pts(p.player)).collect();
+        same.sort_by(|x, y| y.partial_cmp(x).unwrap());
+        if same.len() > 0 && pts(*s) >= same[(same.len() - 1).min(2)] {
+            hits += 1;
+        }
+    }
+    let xi_actual = snap.xi.iter().map(|i| pts(*i)).sum::<f64>() + snap.stars.iter().map(|i| pts(*i) * (STAR_MULTIPLIER - 1.0)).sum::<f64>();
+    let mut diffs: Vec<(u64, f64)> = snap.preds.iter().map(|p| (p.player, p.expected - pts(p.player))).collect();
+    diffs.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap().then(x.0.cmp(&y.0)));
+    let over: Vec<(u64, f64)> = diffs.iter().filter(|d| d.1 > 0.0).take(3).cloned().collect();
+    let under: Vec<(u64, f64)> = diffs.iter().rev().filter(|d| d.1 < 0.0).take(3).map(|d| (d.0, -d.1)).collect();
+    Some(Scorecard { key: snap.key.clone(), players: snap.preds.len(), mae, pearson: pearson(&e, &a), star_hits: hits, star_picks: snap.stars.len(), xi_predicted: snap.xi_predicted, xi_actual, over, under })
 }

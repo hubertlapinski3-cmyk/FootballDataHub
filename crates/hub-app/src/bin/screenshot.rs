@@ -381,15 +381,36 @@ fn main() {
             t[Src::ShotAssist as usize] = att * apps * (k(18) / 4) / 2;
             t[Src::BigChanceMissed as usize] = att * (k(19) / 3);
             t[Src::Cross as usize] = apps * (k(20) / 3);
-            let mut ps = fx::PlayerSeason { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), club: club(&p.team), pos, matches: apps / 3, minutes: p.minutes as f64 * 3.0, tally: t, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
+            let mut ps = fx::PlayerSeason { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), club: club(&p.team), pos, matches: apps / 3, minutes: p.minutes as f64 * 3.0, tally: t, extras: fx::Extras::default(), total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
             ps.total = fx::points_of(&ps.tally, pos);
             let per = ps.total as f64 / ps.matches.max(1) as f64;
             ps.log = (0..5).map(|i| (format!("2026-1{}-0{}", i / 5, i + 1), (per * (0.7 + 0.15 * ((i as u64 + n as u64) % 5) as f64)) as i32)).collect();
-            fx::finish(&mut ps);
+            fx::finish(&mut ps, &fx::EXTRA_POINTS);
             players.push(ps);
         }
         let strengths = teams.iter().enumerate().map(|(i, t)| (club(t), fx::Strength { matches: 10, xg_90: 1.0 + 0.18 * i as f64, xga_90: 2.0 - 0.17 * i as f64 })).collect();
+        // two played matchdays with their saved pre-kickoff predictions, for the accuracy card
+        let mut lines = vec![];
+        let mut snaps = std::collections::BTreeMap::new();
+        for (wi, (wk, date, kick)) in [("2026-W47", "2026-11-21", "2026-11-21"), ("2026-W48", "2026-11-28", "2026-11-28")].into_iter().enumerate() {
+            let mut preds = vec![];
+            for (n, p) in players.iter().enumerate() {
+                let e = p.pts_90 * 0.35 * (0.7 + ((p.id + n as u64 + wi as u64 * 2) % 6) as f64 * 0.12);
+                let a = (e * (0.4 + ((p.id * 7 + n as u64 * 3 + wi as u64 * 5) % 9) as f64 * 0.17)).round() as i32;
+                preds.push(fx::Pred { player: p.id, pos: p.pos, club: p.club.clone(), opponent_club: String::new(), date: date.into(), expected: e, start_prob: 1.0 });
+                lines.push(fx::MatchLine { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), side: matchhub::model::Side::Home, pos: p.pos, minutes: 90.0, date: date.into(), opponent: String::new(), tally: [0; Src::COUNT], extras: fx::Extras::default(), points: a });
+            }
+            let mut top: Vec<&fx::Pred> = preds.iter().collect();
+            top.sort_by(|a, b| b.expected.partial_cmp(&a.expected).unwrap());
+            let pick = |pos: fx::Pos, k: usize| top.iter().filter(|p| p.pos == pos).take(k).map(|p| fx::Member { id: p.player, pos, club: 0, score: p.expected }).collect::<Vec<_>>();
+            let members: Vec<fx::Member> = [pick(fx::Pos::GK, 2), pick(fx::Pos::DEF, 5), pick(fx::Pos::MID, 5), pick(fx::Pos::FOR, 3)].concat();
+            let l = fx::optimize_xi(&members);
+            snaps.insert(wk.to_string(), fx::Snapshot { key: wk.into(), taken_at: format!("{kick}T09:00:00Z"), first_kickoff: kick.into(), preds, xi: l.as_ref().map(|l| l.eleven.ids.clone()).unwrap_or_default(), stars: l.as_ref().map(|l| l.stars.to_vec()).unwrap_or_default(), xi_predicted: l.as_ref().map(|l| l.total).unwrap_or(0.0) });
+        }
         h.app.fantasy_set(players, strengths, 60);
+        h.app.fantasy_set_history(lines, vec![]);
+        h.app.fantasy.predictions = fx::Predictions { snapshots: snaps };
+        h.app.fantasy.pred_loaded = true;
         h.app.fantasy.min_minutes = 270.0;
         h.app.fantasy.keep_loaded = true;
         let ids: Vec<u64> = h.app.fantasy.load.lock().unwrap().players.iter().map(|p| p.id).collect();
@@ -408,7 +429,23 @@ fn main() {
         h.app.fantasy.keep.shortlist = best.iter().take(4).map(|b| b.1).collect();
         h.app.fantasy.keep.squad = best.iter().take(9).map(|b| b.1).collect();
         h.app.fantasy.keep.stars = best.iter().take(2).map(|b| b.1).collect();
-        h.shot(&o("27_fantasy_best_buys.png"), 0.0);
+        h.shot(&o("28_fantasy_best_buys.png"), 0.0);
+        // the planner: the optimal squad, a queued transfer and the scorecard
+        h.app.fantasy.keep.squad.clear();
+        h.app.fantasy.keep.stars.clear();
+        h.app.fantasy_auto_build();
+        eprintln!("fantasy note: {:?}", h.app.fantasy.note);
+        let sq = h.app.fantasy.keep.squad.clone();
+        let out = sq.iter().copied().min_by(|a, b| h.app.fantasy.proj.total(*a).partial_cmp(&h.app.fantasy.proj.total(*b)).unwrap());
+        let pos_of = |id: u64| h.app.fantasy.rated.iter().find(|p| p.id == id).map(|p| p.pos);
+        let inn = out.and_then(|o| h.app.fantasy.rated.iter().filter(|p| !sq.contains(&p.id) && Some(p.pos) == pos_of(o) && sq.iter().filter(|s| h.app.fantasy.rated.iter().any(|q| q.id == **s && q.team == p.team)).count() < 3).max_by(|a, b| h.app.fantasy.proj.total(a.id).partial_cmp(&h.app.fantasy.proj.total(b.id)).unwrap()).map(|p| p.id));
+        if let (Some(o), Some(i)) = (out, inn) {
+            h.app.fantasy.swaps = vec![(o, i)];
+        }
+        h.app.fantasy.tab = 1;
+        h.shot(&o("29_fantasy_planner_scorecard.png"), 0.0);
+        h.app.fantasy.tab = 0;
+        h.app.fantasy.swaps.clear();
         h.app.stack = vec![Screen::Home];
     }
     h.app.stack = vec![Screen::Home];

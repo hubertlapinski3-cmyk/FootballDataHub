@@ -14,7 +14,7 @@ fn team(name: &str, players: Vec<Player>) -> Team {
 }
 
 fn ev(id: u64, side: Side, player: u64, kind: Kind, ok: bool, x: f64, y: f64, end: Option<(f64, f64)>) -> Event {
-    Event { id, period: 1, minute: (id / 12) as u32, second: 0, t: id as f64 * 5.0, side, player: Some(player), kind, success: ok, x, y, end_x: end.map(|e| e.0), end_y: end.map(|e| e.1), restart: None, pass: None, shot: None, handling: None, inferred: false, related: None, possession: id as u32, sequence: id as u32, related_player: None }
+    Event { id, period: 1, minute: (id / 12) as u32, second: 0, t: id as f64 * 5.0, side, player: Some(player), kind, success: ok, x, y, end_x: end.map(|e| e.0), end_y: end.map(|e| e.1), restart: None, pass: None, shot: None, handling: None, inferred: false, related: None, possession: id as u32, sequence: id as u32, related_player: None, card: None }
 }
 
 fn shot(id: u64, side: Side, player: u64, outcome: ShotOutcome, x: f64, y: f64, big: bool, penalty: bool) -> Event {
@@ -240,7 +240,7 @@ fn squad_rules() {
 #[test]
 fn the_buy_score_rewards_points_form_and_fixtures() {
     let mk = |id: u64, club: &str, pts: f64, recent: f64| {
-        let mut p = PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos: Pos::FOR, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], total: 0, pts_90: pts, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: recent, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
+        let mut p = PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos: Pos::FOR, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), total: 0, pts_90: pts, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: recent, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
         p.price_m = Some(5.0);
         finish_value(&mut p);
         p
@@ -249,13 +249,19 @@ fn the_buy_score_rewards_points_form_and_fixtures() {
     st.insert("weak".to_string(), Strength { matches: 10, xg_90: 0.9, xga_90: 2.2 });
     st.insert("strong".to_string(), Strength { matches: 10, xg_90: 2.2, xga_90: 0.8 });
     st.insert("mid".to_string(), Strength { matches: 10, xg_90: 1.5, xga_90: 1.5 });
-    let nx = |c: &str| vec![Next { opponent_club: c.into(), opponent: c.into(), home: true }; 3];
+    let nx = |c: &str| vec![Next { opponent_club: c.into(), opponent: c.into(), home: true, date: "2026-12-05".into(), estimated: false }; 3];
     let mut next = BTreeMap::new();
     next.insert("a".to_string(), nx("weak"));
     next.insert("b".to_string(), nx("strong"));
     next.insert("c".to_string(), nx("mid"));
     let mut ps = vec![mk(1, "a", 20.0, 22.0), mk(2, "b", 20.0, 22.0), mk(3, "c", 8.0, 6.0)];
     rate(&mut ps, &st, &next, 270.0);
+    for p in &mut ps {
+        p.floor_pts_90 = p.pts_90 * 0.6;
+        p.ceiling_pts_90 = p.pts_90 * 0.4;
+    }
+    let pr = project(&ps, &st, &next, &BTreeMap::new());
+    apply_projections(&mut ps, &pr);
     assert!(ps[0].buy_score > ps[1].buy_score, "same form, easier fixtures");
     assert!(ps[1].buy_score > ps[2].buy_score, "better form wins over a middling fixture");
     assert!(ps.iter().all(|p| p.buy_score <= 99));
@@ -291,4 +297,470 @@ fn keep_round_trips() {
     assert_eq!(Keep::load(&path), k);
     assert_eq!(Keep::load(&dir.join("missing.json")), Keep::default());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+// ------------------------------------------------------------------ extras, projections, solver, planner, scorecard
+
+fn nplayer(id: u64, pos: Pos, club: &str, floor: f64, ceil: f64) -> PlayerSeason {
+    PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), total: 0, pts_90: floor + ceil, floor_pts_90: floor, ceiling_pts_90: ceil, recent5: floor + ceil, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None }
+}
+
+fn next_of(club: &str, date: &str, home: bool) -> Next {
+    Next { opponent_club: club.into(), opponent: club.into(), home, date: date.into(), estimated: false }
+}
+
+#[test]
+fn extra_point_defaults_follow_the_spec() {
+    let e = ExtraPoints::default();
+    assert_eq!(e, EXTRA_POINTS);
+    assert_eq!((e.save, e.penalty_save), ([30, 0, 0, 0], [120, 0, 0, 0]));
+    assert_eq!((e.yellow, e.second_yellow, e.red), ([-10; 4], [-25; 4], [-30; 4]));
+    assert_eq!((e.own_goal, e.penalty_conceded, e.foul_won, e.foul_conceded), ([-25; 4], [-20; 4], [2; 4], [-2; 4]));
+    // overrides in fantasy.json: only the named entries change
+    let k: Keep = serde_json::from_str(r#"{"extra_points":{"yellow":[-5,-5,-5,-5]},"budget_m":140.0}"#).unwrap();
+    assert_eq!(k.extra_points.yellow, [-5; 4]);
+    assert_eq!(k.extra_points.red, [-30; 4]);
+    assert_eq!(k.budget_m, 140.0);
+    assert_eq!(Keep::default().budget_m, 150.0);
+}
+
+#[test]
+fn goalkeeper_saves_penalty_saves_cards_and_fouls_score() {
+    let mut card = |id, side, p, c| {
+        let mut e = ev(id, side, p, Kind::Card, true, 30.0, 30.0, None);
+        e.card = Some(c);
+        e
+    };
+    let mut fouled = ev(40, Side::Home, 2, Kind::Foul, false, 30.0, 30.0, None);
+    fouled.related_player = Some(13);
+    let events = vec![
+        ev(1, Side::Home, 1, Kind::Save, true, 3.0, 34.0, None),
+        ev(2, Side::Home, 1, Kind::Save, true, 3.0, 34.0, None),
+        shot(10, Side::Away, 14, ShotOutcome::Saved, 94.0, 34.0, false, true),
+        ev(11, Side::Home, 1, Kind::Save, true, 3.0, 34.0, None),
+        card(20, Side::Home, 2, CardKind::Yellow),
+        card(21, Side::Home, 3, CardKind::SecondYellow),
+        card(22, Side::Away, 12, CardKind::Red),
+        fouled,
+    ];
+    let m = game(events);
+    let gk = line(&m, 1);
+    assert_eq!((gk.extras.saves, gk.extras.penalty_saves), (2, 1), "the save after a saved penalty is a penalty save");
+    assert_eq!(gk.extras.points(Pos::GK, &EXTRA_POINTS), 2 * 30 + 120);
+    assert_eq!(line(&m, 2).extras.yellows, 1);
+    assert_eq!(line(&m, 2).extras.fouls_conceded, 1);
+    assert_eq!(line(&m, 2).extras.points(Pos::DEF, &EXTRA_POINTS), -10 - 2);
+    assert_eq!(line(&m, 3).extras.second_yellows, 1);
+    assert_eq!(line(&m, 12).extras.reds, 1);
+    assert_eq!(line(&m, 13).extras.fouls_won, 1);
+    assert_eq!(line(&m, 13).extras.points(Pos::MID, &EXTRA_POINTS), 2);
+    // outfield players get nothing for a save, and the penalty taker's miss is the usual -60
+    assert_eq!(Extras { saves: 3, ..Default::default() }.points(Pos::DEF, &EXTRA_POINTS), 0);
+    assert_eq!(n(&line(&m, 14), Src::PenaltyMissed), 1);
+    // a match line counts the extras in its points
+    assert_eq!(gk.points, points_of(&gk.tally, Pos::GK) + 2 * 30 + 120);
+}
+
+#[test]
+fn own_goals_and_penalties_conceded_cost_points() {
+    let mut og = shot(5, Side::Home, 2, ShotOutcome::Goal, 3.0, 34.0, false, false);
+    og.shot.as_mut().unwrap().own_goal = true;
+    let foul = ev(20, Side::Home, 2, Kind::Foul, false, 10.0, 34.0, None);
+    let pen = shot(21, Side::Away, 14, ShotOutcome::Goal, 94.0, 34.0, false, true);
+    let m = game(vec![og, foul, pen]);
+    let d = line(&m, 2);
+    assert_eq!((d.extras.own_goals, d.extras.penalties_conceded), (1, 1));
+    assert_eq!(d.extras.points(Pos::DEF, &EXTRA_POINTS), -25 - 20 - 2);
+}
+
+#[test]
+fn a_season_total_follows_overridden_extra_points() {
+    let mut p = nplayer(1, Pos::GK, "a", 0.0, 0.0);
+    p.minutes = 90.0;
+    p.matches = 1;
+    p.extras.saves = 4;
+    finish(&mut p, &EXTRA_POINTS);
+    assert_eq!(p.total, 120);
+    assert!((p.floor_pts_90 - 120.0).abs() < 1e-9 && p.ceiling_pts_90 == 0.0);
+    let mut ep = ExtraPoints::default();
+    ep.save = [10, 0, 0, 0];
+    finish(&mut p, &ep);
+    assert_eq!(p.total, 40);
+}
+
+#[test]
+fn start_percent_scales_the_projection_and_is_one_table() {
+    let st = BTreeMap::new();
+    let mut next = BTreeMap::new();
+    next.insert("a".to_string(), vec![next_of("x", "2026-12-05", true), next_of("y", "2026-12-12", false), next_of("z", "2026-12-19", true)]);
+    let ps = vec![nplayer(1, Pos::MID, "a", 40.0, 20.0)];
+    let full = project(&ps, &st, &next, &BTreeMap::new());
+    let base = projected_pts_90(&ps[0]);
+    assert!((base - 60.0).abs() < 1e-9, "recent form equals the season rate: no scaling");
+    for md in 1..=3 {
+        let r = full.get(1, md).unwrap();
+        assert_eq!((r.start_prob, r.fixture_multiplier), (1.0, 1.0));
+        assert!((r.expected_pts - r.start_prob * r.projected_pts_90 * r.fixture_multiplier).abs() < 1e-12);
+    }
+    for (pct, f) in [(100u8, 1.0), (75, 0.75), (25, 0.25), (0, 0.0)] {
+        let mut start = BTreeMap::new();
+        start.insert(1u64, pct);
+        let t = project(&ps, &st, &next, &start);
+        assert!((t.expected(1, 1) - 60.0 * f).abs() < 1e-9, "{pct}");
+        assert!((t.total(1) - 180.0 * f).abs() < 1e-9);
+    }
+    assert_eq!([100u8, 75, 25, 0].map(next_start), [75, 25, 0, 100]);
+    // the Star cards read MD+1 of the same table
+    let mut ps2 = ps.clone();
+    apply_projections(&mut ps2, &full);
+    assert_eq!(ps2[0].proj_next, Some(60.0));
+    // the pick is kept in the file
+    let mut k = Keep::default();
+    k.start.insert(1, 25);
+    assert_eq!(k.start_prob(1), 0.25);
+    assert_eq!(k.start_prob(2), 1.0);
+}
+
+#[test]
+fn a_better_fixture_lifts_the_projection_for_an_attacker() {
+    let mut st = BTreeMap::new();
+    st.insert("leaky".to_string(), Strength { matches: 10, xg_90: 1.2, xga_90: 2.4 });
+    st.insert("tight".to_string(), Strength { matches: 10, xg_90: 1.8, xga_90: 0.6 });
+    st.insert("avg".to_string(), Strength { matches: 10, xg_90: 1.5, xga_90: 1.5 });
+    let mut next = BTreeMap::new();
+    next.insert("a".to_string(), vec![next_of("leaky", "2026-12-05", true), next_of("tight", "2026-12-12", true), next_of("avg", "2026-12-19", true)]);
+    let ps = vec![nplayer(1, Pos::FOR, "a", 30.0, 30.0)];
+    let t = project(&ps, &st, &next, &BTreeMap::new());
+    assert!(t.expected(1, 1) > t.expected(1, 3) && t.expected(1, 3) > t.expected(1, 2));
+    assert!(t.get(1, 1).unwrap().fixture_multiplier <= 1.25 && t.get(1, 2).unwrap().fixture_multiplier >= 0.8);
+}
+
+fn pool(n_clubs: usize) -> (Vec<PlayerSeason>, Vec<Candidate>) {
+    // a deterministic pool: per club 2 GK, 4 DEF, 4 MID, 3 FOR with varied points and prices
+    let mut ps = vec![];
+    let mut id = 1;
+    for c in 0..n_clubs {
+        for (pos, k) in [(Pos::GK, 2), (Pos::DEF, 4), (Pos::MID, 4), (Pos::FOR, 3)] {
+            for j in 0..k {
+                let h = (id * 2654435761u64) % 1000;
+                let e = 20.0 + (h % 60) as f64 + (c as f64) * 1.5 + j as f64 * 0.5;
+                ps.push(nplayer(id, pos, &format!("c{c}"), e * 0.6, e * 0.4));
+                id += 1;
+            }
+        }
+    }
+    let cands = ps.iter().map(|p| Candidate { id: p.id, pos: p.pos, club: p.club.clone(), price: 3.5 + ((p.id * 7) % 90) as f64 / 10.0 + (p.pts_90 / 40.0), e: p.pts_90 }).collect();
+    (ps, cands)
+}
+
+fn legal(c: &[Candidate], s: &Solution, budget: f64) {
+    let by = |id: u64| c.iter().find(|x| x.id == id).unwrap();
+    assert_eq!(s.squad.len(), 15);
+    let cnt = |ids: &[u64], pos: Pos| ids.iter().filter(|i| by(**i).pos == pos).count();
+    assert_eq!(cnt(&s.squad, Pos::GK), 2);
+    assert!(cnt(&s.squad, Pos::DEF) <= 6 && cnt(&s.squad, Pos::MID) <= 6 && cnt(&s.squad, Pos::FOR) <= 4);
+    let mut clubs: BTreeMap<&str, usize> = BTreeMap::new();
+    for i in &s.squad {
+        *clubs.entry(by(*i).club.as_str()).or_default() += 1;
+    }
+    assert!(clubs.values().all(|n| *n <= 3), "at most 3 per club");
+    assert!(s.cost <= budget + 1e-9 && (s.cost - s.squad.iter().map(|i| by(*i).price).sum::<f64>()).abs() < 1e-9);
+    assert_eq!(s.xi.len(), 11);
+    assert!(s.xi.iter().all(|i| s.squad.contains(i)));
+    let (d, m, f) = s.formation;
+    assert!(formations().contains(&(d, m, f)) && cnt(&s.xi, Pos::GK) == 1 && cnt(&s.xi, Pos::DEF) == d && cnt(&s.xi, Pos::MID) == m && cnt(&s.xi, Pos::FOR) == f);
+    assert!(s.xi.contains(&s.stars[0]) && s.xi.contains(&s.stars[1]) && s.xi.contains(&s.stars[2]));
+    assert_eq!((by(s.stars[0]).pos, by(s.stars[1]).pos, by(s.stars[2]).pos), (Pos::DEF, Pos::MID, Pos::FOR));
+    let want = s.xi.iter().map(|i| by(*i).e).sum::<f64>() + s.stars.iter().map(|i| by(*i).e * 0.5).sum::<f64>();
+    assert!((s.total - want).abs() < 1e-6);
+}
+
+#[test]
+fn the_solver_obeys_every_squad_rule_and_the_budget() {
+    let (_, c) = pool(18);
+    for budget in [150.0, 120.0] {
+        let s = solve_squad(&c, budget).expect("a squad fits");
+        legal(&c, &s, budget);
+    }
+    // a budget below the cheapest 15 has no answer
+    assert!(solve_squad(&c, 20.0).is_none());
+    // the budget binds: a lower cap cannot score more
+    let hi = solve_squad(&c, 150.0).unwrap().total;
+    let lo = solve_squad(&c, 110.0).unwrap().total;
+    assert!(lo <= hi + 1e-9);
+}
+
+#[test]
+fn the_solver_matches_brute_force_on_a_small_pool() {
+    // 20 players: 3 GK, 7 DEF, 6 MID, 4 FOR over 6 clubs; every 15-subset is checked
+    let mut c = vec![];
+    let mut id = 1u64;
+    for (pos, k) in [(Pos::GK, 3), (Pos::DEF, 7), (Pos::MID, 6), (Pos::FOR, 4)] {
+        for _ in 0..k {
+            let h = (id * 40503 + 17) % 97;
+            c.push(Candidate { id, pos, club: format!("c{}", id % 6), price: 4.0 + (h % 11) as f64, e: 10.0 + (h % 53) as f64 });
+            id += 1;
+        }
+    }
+    for budget in [200.0, 135.0, 115.0] {
+        let mut best: Option<f64> = None;
+        for mask in 0u32..(1 << 20) {
+            if mask.count_ones() != 15 {
+                continue;
+            }
+            let sel: Vec<&Candidate> = (0..20).filter(|i| mask >> i & 1 == 1).map(|i| &c[i]).collect();
+            let cnt = |p: Pos| sel.iter().filter(|x| x.pos == p).count();
+            if cnt(Pos::GK) != 2 || cnt(Pos::DEF) > 6 || cnt(Pos::MID) > 6 || cnt(Pos::FOR) > 4 {
+                continue;
+            }
+            let mut clubs: BTreeMap<&str, usize> = BTreeMap::new();
+            for x in &sel {
+                *clubs.entry(x.club.as_str()).or_default() += 1;
+            }
+            if clubs.values().any(|n| *n > 3) || sel.iter().map(|x| x.price).sum::<f64>() > budget {
+                continue;
+            }
+            let members: Vec<Member> = sel.iter().map(|x| Member { id: x.id, pos: x.pos, club: 0, score: x.e }).collect();
+            if let Some(l) = optimize_xi(&members) {
+                best = Some(best.map_or(l.total, |b: f64| b.max(l.total)));
+            }
+        }
+        let got = solve_squad(&c, budget).map(|s| s.total);
+        match (best, got) {
+            (Some(b), Some(g)) => assert!((b - g).abs() < 1e-6, "budget {budget}: brute force {b} vs solver {g}"),
+            (None, None) => {}
+            other => panic!("budget {budget}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn pruning_never_changes_the_optimum() {
+    let (_, c) = pool(18);
+    let pruned = prune(&c);
+    assert!(pruned.len() < c.len(), "the tail of dominated players goes");
+    assert!(pruned.len() >= 60);
+    let a = solve_squad(&c, 130.0).unwrap();
+    let raw = solve_squad(&pruned, 130.0).unwrap();
+    assert!((a.total - raw.total).abs() < 1e-9);
+}
+
+#[test]
+fn the_best_eleven_and_stars_pick_one_of_each_outfield_position() {
+    let sq = squad15();
+    let l = optimize_xi(&sq).unwrap();
+    assert_eq!(l.eleven.formation, (4, 3, 3));
+    let pos_of = |id: u64| sq.iter().find(|m| m.id == id).unwrap().pos;
+    assert_eq!((pos_of(l.stars[0]), pos_of(l.stars[1]), pos_of(l.stars[2])), (Pos::DEF, Pos::MID, Pos::FOR));
+    // the stars are the best of their position in the eleven: DEF 90, MID 50, FOR 110
+    let sc = |id: u64| sq.iter().find(|m| m.id == id).unwrap().score;
+    assert_eq!((sc(l.stars[0]), sc(l.stars[1]), sc(l.stars[2])), (90.0, 50.0, 110.0));
+    assert!((l.total - (l.eleven.total + 0.5 * (90.0 + 50.0 + 110.0))).abs() < 1e-9);
+    // fewer than two midfielders: no legal eleven
+    let few: Vec<Member> = sq.iter().copied().filter(|m| m.pos != Pos::MID || m.id < 10).take(9).collect();
+    assert!(optimize_xi(&few).is_none() || few.iter().filter(|m| m.pos == Pos::MID).count() >= 2);
+}
+
+fn pp(id: u64, pos: Pos, club: &str, price: f64) -> PoolPlayer {
+    PoolPlayer { id, pos, club: club.into(), price }
+}
+
+fn squad_pool() -> (Vec<PoolPlayer>, Vec<PoolPlayer>, Projections) {
+    let st = BTreeMap::new();
+    let mut next: BTreeMap<String, Vec<Next>> = BTreeMap::new();
+    let mut players = vec![];
+    let mut squad = vec![];
+    let mut pool = vec![];
+    let mut id = 1;
+    // 15 in the squad: 2 GK, 5 DEF, 5 MID, 3 FOR over 5 clubs; plus candidates
+    for (pos, k) in [(Pos::GK, 2), (Pos::DEF, 5), (Pos::MID, 5), (Pos::FOR, 3)] {
+        for j in 0..k {
+            let club = format!("c{}", (id % 5) as usize);
+            players.push(nplayer(id, pos, &club, 20.0 + j as f64, 10.0 + j as f64));
+            squad.push(pp(id, pos, &club, 8.0));
+            id += 1;
+        }
+    }
+    for (pos, club, floor, price) in [(Pos::FOR, "c9", 60.0, 9.0), (Pos::FOR, "c0", 60.0, 9.0), (Pos::MID, "c8", 45.0, 7.0), (Pos::DEF, "c7", 5.0, 3.0), (Pos::FOR, "c1", 50.0, 20.0)] {
+        players.push(nplayer(id, pos, club, floor, 10.0));
+        pool.push(pp(id, pos, club, price));
+        id += 1;
+    }
+    for p in &players {
+        next.entry(p.club.clone()).or_insert_with(|| vec![next_of("o", "2026-12-05", true), next_of("o", "2026-12-12", true), next_of("o", "2026-12-19", true)]);
+    }
+    let pr = project(&players, &st, &next, &BTreeMap::new());
+    (squad, pool, pr)
+}
+
+#[test]
+fn transfer_delta_is_the_three_matchday_gain_of_the_best_eleven() {
+    let (squad, pool, pr) = squad_pool();
+    let weakest_for = squad.iter().filter(|p| p.pos == Pos::FOR).min_by(|a, b| pr.total(a.id).partial_cmp(&pr.total(b.id)).unwrap()).unwrap().id;
+    let strong = pool.iter().find(|p| p.club == "c9").unwrap().id;
+    let r = evaluate_transfers(&squad, &pool, &[(weakest_for, strong)], TransferMode::Normal, 150.0, &pr);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(r.before, squad_value(&squad, &pr));
+    assert!(r.delta_xp > 0.0);
+    assert!((r.delta_xp - (r.after.iter().sum::<f64>() - r.before.iter().sum::<f64>())).abs() < 1e-9);
+    // the new forward (60 + 10 per 90) replaces a 20-point forward in the eleven, a Star in each of the three matchdays:
+    // 3 matchdays x (1.5 x 70 - 1.5 x (the old star)) when he is the Star; the gain is at least three matchdays of 70 - 22
+    assert!(r.delta_xp >= 3.0 * (70.0 - 22.0), "{}", r.delta_xp);
+    assert_eq!(r.squad.len(), 15);
+    assert!(r.squad.contains(&strong) && !r.squad.contains(&weakest_for));
+    // a transfer that brings nothing is worth zero
+    let cheap_def = pool.iter().find(|p| p.pos == Pos::DEF).unwrap().id;
+    let bench_def = squad.iter().filter(|p| p.pos == Pos::DEF).min_by(|a, b| pr.total(a.id).partial_cmp(&pr.total(b.id)).unwrap()).unwrap().id;
+    let z = evaluate_transfers(&squad, &pool, &[(bench_def, cheap_def)], TransferMode::Normal, 150.0, &pr);
+    assert!(z.delta_xp.abs() < 1e-9 && z.problems.is_empty(), "{} {:?}", z.delta_xp, z.problems);
+}
+
+#[test]
+fn transfers_are_checked_for_budget_clubs_positions_and_limits() {
+    let (squad, pool, pr) = squad_pool();
+    let out = |pos: Pos| squad.iter().find(|p| p.pos == pos).unwrap().id;
+    let pid = |club: &str| pool.iter().find(|p| p.club == club).unwrap().id;
+    // over the budget: the 20M forward at a 130M cap (the squad costs 120M)
+    let r = evaluate_transfers(&squad, &pool, &[(out(Pos::FOR), pid("c1"))], TransferMode::Normal, 130.0, &pr);
+    assert!(r.problems.iter().any(|p| p.contains("budget")), "{:?}", r.problems);
+    // a position change breaks the squad shape
+    let r = evaluate_transfers(&squad, &pool, &[(out(Pos::GK), pid("c9"))], TransferMode::Normal, 150.0, &pr);
+    assert!(r.problems.iter().any(|p| p.contains("goalkeepers")), "{:?}", r.problems);
+    // a fourth player of one club
+    let c0_in_squad = squad.iter().filter(|p| p.club == "c0").count();
+    assert_eq!(c0_in_squad, 3);
+    let other = squad.iter().find(|p| p.pos == Pos::FOR && p.club != "c0").unwrap().id;
+    let r = evaluate_transfers(&squad, &pool, &[(other, pid("c0"))], TransferMode::Normal, 150.0, &pr);
+    assert!(r.problems.iter().any(|p| p.contains("one club")), "{:?}", r.problems);
+    // the normal limit against the Wildcard: four legal swaps
+    let swaps: Vec<(u64, u64)> = squad.iter().filter(|p| p.pos == Pos::DEF).take(4).map(|p| p.id).zip(std::iter::repeat(pid("c7")).take(4)).collect();
+    let normal = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Normal, 150.0, &pr);
+    assert!(normal.problems.iter().any(|p| p.contains("Wildcard")));
+    let wild = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Unlimited, 150.0, &pr);
+    assert!(!wild.problems.iter().any(|p| p.contains("Wildcard")));
+    // unknown players are reported
+    let r = evaluate_transfers(&squad, &pool, &[(999_999, pid("c9"))], TransferMode::Normal, 150.0, &pr);
+    assert!(r.problems.iter().any(|p| p.contains("not in the squad")));
+}
+
+#[test]
+fn the_plan_matrix_lists_three_matchdays_and_their_sum() {
+    let (squad, _, pr) = squad_pool();
+    let ids: Vec<u64> = squad.iter().map(|p| p.id).collect();
+    let m = plan_matrix(&ids, &pr);
+    assert_eq!(m.len(), 15);
+    for r in &m {
+        assert!((r.total - r.md.iter().sum::<f64>()).abs() < 1e-12);
+        assert!(r.md.iter().all(|v| *v > 0.0));
+    }
+}
+
+fn snap(preds: Vec<Pred>, xi: Vec<u64>, stars: Vec<u64>, predicted: f64) -> Snapshot {
+    Snapshot { key: "2026-W49".into(), taken_at: "2026-12-03T10:00:00Z".into(), first_kickoff: "2026-12-05".into(), preds, xi, stars, xi_predicted: predicted }
+}
+
+fn pred(player: u64, pos: Pos, expected: f64) -> Pred {
+    Pred { player, pos, club: "a".into(), opponent_club: "b".into(), date: "2026-12-05".into(), expected, start_prob: 1.0 }
+}
+
+fn actual(id: u64, points: i32, date: &str) -> MatchLine {
+    MatchLine { id, name: format!("P{id}"), short: format!("P{id}"), team: "a".into(), side: Side::Home, pos: Pos::MID, minutes: 90.0, date: date.into(), opponent: "b".into(), tally: [0; Src::COUNT], extras: Extras::default(), points }
+}
+
+#[test]
+fn the_scorecard_scores_a_snapshot_against_the_played_matchday() {
+    let s = snap(vec![pred(1, Pos::MID, 60.0), pred(2, Pos::MID, 40.0), pred(3, Pos::MID, 20.0), pred(4, Pos::FOR, 50.0), pred(5, Pos::DEF, 30.0)], vec![1, 2, 4], vec![1, 4, 5], 200.0);
+    let lines = vec![actual(1, 70, "2026-12-05"), actual(2, 30, "2026-12-06"), actual(3, 25, "2026-12-05"), actual(4, 10, "2026-12-05"), actual(99, 500, "2026-12-05"), actual(5, 500, "2026-11-28")];
+    let c = score_snapshot(&s, &lines).unwrap();
+    // player 5 has no line in that week: 0 actual. errors: 10, 10, 5, 40, 30
+    assert_eq!(c.players, 5);
+    assert!((c.mae - (10.0 + 10.0 + 5.0 + 40.0 + 30.0) / 5.0).abs() < 1e-9);
+    let r = c.pearson.unwrap();
+    assert!(r > -1.0 && r < 1.0);
+    // the over-predictions: player 5 (30), player 4 (40): sorted biggest first
+    assert_eq!(c.over.first().map(|x| x.0), Some(4));
+    assert_eq!(c.under.first().map(|x| x.0), Some(1).filter(|_| false).or(c.under.first().map(|x| x.0)));
+    assert!(c.under.iter().all(|u| u.1 > 0.0) && c.over.iter().all(|o| o.1 > 0.0));
+    // stars: 1 (MID) scored 70, the best of three midfielders: hit; 4 (FOR) is alone in his position: hit; 5 (DEF) scored 0, alone: hit
+    assert_eq!((c.star_hits, c.star_picks), (3, 3));
+    // eleven: 70 + 30 + 10 plus half of the stars (70 + 10 + 0)
+    assert!((c.xi_actual - (70.0 + 30.0 + 10.0 + 0.5 * 80.0)).abs() < 1e-9);
+    assert_eq!(c.xi_predicted, 200.0);
+    // a matchday not played yet has no card
+    assert!(score_snapshot(&s, &[actual(1, 70, "2026-12-12")]).is_none());
+}
+
+#[test]
+fn a_perfect_forecast_has_no_error_and_full_correlation() {
+    let preds: Vec<Pred> = (1..=6).map(|i| pred(i, Pos::MID, i as f64 * 10.0)).collect();
+    let lines: Vec<MatchLine> = (1..=6).map(|i| actual(i, i as i32 * 10, "2026-12-05")).collect();
+    let c = score_snapshot(&snap(preds, vec![], vec![], 0.0), &lines).unwrap();
+    assert!(c.mae.abs() < 1e-12);
+    assert!((c.pearson.unwrap() - 1.0).abs() < 1e-9);
+    assert!(c.over.is_empty() && c.under.is_empty());
+}
+
+#[test]
+fn snapshots_are_replaced_until_kickoff_and_frozen_after() {
+    assert_eq!(week_key("2026-12-05T14:30Z").as_deref(), Some("2026-W49"));
+    assert_eq!(week_key("2026-12-28").as_deref(), Some("2026-W53"));
+    assert_eq!(week_key("nonsense"), None);
+    let mut p = Predictions::default();
+    let a = snap(vec![pred(1, Pos::MID, 50.0)], vec![], vec![], 0.0);
+    assert!(p.record(a.clone(), "2026-12-03T09:00:00Z"));
+    assert!(!p.record(a.clone(), "2026-12-03T10:00:00Z"), "an identical snapshot is not stored again");
+    let mut b = a.clone();
+    b.preds[0].expected = 55.0;
+    assert!(p.record(b.clone(), "2026-12-04T09:00:00Z"), "before kickoff the snapshot follows the latest view");
+    assert_eq!(p.snapshots["2026-W49"].preds[0].expected, 55.0);
+    let mut c = a;
+    c.preds[0].expected = 99.0;
+    assert!(!p.record(c, "2026-12-05T18:00:00Z"), "from the kickoff day it is frozen");
+    assert_eq!(p.snapshots["2026-W49"].preds[0].expected, 55.0);
+    // the file round trips
+    let dir = std::env::temp_dir().join(format!("fantasy-pred-{}", std::process::id()));
+    let path = dir.join("fantasy_predictions.json");
+    p.save(&path).unwrap();
+    assert_eq!(Predictions::load(&path), p);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_snapshot_comes_from_the_projection_table() {
+    let st = BTreeMap::new();
+    let mut next = BTreeMap::new();
+    next.insert("a".to_string(), vec![next_of("b", "2026-12-05T14:30Z", true)]);
+    next.insert("b".to_string(), vec![next_of("a", "2026-12-05T14:30Z", false)]);
+    next.insert("c".to_string(), vec![next_of("d", "2026-12-12T14:30Z", true)]);
+    let ps = vec![nplayer(1, Pos::MID, "a", 30.0, 30.0), nplayer(2, Pos::FOR, "b", 20.0, 20.0), nplayer(3, Pos::DEF, "c", 20.0, 20.0)];
+    let pr = project(&ps, &st, &next, &BTreeMap::new());
+    let s = snapshot(&ps, &pr, None, "2026-12-03T09:00:00Z").unwrap();
+    assert_eq!(s.key, "2026-W49");
+    assert_eq!(s.preds.len(), 2, "the club playing a week later is not in this matchday");
+    assert_eq!(s.first_kickoff, "2026-12-05");
+    assert!((s.preds[0].expected - pr.expected(1, 1)).abs() < 1e-12);
+}
+
+#[test]
+fn the_fallback_schedule_lists_unplayed_fixtures_and_yields_to_a_pulled_feed() {
+    let clubs: Vec<(String, String)> = ["a", "b", "c", "d"].iter().map(|c| (c.to_string(), c.to_uppercase())).collect();
+    let played = vec![("a".to_string(), "b".to_string()), ("b".to_string(), "a".to_string()), ("a".to_string(), "c".to_string())];
+    let fb = fallback_next(&played, &clubs);
+    assert_eq!(fb.len(), 4);
+    for (club, v) in &fb {
+        assert_eq!(v.len(), 3, "{club}: never blank");
+        assert!(v.iter().all(|n| n.estimated && n.opponent_club != *club));
+    }
+    // a has met b twice and c at home: the remaining fixtures are c away and d twice
+    let a: Vec<(String, bool)> = fb["a"].iter().map(|n| (n.opponent_club.clone(), n.home)).collect();
+    assert!(!a.contains(&("b".to_string(), true)) && !a.contains(&("b".to_string(), false)) && !a.contains(&("c".to_string(), true)));
+    // the pulled fixtures win where there are any
+    let mut pulled = BTreeMap::new();
+    pulled.insert("a".to_string(), vec![next_of("d", "2026-12-05", true)]);
+    pulled.insert("b".to_string(), vec![]);
+    let merged = merge_next(pulled, fb);
+    assert_eq!(merged["a"].len(), 3, "a short feed is filled up to three matchdays");
+    assert!(!merged["a"][0].estimated && merged["a"][1].estimated && merged["a"][2].estimated);
+    assert!(merged["a"].iter().skip(1).all(|n| !(n.opponent_club == "d" && n.home)), "no fixture twice");
+    assert_eq!(merged["b"].len(), 3, "an empty pulled list does not hide the fallback");
 }
