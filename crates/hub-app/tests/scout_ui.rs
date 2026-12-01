@@ -17,7 +17,7 @@ fn app_with_fixture(tag: &str) -> (App, egui::Context) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("catalog")).unwrap();
     let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
-    for f in ["catalog.json", "scout_index.json", "scout_index_ucl.json"] {
+    for f in ["catalog.json", "scout_index.json", "scout_index_champions-league.json", "scout_index_europa-league.json", "scout_index_conference-league.json"] {
         std::fs::copy(fx.join(f), dir.join("catalog").join(f)).unwrap();
     }
     let ctx = egui::Context::default();
@@ -112,17 +112,26 @@ fn day(s: &str) -> NaiveDate {
 #[test]
 fn the_champions_league_has_its_own_pill_and_scout_index() {
     let (mut app, _ctx) = app_with_fixture("ucl");
-    assert!(app.data.ucl_index.is_some());
-    // matches pill 9 is the Champions League, "All 7" never includes it
-    app.data.league = hub_app::data::UCL_PILL;
-    let ucl = app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").len();
-    assert!(ucl > 0);
+    assert_eq!(app.data.euro_index.len(), 3);
+    // pills 9, 10, 11 are the Champions, Europa and Conference League; "All 7" never includes them
+    for (k, comp) in League::EUROPEAN.iter().enumerate() {
+        app.data.league = hub_app::data::FIRST_EUROPEAN_PILL + k;
+        let cat = app.data.catalog.clone().unwrap();
+        let m = cat.matches(app.data.league_filter().unwrap(), "");
+        assert!(!m.is_empty() && m.iter().all(|(l, _)| l.slug == comp.slug()), "{comp:?}");
+    }
     app.data.league = 1;
-    assert!(app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").iter().all(|(l, _)| l.slug != "champions-league"));
+    assert!(app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
     // scout chip 9 shows the Champions League index with its lower minute floors
     let league_players: std::collections::HashSet<u64> = app.data.leaderboard().iter().map(|p| p.id).collect();
-    app.data.s_league = hub_app::data::UCL_PILL;
+    app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL;
     assert_eq!(app.data.minutes()[0], 90.0);
+    // Europa and Conference League scouts show their own players
+    for k in 1..3 {
+        app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL + k;
+        assert!(!app.data.leaderboard().is_empty(), "scout of competition {k}");
+    }
+    app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL;
     let ucl_rows = app.data.leaderboard();
     assert!(!ucl_rows.is_empty());
     // the same player has different figures in the two competitions (the UCL index holds UCL matches only)
@@ -181,7 +190,7 @@ fn the_weekly_download_refreshes_fetches_only_new_matches_and_counts_ucl_apart()
     let today = hub_app::data::next_tuesday_after(day(&newest[..10]));
     let last = Some(today - chrono::Duration::days(7));
     let expect = hub_core_weekly(&cat, today, last);
-    assert!(expect.0 > 0 || expect.1 > 0, "the fixture has matches in the window");
+    assert!(expect.0 > 0 || expect.1.iter().sum::<usize>() > 0, "the fixture has matches in the window");
     let mut refreshed = 0;
     let mut asked: Vec<String> = vec![];
     let mut progress_calls = 0;
@@ -204,20 +213,24 @@ fn the_weekly_download_refreshes_fetches_only_new_matches_and_counts_ucl_apart()
     )
     .unwrap();
     assert_eq!(refreshed, 1);
-    assert_eq!((sum.league, sum.ucl, sum.failed), expect.clone().into());
-    assert_eq!(asked.len(), expect.0 + expect.1);
+    assert_eq!((sum.league, sum.european, sum.failed), (expect.0, expect.1, 0));
+    assert_eq!(asked.len(), expect.0 + expect.1.iter().sum::<usize>());
     assert!(asked.iter().all(|r| r.starts_with("matches/")) && progress_calls > 0);
-    assert!(sum.line().contains("Champions League"));
+    let line = sum.line();
+    assert!(line.contains("league matches"));
+    for (l, n) in League::EUROPEAN.iter().zip(sum.european) {
+        assert_eq!(line.contains(l.name()), n > 0, "{} in {line}", l.name());
+    }
     // running it again fetches nothing: everything is on the device
     let mut again = 0;
     let sum2 = hub_app::data::weekly_download(&store, &mut || Ok((cat.clone(), None)), &mut |_| { again += 1; Ok(packet.clone()) }, today, last, &mut |_, _, _| true).unwrap();
     assert_eq!(again, 0);
-    assert_eq!((sum2.league, sum2.ucl), (0, 0));
+    assert_eq!((sum2.league, sum2.european), (0, [0; 3]));
 }
 
-fn hub_core_weekly(cat: &Catalog, today: NaiveDate, last: Option<NaiveDate>) -> (usize, usize, usize) {
+fn hub_core_weekly(cat: &Catalog, today: NaiveDate, last: Option<NaiveDate>) -> (usize, [usize; 3]) {
     let b = matchhub::catalog::weekly::new_matches(cat, today, last, &|_| false);
-    (b.league.len(), b.ucl.len(), 0)
+    (b.league.len(), [0, 1, 2].map(|i| b.european_of(League::EUROPEAN[i]).len()))
 }
 
 #[test]

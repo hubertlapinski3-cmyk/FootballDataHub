@@ -183,7 +183,7 @@ impl App {
                 self.task_progress(ui, &t);
             } else if due {
                 ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
-                ui.label(RichText::new("The weekend's matches are ready. This fetches the league matches played since the last update and any Champions League matches, kept apart.").font(body(13.0)).color(fg()));
+                ui.label(RichText::new("The weekend's matches are ready. This fetches the league matches played since the last update and any Champions League, Europa League or Conference League matches, each kept apart.").font(body(13.0)).color(fg()));
                 if cta(ui, "Update now", true) {
                     self.start_weekly(&ctx);
                 }
@@ -226,7 +226,7 @@ impl App {
             ui.label(RichText::new(if mac {
                 "This Mac fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder."
             } else {
-                "The nightly job publishes a catalog of the seven leagues, the Champions League and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
+                "The nightly job publishes a catalog of the seven leagues, the three UEFA competitions and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
             }).font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
             if t.running {
@@ -469,7 +469,7 @@ impl App {
     // ------------------------------------------------------------------ one player's season
 
     pub fn scout_player(&mut self, ui: &mut Ui, id: u64) {
-        let ucl = self.data.scout_is_ucl();
+        let comp = self.data.scout_competition();
         let Some(ix) = self.data.scout_index() else {
             self.back();
             return;
@@ -488,7 +488,7 @@ impl App {
                     self.compare_scout_player(&ix, &row);
                 }
                 ui.add_space(8.0);
-                let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(ucl, &ix, &row, &accent_hex());
+                let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(comp, &ix, &row, &accent_hex());
                 let w = ui.available_width();
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                 let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));

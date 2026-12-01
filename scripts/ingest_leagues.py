@@ -77,8 +77,8 @@ def selftest() -> int:
     assert months_since(datetime.date(2026, 11, 1), datetime.date(2027, 2, 3)) == ["202611", "202612", "202701", "202702"]
     assert is_finished({"elapsed": "FT"}) and is_finished({}) and not is_finished({"elapsed": "67"})
     cfg = json.loads((HERE / "leagues.json").read_text())
-    assert len(cfg["leagues"]) == 8 and len({l["slug"] for l in cfg["leagues"]}) == 8
-    assert [l["slug"] for l in cfg["leagues"]][-1] == "champions-league"
+    assert len(cfg["leagues"]) == 10 and len({l["slug"] for l in cfg["leagues"]}) == 10
+    assert [l["slug"] for l in cfg["leagues"]][-3:] == ["champions-league", "europa-league", "conference-league"]
     for l in cfg["leagues"]:
         if l.get("enabled") is False:
             continue  # not configured yet (the Champions League until its page is filled in)

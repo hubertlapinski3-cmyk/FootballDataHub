@@ -34,15 +34,20 @@ pub enum League {
     /// UEFA Champions League: a competition of its own, never part of the seven domestic leagues or their
     /// season percentiles.
     ChampionsLeague,
+    /// UEFA Europa League and Conference League: European competitions like the Champions League, each kept apart.
+    EuropaLeague,
+    ConferenceLeague,
 }
 
 impl League {
     /// The seven domestic leagues ("All 7").
     pub const ALL: [League; 7] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa];
     /// The seven leagues plus the Champions League: everything the nightly job ingests.
-    pub const COMPETITIONS: [League; 8] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa, League::ChampionsLeague];
+    pub const COMPETITIONS: [League; 10] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa, League::ChampionsLeague, League::EuropaLeague, League::ConferenceLeague];
+    /// The three UEFA club competitions.
+    pub const EUROPEAN: [League; 3] = [League::ChampionsLeague, League::EuropaLeague, League::ConferenceLeague];
     pub fn domestic(self) -> bool {
-        self != League::ChampionsLeague
+        !matches!(self, League::ChampionsLeague | League::EuropaLeague | League::ConferenceLeague)
     }
     pub fn slug(self) -> &'static str {
         match self {
@@ -54,6 +59,8 @@ impl League {
             League::ProLeague => "pro-league",
             League::Ekstraklasa => "ekstraklasa",
             League::ChampionsLeague => "champions-league",
+            League::EuropaLeague => "europa-league",
+            League::ConferenceLeague => "conference-league",
         }
     }
     pub fn name(self) -> &'static str {
@@ -66,6 +73,8 @@ impl League {
             League::ProLeague => "Belgian Pro League",
             League::Ekstraklasa => "Ekstraklasa",
             League::ChampionsLeague => "Champions League",
+            League::EuropaLeague => "Europa League",
+            League::ConferenceLeague => "Conference League",
         }
     }
     /// Short label for filter pills.
@@ -76,7 +85,7 @@ impl League {
         }
     }
     pub fn top5(self) -> bool {
-        !matches!(self, League::ProLeague | League::Ekstraklasa | League::ChampionsLeague)
+        self.domestic() && !matches!(self, League::ProLeague | League::Ekstraklasa)
     }
     pub fn from_slug(s: &str) -> Option<League> {
         League::COMPETITIONS.iter().copied().find(|l| l.slug() == s)
@@ -84,7 +93,12 @@ impl League {
     /// Reads a competition name as the sources write it ("Premier League", "LaLiga", "Jupiler Pro League", ...).
     pub fn from_competition(name: &str) -> Option<League> {
         let n: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-        if n.contains("championsleague") && !n.contains("afc") && !n.contains("caf") && !n.contains("concacaf") && !n.contains("women") {
+        let other_confed = n.contains("afc") || n.contains("caf") || n.contains("concacaf") || n.contains("women") || n.contains("conmebol");
+        if n.contains("conferenceleague") && !other_confed {
+            Some(League::ConferenceLeague)
+        } else if n.contains("europaleague") && !other_confed {
+            Some(League::EuropaLeague)
+        } else if n.contains("championsleague") && !other_confed {
             Some(League::ChampionsLeague)
         } else if n.contains("premierleague") && !n.contains("belgian") && !n.contains("jupiler") && !n.contains("russia") && !n.contains("ukrain") {
             Some(League::PremierLeague)
@@ -106,7 +120,7 @@ impl League {
     }
 }
 
-/// Filter used by the app: one competition, the top five, or the seven domestic leagues (never the Champions League).
+/// Filter used by the app: one competition, the top five, or the seven domestic leagues (never a UEFA competition).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeagueFilter {
     All,
@@ -544,10 +558,10 @@ pub fn build_index(rows: &[PlayerMatchRow], season: &str, generated_at: &str, po
     build_index_of(&domestic, season, generated_at, pool_minutes)
 }
 
-/// The Champions League on its own: same figures, pools made of Champions League players only.
-pub fn build_ucl_index(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
-    let ucl: Vec<PlayerMatchRow> = rows.iter().filter(|r| r.league == League::ChampionsLeague.slug()).cloned().collect();
-    build_index_of(&ucl, season, generated_at, pool_minutes)
+/// One UEFA competition on its own: same figures, pools made of that competition's players only.
+pub fn build_competition_index(rows: &[PlayerMatchRow], league: League, season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
+    let own: Vec<PlayerMatchRow> = rows.iter().filter(|r| r.league == league.slug()).cloned().collect();
+    build_index_of(&own, season, generated_at, pool_minutes)
 }
 
 fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
@@ -713,8 +727,8 @@ impl CatalogStore {
     fn scout_path(&self) -> PathBuf {
         self.dir.join("scout_index.json")
     }
-    fn ucl_path(&self) -> PathBuf {
-        self.dir.join("scout_index_ucl.json")
+    fn competition_path(&self, l: League) -> PathBuf {
+        self.dir.join(format!("scout_index_{}.json", l.slug()))
     }
     pub fn load_catalog(&self) -> Option<Catalog> {
         serde_json::from_slice(&std::fs::read(self.catalog_path()).ok()?).ok()
@@ -722,8 +736,9 @@ impl CatalogStore {
     pub fn load_scout(&self) -> Option<ScoutIndex> {
         serde_json::from_slice(&std::fs::read(self.scout_path()).ok()?).ok()
     }
-    pub fn load_scout_ucl(&self) -> Option<ScoutIndex> {
-        serde_json::from_slice(&std::fs::read(self.ucl_path()).ok()?).ok()
+    /// The scouting index of one UEFA competition (`scout_index_<slug>.json`).
+    pub fn load_scout_competition(&self, l: League) -> Option<ScoutIndex> {
+        serde_json::from_slice(&std::fs::read(self.competition_path(l)).ok()?).ok()
     }
     pub fn save_catalog(&self, c: &Catalog) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
@@ -735,9 +750,9 @@ impl CatalogStore {
         std::fs::write(self.scout_path(), serde_json::to_vec(s)?)?;
         Ok(())
     }
-    pub fn save_scout_ucl(&self, s: &ScoutIndex) -> Result<()> {
+    pub fn save_scout_competition(&self, l: League, s: &ScoutIndex) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        std::fs::write(self.ucl_path(), serde_json::to_vec(s)?)?;
+        std::fs::write(self.competition_path(l), serde_json::to_vec(s)?)?;
         Ok(())
     }
     /// Age of the cached catalog in seconds, `None` when there is none.
@@ -752,9 +767,11 @@ impl CatalogStore {
         if let Some(s) = &s {
             self.save_scout(s)?;
         }
-        // the Champions League index is optional: a repository that has none yet is not an error
-        if let Some(u) = remote.fetch("scout_index_ucl.json", 60).ok().and_then(|b| serde_json::from_slice::<ScoutIndex>(&b).ok()) {
-            self.save_scout_ucl(&u)?;
+        // the UEFA competition indexes are optional: a repository that has none yet is not an error
+        for l in League::EUROPEAN {
+            if let Some(u) = remote.fetch(&format!("scout_index_{}.json", l.slug()), 60).ok().and_then(|b| serde_json::from_slice::<ScoutIndex>(&b).ok()) {
+                self.save_scout_competition(l, &u)?;
+            }
         }
         Ok((c, s.or_else(|| self.load_scout())))
     }
@@ -827,20 +844,33 @@ pub mod weekly {
     }
 
     /// Matches the Tuesday update fetches: played since two days before the last update (late-published
-    /// matches are caught), not on the device yet, with the Champions League listed apart from the leagues.
+    /// matches are caught), not on the device yet, with the UEFA competitions listed apart from the leagues.
     pub struct Batch<'a> {
         pub league: Vec<&'a CatalogMatch>,
-        pub ucl: Vec<&'a CatalogMatch>,
+        /// Champions League, Europa League and Conference League matches, tagged with their competition
+        pub european: Vec<(League, &'a CatalogMatch)>,
+    }
+
+    impl<'a> Batch<'a> {
+        pub fn european_of(&self, l: League) -> Vec<&'a CatalogMatch> {
+            self.european.iter().filter(|(x, _)| *x == l).map(|(_, m)| *m).collect()
+        }
+        pub fn all(&self) -> Vec<&'a CatalogMatch> {
+            self.league.iter().copied().chain(self.european.iter().map(|(_, m)| *m)).collect()
+        }
     }
 
     pub fn new_matches<'a>(cat: &'a Catalog, today: NaiveDate, last_update: Option<NaiveDate>, have: &dyn Fn(&CatalogMatch) -> bool) -> Batch<'a> {
         let since = last_update.map(|l| l - Duration::days(2)).unwrap_or(today - Duration::days(14));
-        let mut b = Batch { league: vec![], ucl: vec![] };
+        let mut b = Batch { league: vec![], european: vec![] };
         for l in &cat.leagues {
-            let ucl = League::from_slug(&l.slug) == Some(League::ChampionsLeague);
+            let comp = League::from_slug(&l.slug);
             for m in &l.matches {
                 if parse_day(&m.date).map(|d| d >= since).unwrap_or(false) && !have(m) {
-                    if ucl { b.ucl.push(m) } else { b.league.push(m) }
+                    match comp {
+                        Some(c) if !c.domestic() => b.european.push((c, m)),
+                        _ => b.league.push(m),
+                    }
                 }
             }
         }

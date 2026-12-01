@@ -14,8 +14,9 @@ const STALE_SECS: u64 = 6 * 3600;
 pub const MODE_DOWNLOAD: &str = "download";
 pub const MODE_MAC: &str = "mac";
 
-/// Matches pill / scout chip index of the Champions League (after the seven leagues).
-pub const UCL_PILL: usize = 9;
+/// Matches pill / scout chip index of the first UEFA competition (Champions League); Europa League and
+/// Conference League follow. Index n >= 2 is `League::COMPETITIONS[n - 2]` on both strips.
+pub const FIRST_EUROPEAN_PILL: usize = 9;
 
 #[derive(Default, Clone)]
 pub struct Task {
@@ -42,15 +43,16 @@ pub struct DataState {
     pub store: CatalogStore,
     pub catalog: Option<Arc<Catalog>>,
     pub index: Option<Arc<ScoutIndex>>,
-    pub ucl_index: Option<Arc<ScoutIndex>>,
+    /// scouting index of each UEFA competition, kept apart from the league one
+    pub euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
     pub task: SharedTask,
     pub refresh_started: bool,
-    /// Matches filter: 0 Saved, 1 All 7, then the seven leagues in `League::ALL` order, then UCL_PILL
+    /// Matches filter: 0 Saved, 1 All 7, then `League::COMPETITIONS` (seven leagues, then the UEFA competitions)
     pub league: usize,
     pub query: String,
     /// Players screen mode: false = Match squad, true = League Scout
     pub scout_on: bool,
-    /// Scout filters: league 0 All 7, 1 Top 5, then the seven, then UCL_PILL (the Champions League index);
+    /// Scout filters: league 0 All 7, 1 Top 5, then `League::COMPETITIONS` (a UEFA competition shows its own index);
     /// role 0 All then `ScoutRole::ALL`; minutes index into MINUTES
     pub s_league: usize,
     pub s_role: usize,
@@ -64,12 +66,12 @@ pub struct DataState {
     pub c_query: String,
     /// today, overridable so the weekly rule can be tested and screenshotted
     pub today: Option<NaiveDate>,
-    scenes: std::collections::HashMap<(bool, u64), Arc<matchhub::render::svg::Scene>>,
+    scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
 }
 
 pub const MINUTES: [f32; 3] = [270.0, 450.0, 900.0];
-/// The Champions League has far fewer matches: lower floors.
-pub const MINUTES_UCL: [f32; 3] = [90.0, 180.0, 270.0];
+/// A UEFA competition has far fewer matches: lower floors.
+pub const MINUTES_EURO: [f32; 3] = [90.0, 180.0, 270.0];
 /// Leaderboard columns: header, metric label in the index.
 pub const COLUMNS: [(&str, &str); 4] = [("xG/90", "xG"), ("xA/90", "Inferred xA"), ("Prog/90", "Progressive actions"), ("VAEP/90", "VAEP")];
 
@@ -82,7 +84,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, ucl_index: None, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default() };
         d.reload();
         d
     }
@@ -90,7 +92,7 @@ impl DataState {
     pub fn reload(&mut self) {
         self.catalog = self.store.load_catalog().map(Arc::new);
         self.index = self.store.load_scout().map(Arc::new);
-        self.ucl_index = self.store.load_scout_ucl().map(Arc::new);
+        self.euro_index = League::EUROPEAN.iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
         self.scenes.clear();
         crate::library::set_scout(self.index.clone());
     }
@@ -105,37 +107,39 @@ impl DataState {
         self.today.unwrap_or_else(|| chrono::Local::now().date_naive())
     }
     /// The season card of a player as a drawable scene, built once per player and index.
-    pub fn scout_scene(&mut self, ucl: bool, ix: &ScoutIndex, row: &ScoutPlayerRow, accent: &str) -> Arc<matchhub::render::svg::Scene> {
-        self.scenes.entry((ucl, row.id)).or_insert_with(|| Arc::new(matchhub::render::scout::scout_scene(row, ix, accent))).clone()
+    pub fn scout_scene(&mut self, comp: Option<League>, ix: &ScoutIndex, row: &ScoutPlayerRow, accent: &str) -> Arc<matchhub::render::svg::Scene> {
+        self.scenes.entry((comp, row.id)).or_insert_with(|| Arc::new(matchhub::render::scout::scout_scene(row, ix, accent))).clone()
     }
     pub fn league_filter(&self) -> Option<LeagueFilter> {
         match self.league {
             0 => None,
             1 => Some(LeagueFilter::All),
-            UCL_PILL => Some(LeagueFilter::One(League::ChampionsLeague)),
-            n => League::ALL.get(n - 2).map(|l| LeagueFilter::One(*l)),
+            n => League::COMPETITIONS.get(n - 2).map(|l| LeagueFilter::One(*l)),
         }
     }
-    pub fn scout_is_ucl(&self) -> bool {
-        self.s_league == UCL_PILL
+    /// The UEFA competition the scout currently shows, if any.
+    pub fn scout_competition(&self) -> Option<League> {
+        if self.s_league < 2 { None } else { League::COMPETITIONS.get(self.s_league - 2).copied().filter(|l| !l.domestic()) }
     }
     pub fn scout_filter(&self) -> LeagueFilter {
         match self.s_league {
             0 => LeagueFilter::All,
             1 => LeagueFilter::Top5,
-            UCL_PILL => LeagueFilter::One(League::ChampionsLeague),
-            n => League::ALL.get(n - 2).map(|l| LeagueFilter::One(*l)).unwrap_or(LeagueFilter::All),
+            n => League::COMPETITIONS.get(n - 2).map(|l| LeagueFilter::One(*l)).unwrap_or(LeagueFilter::All),
         }
     }
     pub fn minutes(&self) -> [f32; 3] {
-        if self.scout_is_ucl() { MINUTES_UCL } else { MINUTES }
+        if self.scout_competition().is_some() { MINUTES_EURO } else { MINUTES }
     }
     pub fn scout_role(&self) -> Option<ScoutRole> {
         if self.s_role == 0 { None } else { ScoutRole::ALL.get(self.s_role - 1).copied() }
     }
-    /// The index the scout currently shows: the Champions League one, or the seven leagues'.
+    /// The index the scout currently shows: a UEFA competition's own, or the seven leagues'.
     pub fn scout_index(&self) -> Option<Arc<ScoutIndex>> {
-        if self.scout_is_ucl() { self.ucl_index.clone() } else { self.index.clone() }
+        match self.scout_competition() {
+            Some(l) => self.euro_index.get(&l).cloned(),
+            None => self.index.clone(),
+        }
     }
     /// Leaderboard rows for the current filters, sorted by the chosen column.
     pub fn leaderboard(&self) -> Vec<ScoutPlayerRow> {
@@ -145,7 +149,7 @@ impl DataState {
         let mut v: Vec<ScoutPlayerRow> = ix
             .players
             .iter()
-            .filter(|p| self.scout_role().map(|r| p.role == Some(r)).unwrap_or(true) && (self.scout_is_ucl() || self.scout_filter().matches(&p.league)) && p.minutes >= floor)
+            .filter(|p| self.scout_role().map(|r| p.role == Some(r)).unwrap_or(true) && (self.scout_competition().is_some() || self.scout_filter().matches(&p.league)) && p.minutes >= floor)
             .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q))
             .cloned()
             .collect();
@@ -163,18 +167,27 @@ pub fn next_tuesday_after(d: NaiveDate) -> NaiveDate {
     weekly::most_recent_tuesday(d) + chrono::Duration::days(7)
 }
 
-/// What a weekly update fetched, league matches and Champions League matches counted apart.
+/// What a weekly update fetched: league matches, and each UEFA competition apart.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct WeeklySummary {
     pub league: usize,
-    pub ucl: usize,
+    /// Champions League, Europa League, Conference League (the order of `League::EUROPEAN`)
+    pub european: [usize; 3],
     pub failed: usize,
     pub cancelled: bool,
 }
 
 impl WeeklySummary {
     pub fn line(&self) -> String {
-        let mut s = format!("{} league matches · {} Champions League", self.league, self.ucl);
+        let mut s = format!("{} league matches", self.league);
+        for (l, n) in League::EUROPEAN.iter().zip(self.european) {
+            if n > 0 {
+                s += &format!(" · {n} {}", l.name());
+            }
+        }
+        if self.european.iter().all(|n| *n == 0) {
+            s += " · no European matches";
+        }
         if self.failed > 0 {
             s += &format!(" · {} failed", self.failed);
         }
@@ -200,11 +213,12 @@ pub fn weekly_download(
     let (cat, _) = refresh()?;
     let have = |m: &CatalogMatch| store.cached_packet(m).is_some();
     let batch = weekly::new_matches(&cat, today, last, &have);
-    let all: Vec<&CatalogMatch> = batch.league.iter().chain(batch.ucl.iter()).copied().collect();
+    let all = batch.all();
     let rep = store.fetch_packets(fetch, &all, progress);
-    // what the device now has of the batch (failures and a stop leave the rest out), league and UCL apart
-    let now = |v: &Vec<&CatalogMatch>| v.iter().filter(|m| store.cached_packet(m).is_some()).count();
-    let s = WeeklySummary { league: now(&batch.league), ucl: now(&batch.ucl), failed: rep.failed.len(), cancelled: rep.cancelled };
+    // what the device now has of the batch (failures and a stop leave the rest out), each competition apart
+    let now = |v: &[&CatalogMatch]| v.iter().filter(|m| store.cached_packet(m).is_some()).count();
+    let european = [0, 1, 2].map(|i| now(&batch.european_of(League::EUROPEAN[i])));
+    let s = WeeklySummary { league: now(&batch.league), european, failed: rep.failed.len(), cancelled: rep.cancelled };
     Ok(s)
 }
 

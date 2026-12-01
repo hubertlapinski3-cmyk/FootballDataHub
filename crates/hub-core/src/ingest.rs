@@ -130,8 +130,10 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     let idx = build_index(&rows, season, &now, pool_minutes);
     std::fs::write(out.join("catalog.json"), serde_json::to_vec(&cat)?)?;
     std::fs::write(out.join("scout_index.json"), serde_json::to_vec(&idx)?)?;
-    // the Champions League is scouted on its own, with a lower minutes floor (fewer matches)
-    let ucl = build_ucl_index(&rows, season, &now, (pool_minutes / 3.0).max(90.0));
-    std::fs::write(out.join("scout_index_ucl.json"), serde_json::to_vec(&ucl)?)?;
+    // each UEFA competition is scouted on its own, with a lower minutes floor (fewer matches)
+    for l in League::EUROPEAN {
+        let ix = build_competition_index(&rows, l, season, &now, (pool_minutes / 3.0).max(90.0));
+        std::fs::write(out.join(format!("scout_index_{}.json", l.slug())), serde_json::to_vec(&ix)?)?;
+    }
     Ok((cat, idx))
 }

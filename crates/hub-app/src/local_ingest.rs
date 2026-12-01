@@ -129,13 +129,13 @@ pub fn setup(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<()> 
     Ok(())
 }
 
-fn counts(store: &CatalogStore) -> (usize, usize) {
+fn counts(store: &CatalogStore) -> (usize, [usize; 3]) {
     match store.load_catalog() {
         Some(c) => {
-            let ucl = c.league("champions-league").map(|l| l.matches.len()).unwrap_or(0);
-            (c.total_matches() - ucl, ucl)
+            let european = League::EUROPEAN.map(|l| c.league(l.slug()).map(|x| x.matches.len()).unwrap_or(0));
+            (c.total_matches() - european.iter().sum::<usize>(), european)
         }
-        None => (0, 0),
+        None => (0, [0; 3]),
     }
 }
 
@@ -168,5 +168,5 @@ pub fn run(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<Weekly
     say(task, ctx, "Building the catalog and scouting indexes", 0, 0);
     matchhub::ingest::finalize(&opts.out_dir, &season, 270.0)?;
     let after = counts(&store);
-    Ok(WeeklySummary { league: after.0.saturating_sub(before.0), ucl: after.1.saturating_sub(before.1), failed: rep.failed.len(), cancelled: false })
+    Ok(WeeklySummary { league: after.0.saturating_sub(before.0), european: [0, 1, 2].map(|i| after.1[i].saturating_sub(before.1[i])), failed: rep.failed.len(), cancelled: false })
 }

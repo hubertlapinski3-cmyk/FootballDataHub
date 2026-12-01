@@ -99,7 +99,8 @@ fn regenerate_fixture() {
     let mut rows = vec![];
     let mut next_id = 1_000_000u64;
     let mut next_player = 90_000u64;
-    let mut ucl_teams: Vec<(String, Vec<(u64, String, String, ScoutRole, f64)>)> = vec![];
+    type Squad = Vec<(u64, String, String, ScoutRole, f64)>;
+    let mut all_teams: Vec<Vec<(String, Squad)>> = vec![];
     for (li, l) in League::ALL.iter().enumerate() {
         // league strength nudges the figures a little so the leagues are not identical
         let strength = [1.1, 1.05, 1.05, 1.0, 0.98, 0.9, 0.85][li];
@@ -119,10 +120,7 @@ fn regenerate_fixture() {
                 (name, squad)
             })
             .collect();
-        // two clubs of each top-five league also play in the Champions League with the same players
-        if li < 5 {
-            ucl_teams.extend(teams.iter().take(2).cloned());
-        }
+        all_teams.push(teams.clone());
         for round in 0..10usize {
             let (h, a) = (round % 6, (round * 5 + 1) % 6);
             if h == a {
@@ -146,33 +144,44 @@ fn regenerate_fixture() {
             entries.push((*l, CatalogMatch { id: id.clone(), date, home: teams[h].0.clone(), away: teams[a].0.clone(), home_short: short(&teams[h].0), away_short: short(&teams[a].0), score, url: format!("matches/{}/{id}.json.gz", l.slug()), bytes: 52_000 }));
         }
     }
-    // Champions League: midweek matches among those clubs, ingested as a competition of its own
-    for round in 0..8usize {
-        let (h, a) = (round % 10, (round + 3 + round / 5) % 10);
-        if h == a {
-            continue;
-        }
-        next_id += 1;
-        let date = format!("2026-{:02}-{:02}", 9 + round / 4, 15 + (round % 4) * 4);
-        let id = next_id.to_string();
-        let score = [(rng.next() * 4.0) as u32, (rng.next() * 3.0) as u32];
-        for (tname, squad) in [&ucl_teams[h], &ucl_teams[a]] {
-            for (pid, name, short, role, q) in squad {
-                if rng.next() < 0.25 {
-                    continue;
-                }
-                rows.push(PlayerMatchRow { match_id: id.clone(), league: League::ChampionsLeague.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: 90.0, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next() });
+    // UEFA competitions: midweek matches among clubs of the leagues, with the same players, each its own competition
+    let pool = |picks: &[(usize, usize)]| -> Vec<(String, Squad)> { picks.iter().map(|(li, t)| all_teams[*li][*t].clone()).collect() };
+    let europe: [(League, Vec<(String, Squad)>, u32); 3] = [
+        (League::ChampionsLeague, pool(&[(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1), (3, 0), (3, 1), (4, 0), (4, 1)]), 15),
+        (League::EuropaLeague, pool(&[(0, 2), (1, 2), (2, 2), (3, 2), (4, 2), (5, 0), (6, 0)]), 17),
+        (League::ConferenceLeague, pool(&[(0, 3), (1, 3), (2, 3), (3, 3), (5, 1), (6, 1)]), 19),
+    ];
+    for (comp, clubs, base_day) in &europe {
+        for round in 0..8usize {
+            let n = clubs.len();
+            let (h, a) = (round % n, (round + 3 + round / 5) % n);
+            if h == a {
+                continue;
             }
+            next_id += 1;
+            let date = format!("2026-{:02}-{:02}", 9 + round / 4, base_day + (round % 4) as u32 * 4);
+            let id = next_id.to_string();
+            let score = [(rng.next() * 4.0) as u32, (rng.next() * 3.0) as u32];
+            for (tname, squad) in [&clubs[h], &clubs[a]] {
+                for (pid, name, short, role, q) in squad {
+                    if rng.next() < 0.25 {
+                        continue;
+                    }
+                    rows.push(PlayerMatchRow { match_id: id.clone(), league: comp.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: 90.0, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next() });
+                }
+            }
+            let short = |n: &str| n.split(' ').next().unwrap().chars().take(3).collect::<String>().to_uppercase();
+            entries.push((*comp, CatalogMatch { id: id.clone(), date, home: clubs[h].0.clone(), away: clubs[a].0.clone(), home_short: short(&clubs[h].0), away_short: short(&clubs[a].0), score, url: format!("matches/{}/{id}.json.gz", comp.slug()), bytes: 52_000 }));
         }
-        let short = |n: &str| n.split(' ').next().unwrap().chars().take(3).collect::<String>().to_uppercase();
-        entries.push((League::ChampionsLeague, CatalogMatch { id: id.clone(), date, home: ucl_teams[h].0.clone(), away: ucl_teams[a].0.clone(), home_short: short(&ucl_teams[h].0), away_short: short(&ucl_teams[a].0), score, url: format!("matches/{}/{id}.json.gz", League::ChampionsLeague.slug()), bytes: 52_000 }));
     }
     let now = "2026-11-26T00:00:00+00:00";
     let cat = build_catalog("2026-27", &entries, now);
     let idx = build_index(&rows, "2026-27", now, 270.0);
     std::fs::write(fixture("catalog.json"), serde_json::to_vec(&cat).unwrap()).unwrap();
     std::fs::write(fixture("scout_index.json"), serde_json::to_vec(&idx).unwrap()).unwrap();
-    std::fs::write(fixture("scout_index_ucl.json"), serde_json::to_vec(&build_ucl_index(&rows, "2026-27", now, 90.0)).unwrap()).unwrap();
+    for l in League::EUROPEAN {
+        std::fs::write(fixture(&format!("scout_index_{}.json", l.slug())), serde_json::to_vec(&build_competition_index(&rows, l, "2026-27", now, 90.0)).unwrap()).unwrap();
+    }
     // one real packet, built from the bundled sample match
     let m = matchhub::sources::statsbomb::load(&sample_root("gen"), 3943043).unwrap();
     std::fs::write(fixture("sample_packet.json.gz"), encode_packet(&m).unwrap()).unwrap();
@@ -205,17 +214,19 @@ fn fixture_catalog_and_index_parse_and_filter() {
     let cat = store.load_catalog().expect("catalog.json parses");
     let idx = store.load_scout().expect("scout_index.json parses");
     assert_eq!(cat.version, CATALOG_VERSION);
-    assert_eq!(cat.leagues.len(), 8);
+    assert_eq!(cat.leagues.len(), 10);
     assert!(cat.leagues.iter().all(|l| !l.matches.is_empty() && !l.teams.is_empty()));
     let all = cat.matches(LeagueFilter::All, "");
     // "All 7" is the seven domestic leagues: the Champions League is listed apart
-    assert_eq!(all.len() + cat.league("champions-league").unwrap().matches.len(), cat.total_matches());
+    let european: usize = League::EUROPEAN.iter().map(|l| cat.league(l.slug()).unwrap().matches.len()).sum();
+    assert!(european > 0);
+    assert_eq!(all.len() + european, cat.total_matches());
     // newest first
     assert!(all.windows(2).all(|w| w[0].1.date >= w[1].1.date));
     let top5 = cat.matches(LeagueFilter::Top5, "").len();
     let pl = cat.matches(LeagueFilter::One(League::PremierLeague), "").len();
     assert!(top5 > pl && top5 < all.len());
-    assert!(cat.matches(LeagueFilter::Top5, "").iter().all(|(l, _)| l.slug != "champions-league"));
+    assert!(cat.matches(LeagueFilter::Top5, "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
     let team = cat.leagues[0].teams[0].clone();
     let by_team = cat.matches(LeagueFilter::All, &team.to_uppercase());
     assert!(!by_team.is_empty() && by_team.iter().all(|(_, m)| m.home == team || m.away == team));
@@ -224,7 +235,7 @@ fn fixture_catalog_and_index_parse_and_filter() {
     assert!(idx.players.iter().all(|p| p.m.len() == METRICS.len() && p.pct.len() == METRICS.len() && p.pct.iter().all(|x| *x <= 100)));
     for l in League::ALL {
         assert!(idx.players.iter().any(|p| p.league == l.slug()), "{}", l.slug());
-        assert_ne!(l, League::ChampionsLeague);
+        assert!(l.domestic());
     }
     for r in ScoutRole::ALL {
         assert!(idx.pool(Some(r), LeagueFilter::All, 270.0).len() >= 5, "{r:?}");
@@ -375,7 +386,9 @@ fn league_config_matches_the_league_slugs_the_ingest_reads() {
     assert_eq!(slugs, want, "raw/<slug>/ folders must be the slugs League::from_slug knows");
     assert!(cfg["leagues"].as_array().unwrap().iter().all(|l| l.get("verify").is_none()));
     // the Champions League stays off until its page is filled in
-    assert_eq!(cfg["leagues"][7]["enabled"].as_bool(), Some(false));
+    for i in 7..10 {
+        assert_eq!(cfg["leagues"][i]["enabled"].as_bool(), Some(false), "{}", cfg["leagues"][i]["slug"]);
+    }
     let pl = &cfg["leagues"][5];
     assert_eq!((pl["region_id"].as_u64(), pl["tournament_id"].as_u64(), pl["season_id"].as_u64(), pl["stage_id"].as_u64()), (Some(22), Some(18), Some(11160), Some(25564)));
     let ek = &cfg["leagues"][6];
@@ -383,16 +396,31 @@ fn league_config_matches_the_league_slugs_the_ingest_reads() {
 }
 
 #[test]
-fn champions_league_is_a_competition_of_its_own() {
+fn uefa_competitions_are_competitions_of_their_own() {
     assert_eq!(League::from_competition("UEFA Champions League"), Some(League::ChampionsLeague));
+    assert_eq!(League::from_competition("UEFA Europa League"), Some(League::EuropaLeague));
+    assert_eq!(League::from_competition("UEFA Europa Conference League"), Some(League::ConferenceLeague));
+    assert_eq!(League::from_competition("Conference League"), Some(League::ConferenceLeague));
     assert_eq!(League::from_competition("AFC Champions League"), None);
-    assert!(!League::ChampionsLeague.domestic() && !League::ChampionsLeague.top5());
-    assert!(!League::ALL.contains(&League::ChampionsLeague) && League::COMPETITIONS.contains(&League::ChampionsLeague));
-    assert!(!LeagueFilter::All.matches("champions-league") && !LeagueFilter::Top5.matches("champions-league") && LeagueFilter::One(League::ChampionsLeague).matches("champions-league"));
+    assert_eq!(League::from_competition("CAF Confederation Cup"), None);
+    for l in League::EUROPEAN {
+        assert!(!l.domestic() && !l.top5(), "{l:?}");
+        assert!(!League::ALL.contains(&l) && League::COMPETITIONS.contains(&l));
+        assert_eq!(League::from_slug(l.slug()), Some(l));
+        assert!(!LeagueFilter::All.matches(l.slug()) && !LeagueFilter::Top5.matches(l.slug()) && LeagueFilter::One(l).matches(l.slug()));
+    }
+    assert_eq!(League::COMPETITIONS.len(), League::ALL.len() + League::EUROPEAN.len());
     let cat: Catalog = serde_json::from_slice(&std::fs::read(fixture("catalog.json")).unwrap()).unwrap();
-    let ucl = cat.matches(LeagueFilter::One(League::ChampionsLeague), "");
-    assert!(!ucl.is_empty() && ucl.iter().all(|(l, _)| l.slug == "champions-league"));
-    assert!(cat.matches(LeagueFilter::All, "").iter().all(|(l, _)| l.slug != "champions-league"));
+    for l in League::EUROPEAN {
+        let m = cat.matches(LeagueFilter::One(l), "");
+        assert!(!m.is_empty() && m.iter().all(|(x, _)| x.slug == l.slug()), "{l:?}");
+    }
+    assert!(cat.matches(LeagueFilter::All, "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
+    // each competition has its own index file
+    for l in League::EUROPEAN {
+        let ix = CatalogStore::new(&fixture("")).load_scout_competition(l).unwrap_or_else(|| panic!("index of {l:?}"));
+        assert!(!ix.players.is_empty());
+    }
 }
 
 #[test]
@@ -408,10 +436,16 @@ fn league_percentiles_ignore_champions_league_rows_and_the_ucl_index_holds_only_
     let p1 = dom.find(1).unwrap();
     assert_eq!(p1.matches, 1);
     assert!((p1.xg90() - 1.0).abs() < 1e-3, "league figures must not include the Champions League match, got {}", p1.xg90());
-    let ucl = build_ucl_index(&rows, "2026-27", "now", 90.0);
+    let ucl = build_competition_index(&rows, League::ChampionsLeague, "2026-27", "now", 90.0);
     assert_eq!(ucl.players.len(), 1);
     assert!((ucl.find(1).unwrap().xg90() - 5.0).abs() < 1e-3);
     assert!(ucl.find(2).is_none());
+    // another UEFA competition's rows never reach the Champions League index or the league one
+    let mut more = rows.clone();
+    more.push(mk(3, "d", "europa-league", 9.0));
+    assert!(build_competition_index(&more, League::ChampionsLeague, "2026-27", "now", 90.0).find(3).is_none());
+    assert!(build_competition_index(&more, League::EuropaLeague, "2026-27", "now", 90.0).find(3).is_some());
+    assert!(build_index(&more, "2026-27", "now", 90.0).find(3).is_none());
 }
 
 #[test]
@@ -435,14 +469,19 @@ fn the_tuesday_update_is_due_once_per_week_and_splits_the_champions_league() {
     assert_eq!(parse_day("bad"), None);
     // the batch: weekend league matches and a midweek Champions League match, apart
     let cm = |id: &str, date: &str, url: &str| CatalogMatch { id: id.into(), date: date.into(), home: "A".into(), away: "B".into(), url: url.into(), ..Default::default() };
-    let cat = build_catalog("2026-27", &[(League::PremierLeague, cm("1", "2026-11-28", "m/1")), (League::LaLiga, cm("2", "2026-11-29", "m/2")), (League::LaLiga, cm("3", "2026-10-01", "m/3")), (League::ChampionsLeague, cm("4", "2026-11-25", "m/4")), (League::Bundesliga, cm("5", "2026-11-29", "m/5"))], "now");
+    let cat = build_catalog("2026-27", &[(League::PremierLeague, cm("1", "2026-11-28", "m/1")), (League::LaLiga, cm("2", "2026-11-29", "m/2")), (League::LaLiga, cm("3", "2026-10-01", "m/3")), (League::ChampionsLeague, cm("4", "2026-11-25", "m/4")), (League::Bundesliga, cm("5", "2026-11-29", "m/5")), (League::EuropaLeague, cm("6", "2026-11-27", "m/6")), (League::ConferenceLeague, cm("7", "2026-11-27", "m/7")), (League::ConferenceLeague, cm("8", "2026-11-26", "m/8"))], "now");
     let have = |m: &CatalogMatch| m.id == "5";
     let b = new_matches(&cat, d("2026-12-01"), Some(d("2026-11-24")), &have);
     let ids = |v: &Vec<&CatalogMatch>| v.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
     let mut league = ids(&b.league);
     league.sort();
     assert_eq!(league, ["1", "2"], "old and already-saved matches are skipped");
-    assert_eq!(ids(&b.ucl), ["4"]);
+    assert_eq!(ids(&b.european_of(League::ChampionsLeague)), ["4"]);
+    assert_eq!(ids(&b.european_of(League::EuropaLeague)), ["6"]);
+    let mut conf = ids(&b.european_of(League::ConferenceLeague));
+    conf.sort();
+    assert_eq!(conf, ["7", "8"]);
+    assert_eq!(b.all().len(), 6);
 }
 
 #[test]
