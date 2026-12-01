@@ -1,4 +1,4 @@
-//! Boards 1-10: chance flow, goal origins, win odds, set pieces, corridors,
+//! Boards 1-10: chance flow, goal origins, win probability, set pieces, corridors,
 //! shot anatomy, shot maps, box entries, passing by third, pass networks.
 
 use super::frame::*;
@@ -207,8 +207,8 @@ pub fn goal_origins(c: &Ctx) -> Vec<Board> {
     out
 }
 
-// ---------------------------------------------------------------- 3 win odds
-pub fn win_odds(c: &Ctx) -> Board {
+// ---------------------------------------------------------------- 3 win probability
+pub fn win_probability(c: &Ctx) -> Board {
     let mut s = Svg::new(W, H);
     let w = &c.a.win;
     let title = format!("The chances were worth {:.1} points to {} and {:.1} to {}", w.xpts_home, c.name(Side::Home), w.xpts_away, c.name(Side::Away));
@@ -255,9 +255,9 @@ pub fn win_odds(c: &Ctx) -> Board {
     lx = legend_item(&mut s, lx, y0 - 16.0, "line", c.col(Side::Home), &format!("{} win", c.name(Side::Home)));
     lx = legend_item(&mut s, lx, y0 - 16.0, "line", c.col(Side::Away), &format!("{} win", c.name(Side::Away)));
     legend_item(&mut s, lx, y0 - 16.0, "dash", crate::theme::MUTED, "Draw");
-    s.t(x0, y0 + ch + 76.0, &format!("Replayed {} times. The curve is a transparent heuristic on score, time and xG, not a betting model.", w.sims), 12.0, 400, theme::GREY, Anchor::Start);
+    s.t(x0, y0 + ch + 76.0, &format!("Replayed {} times. The curve is a transparent heuristic on score, time and xG, not a forecast of any other kind.", w.sims), 12.0, 400, theme::GREY, Anchor::Start);
     footer(&mut s, c, "Read the stated event, time window and denominator before comparing the teams. At most one goal is drawn per possession so rebounds are not double counted.");
-    Board::new("03_win_odds", "Simulated win odds and expected points", s)
+    Board::new("03_win_probability", "Simulated win probability and expected points", s)
 }
 
 // ---------------------------------------------------------------- 4 set pieces

@@ -4,6 +4,7 @@
 pub mod android_bridge;
 pub mod crest_fetch;
 pub mod data;
+pub mod history_fetch;
 pub mod layout;
 pub mod library;
 pub mod local_ingest;
@@ -157,6 +158,7 @@ pub struct App {
     pub compare: CompareState,
     pub data: data::DataState,
     pub crest_job: crest_fetch::Shared,
+    pub history_job: history_fetch::Shared,
     /// Compare boards recoloured to the series colours, by (scene file, slot)
     pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
     /// window class of this frame: Compact (phone), Regular or Wide (computer)
@@ -224,6 +226,7 @@ impl App {
             theme_text,
             crest_tex: Default::default(),
             crest_job: Default::default(),
+            history_job: Default::default(),
             series_scenes: Default::default(),
             last_dark: None,
             #[cfg(target_os = "android")]

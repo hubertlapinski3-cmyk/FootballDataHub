@@ -1,5 +1,8 @@
 pub mod enrich;
 pub mod statsbomb;
+pub mod espn;
+pub mod football_data;
+pub mod fpl;
 pub mod opta_ids;
 pub mod whoscored;
 

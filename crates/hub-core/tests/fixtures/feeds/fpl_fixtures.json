@@ -1,0 +1,74 @@
+[
+ {
+  "id": 1,
+  "event": 15,
+  "kickoff_time": "2026-12-06T16:30:00Z",
+  "team_h": 1,
+  "team_a": 2,
+  "team_h_difficulty": 5,
+  "team_a_difficulty": 3,
+  "finished": false,
+  "team_h_score": null,
+  "team_a_score": null
+ },
+ {
+  "id": 2,
+  "event": 15,
+  "kickoff_time": "2026-12-05T12:30:00Z",
+  "team_h": 3,
+  "team_a": 4,
+  "team_h_difficulty": 2,
+  "team_a_difficulty": 4,
+  "finished": false,
+  "team_h_score": null,
+  "team_a_score": null
+ },
+ {
+  "id": 3,
+  "event": 14,
+  "kickoff_time": "2026-11-29T15:00:00Z",
+  "team_h": 5,
+  "team_a": 3,
+  "team_h_difficulty": 2,
+  "team_a_difficulty": 1,
+  "finished": true,
+  "team_h_score": 2,
+  "team_a_score": 2
+ },
+ {
+  "id": 4,
+  "event": 16,
+  "kickoff_time": "2026-12-12T15:00:00Z",
+  "team_h": 2,
+  "team_a": 5,
+  "team_h_difficulty": 3,
+  "team_a_difficulty": 4,
+  "finished": false,
+  "team_h_score": null,
+  "team_a_score": null
+ },
+ {
+  "id": 5,
+  "event": 16,
+  "kickoff_time": "2026-12-13T15:00:00Z",
+  "team_h": 4,
+  "team_a": 1,
+  "team_h_difficulty": 1,
+  "team_a_difficulty": 9,
+  "finished": false,
+  "team_h_score": null,
+  "team_a_score": null
+ },
+ {
+  "id": 6,
+  "event": 17,
+  "kickoff_time": "2026-12-20T15:00:00Z",
+  "team_h": 1,
+  "team_a": 3,
+  "team_h_difficulty": 0,
+  "team_a_difficulty": 3,
+  "finished": false,
+  "team_h_score": null,
+  "team_a_score": null
+ }
+]

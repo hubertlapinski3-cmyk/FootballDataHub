@@ -3,64 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// File key of a club name: folded to ASCII, lowercase, club-type words dropped, hyphen separated.
-pub fn key(name: &str) -> String {
-    let fold = |c: char| match c {
-        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ą' => 'a',
-        'ç' | 'ć' | 'č' => 'c',
-        'é' | 'è' | 'ê' | 'ë' | 'ę' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ñ' | 'ń' => 'n',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
-        'ś' | 'š' => 's',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ź' | 'ż' | 'ž' => 'z',
-        'ł' => 'l',
-        c => c,
-    };
-    let lower: String = name.to_lowercase().chars().map(fold).map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' }).collect();
-    let drop = ["fc", "cf", "afc", "sc", "ac", "as", "ssc", "sv", "rc", "fk", "ks", "kv", "krc", "club", "de", "the"];
-    let words: Vec<&str> = lower.split_whitespace().filter(|w| !drop.contains(w)).collect();
-    let words = if words.is_empty() { lower.split_whitespace().collect() } else { words };
-    words.join("-")
-}
-
-static TABLE: &[u8] = include_bytes!("../../../scripts/data/tm_clubs.tsv.gz");
-
-type ClubIndex = std::collections::HashMap<String, Vec<(u32, String)>>;
-
-/// Name key -> Transfermarkt club ids (lowest first, the larger clubs) with the club's country.
-/// Built from `scripts/data/tm_clubs.tsv.gz` (Reep register, CC0), names and aliases alike.
-fn index() -> &'static ClubIndex {
-    static IDX: std::sync::OnceLock<ClubIndex> = std::sync::OnceLock::new();
-    IDX.get_or_init(|| {
-        use std::io::Read;
-        let mut text = String::new();
-        let _ = flate2::read::GzDecoder::new(TABLE).read_to_string(&mut text);
-        let mut idx: ClubIndex = Default::default();
-        for line in text.lines().skip(1) {
-            let f: Vec<&str> = line.split('\t').collect();
-            if f.len() < 4 {
-                continue;
-            }
-            let Ok(id) = f[0].parse::<u32>() else { continue };
-            for n in std::iter::once(f[2]).chain(f.get(4).copied().unwrap_or("").split('|')) {
-                let k = key(n);
-                if k.is_empty() {
-                    continue;
-                }
-                let v = idx.entry(k).or_default();
-                if v.iter().all(|x| x.0 != id) {
-                    v.push((id, f[3].to_string()));
-                }
-            }
-        }
-        for v in idx.values_mut() {
-            v.sort_by_key(|x| x.0);
-        }
-        idx
-    })
-}
+pub use crate::entities::key;
 
 /// Country (as Reep names it) of a league slug, used to settle clubs that share a name.
 pub fn country_of_slug(slug: &str) -> Option<&'static str> {
@@ -78,8 +21,7 @@ pub fn country_of_slug(slug: &str) -> Option<&'static str> {
 
 /// Transfermarkt club id of a club name; `country` prefers a club of that country when names collide.
 pub fn tm_id(name: &str, country: Option<&str>) -> Option<u32> {
-    let c = index().get(&key(name))?;
-    country.and_then(|k| c.iter().find(|x| x.1 == k)).or_else(|| c.first()).map(|x| x.0)
+    crate::entities::entities().club(name, country)?.transfermarkt.first().copied()
 }
 
 /// `<dir>/<tm id>.png`

@@ -50,7 +50,7 @@ impl App {
             });
             ui.add_space(16.0);
             ui.label(RichText::new("How the win model works").font(head(22.0)).color(TEXT_PRIMARY));
-            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a betting model, and every board lists the models, sources and fallbacks behind it.").font(body(14.5)).color(TEXT_SECONDARY));
+            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a forecast of any other kind, and every board lists the models, sources and fallbacks behind it.").font(body(14.5)).color(TEXT_SECONDARY));
             ui.add_space(24.0);
             ui.vertical_centered_justified(|ui| {
                 if cta(ui, "Get started", true) {
@@ -183,6 +183,7 @@ impl App {
                     ui.set_width(left_w);
                     self.home_build_panel(ui);
                     self.weekly_card(ui);
+                    self.upcoming_strip(ui, None);
                 });
                 ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(right_w);
@@ -203,6 +204,7 @@ impl App {
             egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
                 self.home_build_panel(ui);
                 self.weekly_card(ui);
+                self.upcoming_strip(ui, None);
                 section_title(ui, "Latest built matches", lt());
                 if self.lib.entries.is_empty() {
                     ui.label(RichText::new("No matches yet. Build one above or try the sample.").color(sub()));
@@ -1217,6 +1219,7 @@ impl App {
                 section_title(ui, "League data", lt());
                 self.league_data_card(ui);
                 self.crest_card(ui);
+                self.history_card(ui);
                 self.ppda_card(ui);
                 section_title(ui, "Theme", lt());
                 card(lt()).show(ui, |ui| {
@@ -1637,7 +1640,7 @@ fn board_badge(e: &library::Entry, id: &str, pv: matchhub::derive::metrics::Ppda
     let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
     match id {
         "01_xg_flow" => format!("npxG {:.2}–{:.2}", s.npxg[0], s.npxg[1]),
-        "03_win_odds" => format!("xPts {:.1}–{:.1}", s.xpts[0], s.xpts[1]),
+        "03_win_probability" => format!("xPts {:.1}–{:.1}", s.xpts[0], s.xpts[1]),
         "14_ppda_timeline" => format!("PPDA {}–{}", f(s.ppda_for(pv, 0)), f(s.ppda_for(pv, 1))),
         _ => {
             let team = if id.contains("_home") { Some(&s.home_short) } else if id.contains("_away") { Some(&s.away_short) } else { None };

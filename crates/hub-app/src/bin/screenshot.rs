@@ -181,6 +181,7 @@ fn main() {
     std::fs::create_dir_all(root.join("catalog")).unwrap();
     std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
     std::fs::write(root.join("catalog/team_matches.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches.json")).unwrap();
+    std::fs::write(root.join("catalog/team_matches_history.json.gz"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches_history.json.gz")).unwrap();
     std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index_champions-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_champions-league.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index_europa-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_europa-league.json")).unwrap();
@@ -300,9 +301,42 @@ fn main() {
     h.app.stack = vec![Screen::Home];
     h.shot(&o("16_home_leagues.png"), 1100.0);
     h.app.data.league = 0;
+    // pulled feeds: upcoming fixtures of the sample clubs, Premier League difficulty, and a few unavailable players
+    {
+        use matchhub::sources::{espn::Fixture, fpl::{FplData, FplFixture, FplPlayer}};
+        let tm = h.app.data.team_rows.clone().unwrap();
+        let mut clubs: Vec<(String, String, String, String)> = vec![]; // (league, team, club, id)
+        for r in tm.rows.iter().filter(|r| r.season == tm.season && r.league == "premier-league") {
+            if !clubs.iter().any(|c| c.2 == r.club) {
+                clubs.push((r.league.clone(), r.team.clone(), r.club.clone(), format!("{}", 100 + clubs.len())));
+            }
+        }
+        let mut fixtures = vec![];
+        let mut fpl = vec![];
+        let fdr = [[2u8, 4], [3, 5], [4, 2], [1, 3], [5, 3]];
+        for (i, pair) in clubs.chunks(2).take(5).enumerate() {
+            if let [a, b] = pair {
+                let ko = format!("2026-12-{:02}T{}Z", 5 + i / 2, ["12:30", "15:00", "17:30", "20:00", "16:30"][i % 5]);
+                fixtures.push(Fixture { id: format!("{}", 9000 + i), league: "premier-league".into(), competition: "Premier League".into(), kickoff: ko.clone(), home: a.1.clone(), away: b.1.clone(), home_id: a.3.clone(), away_id: b.3.clone(), home_club: a.2.clone(), away_club: b.2.clone() });
+                fpl.push(FplFixture { gameweek: Some(15), kickoff: ko, home: a.1.clone(), away: b.1.clone(), home_club: a.2.clone(), away_club: b.2.clone(), home_fdr: fdr[i][0], away_fdr: fdr[i][1] });
+            }
+        }
+        // the four highest-minute Premier League players show a status
+        let ix0 = h.app.data.index.clone().unwrap();
+        let mut pls: Vec<_> = ix0.players.iter().filter(|p| p.league == "premier-league").collect();
+        pls.sort_by(|a, b| b.minutes.partial_cmp(&a.minutes).unwrap());
+        let status = [("i", None, "Hamstring injury, expected back in January"), ("s", None, "Suspended for one match"), ("d", Some(50u8), "Knock, 50% chance of playing"), ("i", None, "Ankle injury")];
+        let players = pls.iter().zip(status).map(|(p, (st, ch, news))| FplPlayer { name: p.name.clone(), web_name: p.short.clone(), team: p.team.clone(), club: String::new(), status: st.into(), chance: ch, news: news.into(), whoscored: Some(p.id) }).collect();
+        h.app.data.feeds = Some(std::sync::Arc::new(matchhub::feeds::Feeds { version: 1, pulled_at: "2026-12-01T08:00:00Z".into(), fixtures, notes: vec![], fpl: Some(FplData { fixtures: fpl, players }), espn_ids: Default::default() }));
+    }
+    h.app.stack = vec![Screen::Home];
+    h.shot(&o("28_home_upcoming.png"), 0.0);
     h.app.data.scout_on = true;
     h.app.stack = vec![Screen::Home, Screen::Players(sample)];
     h.shot(&o("17_players_scout.png"), 0.0);
+    h.app.data.s_league = 2; // Premier League: availability badges
+    h.shot(&o("29_scout_fpl_status.png"), 0.0);
+    h.app.data.s_league = 0;
     h.app.data.s_role = 1; // FW
     h.app.data.s_league = 1; // Top 5
     h.shot(&o("17b_scout_filtered.png"), 0.0);
@@ -360,16 +394,20 @@ fn main() {
     h.app.data.t_league = 0;
     h.app.stack = vec![Screen::Home, Screen::Table];
     h.shot(&o("24_league_table.png"), 0.0);
+    // a past season: box scores only, so the event columns read a dash
+    h.app.data.t_season = "2024-25".into();
+    h.shot(&o("27_tables_history.png"), 0.0);
+    h.app.data.t_season = String::new();
     h.app.data.t_sort = 10; // xGD
     h.app.data.t_desc = true;
     h.shot(&o("24b_league_table_by_xgd.png"), 0.0);
     h.app.data.t_sort = usize::MAX;
     let tm = h.app.data.team_rows.clone().unwrap();
-    let top = matchhub::tables::table(&tm.rows, "premier-league", 0)[0].team.clone();
+    let top = matchhub::tables::table(&tm.rows, &tm.season, "premier-league", 0)[0].team.clone();
     h.app.stack = vec![Screen::Home, Screen::Table, Screen::Team { league: "premier-league".into(), team: top.clone() }];
     h.shot(&o("25_team_season.png"), 0.0);
     h.shot(&o("25b_team_season_boards.png"), 1200.0);
-    let rival = matchhub::tables::table(&tm.rows, "la-liga", 0)[0].team.clone();
+    let rival = matchhub::tables::table(&tm.rows, &tm.season, "la-liga", 0)[0].team.clone();
     h.app.compare.season_mode = true;
     h.app.compare.s_left = Some(("premier-league".into(), top));
     h.app.compare.s_right = Some(("la-liga".into(), rival));

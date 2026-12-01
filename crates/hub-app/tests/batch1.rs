@@ -17,7 +17,7 @@ fn data_dir(tag: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("catalog")).unwrap();
     let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
-    for f in ["catalog.json", "scout_index.json", "team_matches.json"] {
+    for f in ["catalog.json", "scout_index.json", "team_matches.json", "team_matches_history.json.gz"] {
         std::fs::copy(fx.join(f), dir.join("catalog").join(f)).unwrap();
     }
     dir
@@ -73,8 +73,8 @@ fn tables_team_seasons_and_season_compare_render_at_phone_and_macbook_sizes() {
     app.prefs.onboarded = true;
     let rows = app.data.team_rows.clone().expect("team_matches.json is cached");
     assert!(!rows.rows.is_empty());
-    let top = matchhub::tables::table(&rows.rows, "premier-league", 0)[0].team.clone();
-    let other = matchhub::tables::table(&rows.rows, "bundesliga", 0)[0].team.clone();
+    let top = matchhub::tables::table(&rows.rows, &rows.season, "premier-league", 0)[0].team.clone();
+    let other = matchhub::tables::table(&rows.rows, &rows.season, "bundesliga", 0)[0].team.clone();
     for (w, h) in [(412.0, 915.0), (320.0, 700.0), (1512.0, 982.0), (1280.0, 800.0)] {
         for t_league in [0usize, 3, 8] {
             app.data.t_league = t_league;
@@ -119,6 +119,39 @@ fn crests_resolve_from_the_data_folder_and_fall_back_to_the_shield() {
     app.forget_crests();
     // the settings screen with the crest card renders
     app.prefs.onboarded = true;
+    app.stack = vec![Screen::Home, Screen::Settings];
+    run(&mut app, &ctx, 1512.0, 982.0, 3);
+}
+
+#[test]
+fn historical_seasons_render_in_tables_team_seasons_and_season_compare() {
+    let dir = data_dir("history");
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    app.prefs.onboarded = true;
+    let rows = app.data.team_rows.clone().unwrap();
+    assert_eq!(rows.seasons(), ["2026-27", "2024-25", "2023-24"]);
+    assert!(rows.rows.iter().all(|r| matchhub::catalog::on_or_after_floor(&r.date)));
+    for season in ["2024-25", "2023-24", "2026-27"] {
+        app.data.t_season = if season == rows.season { String::new() } else { season.to_string() };
+        assert_eq!(app.data.season(), season);
+        let top = matchhub::tables::table(&rows.rows, season, "serie-a", 0)[0].team.clone();
+        let other = matchhub::tables::table(&rows.rows, season, "ligue-1", 0)[0].team.clone();
+        for (w, h) in [(412.0, 915.0), (1512.0, 982.0)] {
+            app.data.t_league = 3;
+            app.stack = vec![Screen::Home, Screen::Table];
+            run(&mut app, &ctx, w, h, 2);
+            app.stack = vec![Screen::Home, Screen::Table, Screen::Team { league: "serie-a".into(), team: top.clone() }];
+            run(&mut app, &ctx, w, h, 3);
+            app.compare.season_mode = true;
+            app.compare.s_left = Some(("serie-a".into(), top.clone()));
+            app.compare.s_right = Some(("ligue-1".into(), other.clone()));
+            app.stack = vec![Screen::Home, Screen::Compare];
+            run(&mut app, &ctx, w, h, 3);
+            app.compare.season_mode = false;
+        }
+    }
+    // the history card in Settings
     app.stack = vec![Screen::Home, Screen::Settings];
     run(&mut app, &ctx, 1512.0, 982.0, 3);
 }

@@ -25,7 +25,7 @@ sed "s/__VERSION__/$version/g" crates/hub-app/macos/Info.plist > "$app/Contents/
 cp scripts/ingest_leagues.py scripts/leagues.json scripts/mac_ingest_setup.sh scripts/scrape_whoscored.py "$app/Contents/Resources/scripts/"
 mkdir -p "$app/Contents/Resources/scripts/data"
 cp scripts/fetch_crests.py "$app/Contents/Resources/scripts/"
-cp scripts/data/tm_clubs.tsv.gz "$app/Contents/Resources/scripts/data/"
+cp scripts/data/entity_clubs.tsv.gz scripts/data/club_aliases.tsv "$app/Contents/Resources/scripts/data/"
 
 # icon: 1024 px PNG -> AppIcon.icns
 icons="$dist/AppIcon.iconset"; mkdir -p "$icons"

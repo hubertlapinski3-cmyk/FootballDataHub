@@ -1,0 +1,136 @@
+{
+ "season": {
+  "year": 2026,
+  "displayName": "2026-27"
+ },
+ "children": [
+  {
+   "name": "English Premier League",
+   "standings": {
+    "entries": [
+     {
+      "team": {
+       "id": "359",
+       "displayName": "Arsenal"
+      },
+      "stats": [
+       {
+        "name": "rank",
+        "type": "rank",
+        "value": 1,
+        "displayValue": "1"
+       },
+       {
+        "name": "points",
+        "type": "points",
+        "value": 34,
+        "displayValue": "34"
+       }
+      ],
+      "note": {
+       "color": "#81D6AC",
+       "description": "Champions League",
+       "rank": 1
+      }
+     },
+     {
+      "team": {
+       "id": "364",
+       "displayName": "Liverpool"
+      },
+      "stats": [
+       {
+        "name": "rank",
+        "type": "rank",
+        "value": 2,
+        "displayValue": "2"
+       },
+       {
+        "name": "points",
+        "type": "points",
+        "value": 30,
+        "displayValue": "30"
+       }
+      ],
+      "note": {
+       "color": "#81D6AC",
+       "description": "Champions League",
+       "rank": 2
+      }
+     },
+     {
+      "team": {
+       "id": "360",
+       "displayName": "Manchester United"
+      },
+      "stats": [
+       {
+        "name": "rank",
+        "type": "rank",
+        "value": 8,
+        "displayValue": "8"
+       },
+       {
+        "name": "points",
+        "type": "points",
+        "value": 20,
+        "displayValue": "20"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "368",
+       "displayName": "Everton"
+      },
+      "stats": [
+       {
+        "name": "rank",
+        "type": "rank",
+        "value": 14,
+        "displayValue": "14"
+       },
+       {
+        "name": "points",
+        "type": "points",
+        "value": 15,
+        "displayValue": "15"
+       },
+       {
+        "name": "pointDeductions",
+        "type": "deductions",
+        "value": -2,
+        "displayValue": "-2"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "1",
+       "displayName": "Burnley"
+      },
+      "stats": [
+       {
+        "name": "rank",
+        "type": "rank",
+        "value": 19,
+        "displayValue": "19"
+       },
+       {
+        "name": "points",
+        "type": "points",
+        "value": 6,
+        "displayValue": "6"
+       }
+      ],
+      "note": {
+       "color": "#81D6AC",
+       "description": "Relegation",
+       "rank": 19
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

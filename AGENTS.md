@@ -19,7 +19,7 @@ compiles to DEX.
 | `.github/workflows/ingest-leagues.yml` | Nightly ingest on a self-hosted runner (WhoScored blocks GitHub's runners); publishes to the `data-catalog` branch |
 | `crates/hub-core/src/render/scout.rs` | Season player card of one scouting-index row (percentile ring by role, average position) |
 | `crates/hub-core/src/tables.rs`, `render/team.rs`, `catalog::TeamMatchRow` | League tables, team seasons and season profiles from `team_matches.json` (written by `matchhub ingest`, one row per team per match); `render/team.rs` draws a club's aggregate boards |
-| `crates/hub-core/src/definitions.rs`, `sources/opta_ids.rs`, `render/pdf.rs`, `crests.rs` | Vendored metric definitions; Opta event and qualifier IDs the WhoScored parser reads first; one-page PDF export; club name to Transfermarkt id (embedded Reep table `scripts/data/tm_clubs.tsv.gz`) |
+| `crates/hub-core/src/definitions.rs`, `sources/opta_ids.rs`, `render/pdf.rs`, `crests.rs` | Vendored metric definitions; Opta event and qualifier IDs the WhoScored parser reads first; one-page PDF export; crest keys through the entity resolver |
 | `crates/hub-app/src/screens/tables.rs`, `crest_fetch.rs` | Table, Team and Compare Season screens; the "Fetch crests" job that runs `scripts/fetch_crests.py` |
 | `crates/hub-app/src/data.rs`, `screens/scout.rs` | Cached catalog and index, background refresh, league pills, catalog match cards, league scout leaderboard and season card |
 | `crates/hub-core/src/render/portrait.rs` | Reflows the 1600 px landscape boards into a 640 px phone column |
@@ -61,6 +61,17 @@ android-apk workflow) fills it. Without it the app says the built-in browser is 
 Rules for new sources: put parsing and messages in `scrape.rs` or `sources/`, never in the app crate;
 add a fixture under `crates/hub-core/tests/fixtures/` and a test in `tests/scrape.rs`; send the
 request through `net`, and never retry a 403 or 429.
+
+## External feeds (batch 2)
+
+| Path | What it is |
+|---|---|
+| `scripts/build_entity_map.py`, `scripts/data/entity_*.tsv.gz`, `club_aliases.tsv`, `crates/hub-core/src/entities.rs` | Offline Reep entity map and the single resolver (`entities()`) every CSV or JSON feed goes through |
+| `crates/hub-core/src/sources/football_data.rs`, `crates/hub-app/src/history_fetch.rs` | football-data.co.uk importer (allowlist columns, season code and date floor 2000) and the Settings job |
+| `sources/espn.rs`, `sources/fpl.rs`, `feeds.rs`, `crates/hub-app/src/screens/upcoming.rs` | ESPN fixtures and standings notes, FPL difficulty and availability, the user-triggered pull and the Upcoming fixtures card |
+| `crates/hub-core/tests/{football_data,feeds,metric_reference,guardrails}.rs` | Offline tests: importer, feeds, metric definitions (PPDA variants, field tilt, xT, progressive), no-odds and 2000 floor scans |
+
+Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live network access to these hosts from the cloud sandbox: every feed is tested with fixtures.
 
 ## League data (seven leagues)
 

@@ -199,10 +199,53 @@ fn regenerate_fixture() {
                 xga: xg[1 - i],
                 ppda: [Some(ppda[0][i]), Some(ppda[1][i])],
                 tilt: if i == 0 { tilt } else { 1.0 - tilt },
+                ..Default::default()
             });
         }
     }
     std::fs::write(fixture("team_matches.json"), serde_json::to_vec(&TeamMatches { version: 1, season: "2026-27".into(), generated_at: now.into(), rows: team_rows }).unwrap()).unwrap();
+    // two seasons of box-score history (synthetic, the same clubs): what the football-data.co.uk importer produces
+    let mut hrng = Rng(0x415_70_41_c0_de_77);
+    let mut hist = TeamMatches { version: 1, season: "2026-27".into(), generated_at: now.into(), rows: vec![] };
+    for (si, season) in ["2023-24", "2024-25"].iter().enumerate() {
+        for (li, l) in League::ALL.iter().enumerate() {
+            let teams = &all_teams[li];
+            for h in 0..6usize {
+                for a in 0..6usize {
+                    if h == a {
+                        continue;
+                    }
+                    let (gh, ga) = ((hrng.next() * 4.0) as u32, (hrng.next() * 3.0) as u32);
+                    let month = 8 + ((h * 6 + a) / 8) % 9;
+                    let day = 1 + ((h * 6 + a) * 3) % 27;
+                    let year = 2023 + si as i32 + if month > 12 { 1 } else { 0 };
+                    let month = if month > 12 { month - 12 } else { month };
+                    let date = format!("{year}-{month:02}-{day:02}");
+                    let id = format!("fd-{}-{season}-{h}{a}", l.slug());
+                    let shots = [(8.0 + hrng.next() * 10.0) as u32, (6.0 + hrng.next() * 9.0) as u32];
+                    let corners = [(2.0 + hrng.next() * 8.0) as u32, (2.0 + hrng.next() * 7.0) as u32];
+                    for (i, (team, opp)) in [(&teams[h].0, &teams[a].0), (&teams[a].0, &teams[h].0)].into_iter().enumerate() {
+                        hist.rows.push(TeamMatchRow {
+                            match_id: id.clone(),
+                            league: l.slug().into(),
+                            date: date.clone(),
+                            team: team.clone(),
+                            opp: opp.clone(),
+                            home: i == 0,
+                            gf: if i == 0 { gh } else { ga },
+                            ga: if i == 0 { ga } else { gh },
+                            season: season.to_string(),
+                            capability: Capability::BoxScoreOnly,
+                            box_score: Some(BoxScore { shots: Some(shots[i]), shots_on_target: Some(shots[i] / 3), corners: Some(corners[i]), fouls: Some(10), yellows: Some(1), reds: Some(0), ht_gf: Some(0), ht_ga: Some(0) }),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        }
+    }
+    hist.normalise();
+    CatalogStore::new(&fixture("")).save_history(&hist).unwrap();
     std::fs::write(fixture("catalog.json"), serde_json::to_vec(&cat).unwrap()).unwrap();
     std::fs::write(fixture("scout_index.json"), serde_json::to_vec(&idx).unwrap()).unwrap();
     for l in League::EUROPEAN {
@@ -552,10 +595,11 @@ fn bulk_download_fetches_only_what_is_missing_reports_failures_and_can_be_cancel
 
 #[test]
 fn fixture_team_rows_make_consistent_league_tables() {
-    let t: TeamMatches = serde_json::from_slice(&std::fs::read(fixture("team_matches.json")).unwrap()).unwrap();
+    let mut t: TeamMatches = serde_json::from_slice(&std::fs::read(fixture("team_matches.json")).unwrap()).unwrap();
+    t.normalise();
     assert!(!t.rows.is_empty());
     for l in League::ALL {
-        let table = matchhub::tables::table(&t.rows, l.slug(), 0);
+        let table = matchhub::tables::table(&t.rows, &t.season, l.slug(), 0);
         assert_eq!(table.len(), 6, "{}: six clubs", l.slug());
         // every win is somebody's loss, every goal for is a goal against, points are 3 per win and 1 per draw
         assert_eq!(table.iter().map(|r| r.w).sum::<u32>(), table.iter().map(|r| r.l).sum::<u32>());
@@ -585,4 +629,22 @@ fn team_rows_of_the_sample_match_mirror_its_score_and_xg() {
     assert!(rows[0].ppda[0].is_some() && rows[0].ppda[1].is_some());
     assert!((rows[0].tilt + rows[1].tilt - 1.0).abs() < 1e-9);
     assert!(rows[0].home && !rows[1].home);
+}
+
+#[test]
+fn fixture_history_merges_with_the_season_rows_and_stays_above_the_floor() {
+    let store = CatalogStore::new(&fixture(""));
+    let all = store.load_team_matches_all().expect("season rows and history");
+    assert_eq!(all.seasons(), ["2026-27", "2024-25", "2023-24"], "newest first");
+    assert!(all.rows.iter().all(|r| on_or_after_floor(&r.date) && !r.club.is_empty() && !r.season.is_empty()));
+    assert!(all.rows.iter().filter(|r| r.season != "2026-27").all(|r| r.capability == Capability::BoxScoreOnly));
+    assert!(all.rows.iter().filter(|r| r.season == "2026-27").all(|r| r.has_events()));
+    for l in League::ALL {
+        let t = matchhub::tables::table(&all.rows, "2024-25", l.slug(), 0);
+        assert_eq!(t.len(), 6);
+        assert!(t.iter().all(|r| r.mp == 10 && !r.has_events() && r.text(8) == "—" && r.text(11) == "—" && r.text(12) == "—"), "{}: a full double round robin of box scores", l.slug());
+        assert_eq!(t.iter().map(|r| r.pts).sum::<u32>() >= 10 * 6 / 2 * 2, true);
+    }
+    // the current season keeps its event figures next to the history
+    assert!(matchhub::tables::table(&all.rows, "2026-27", "premier-league", 0).iter().all(|r| r.has_events()));
 }

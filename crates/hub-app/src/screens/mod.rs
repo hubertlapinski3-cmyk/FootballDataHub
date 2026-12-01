@@ -3,6 +3,8 @@
 pub mod browse;
 mod scout;
 mod tables;
+mod upcoming;
+pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
 mod viewer;
 pub use viewer::{reveal_command, ExportKind};

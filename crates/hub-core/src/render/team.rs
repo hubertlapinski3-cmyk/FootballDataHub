@@ -24,11 +24,15 @@ pub fn team_boards(team: &str, log: &[&TeamMatchRow], players: &[&ScoutPlayerRow
     let mut matches: Vec<&&TeamMatchRow> = log.iter().collect();
     matches.reverse();
     let matches: Vec<&&TeamMatchRow> = matches.into_iter().rev().take(14).rev().collect();
-    s.t(24.0, y, "xG for and against, match by match", 18.0, 700, theme::TEXT, Anchor::Start);
+    // event data gives xG; a box-score season has goals only
+    let use_xg = matches.iter().any(|r| r.has_events());
+    let (m_for, m_against) = if use_xg { ("xG for", "xG against") } else { ("Goals for", "Goals against") };
+    s.t(24.0, y, if use_xg { "xG for and against, match by match" } else { "Goals for and against, match by match" }, 18.0, 700, theme::TEXT, Anchor::Start);
     y += 12.0;
     let (ch, top) = (250.0, y);
     s.rrect(20.0, top, PW - 40.0, ch + 70.0, 16.0, theme::PANEL, theme::LINE, 1.0);
-    let max = matches.iter().map(|r| r.xg.max(r.xga)).fold(1.0f64, f64::max).ceil();
+    let measure = |r: &TeamMatchRow| -> Option<(f64, f64)> { if use_xg { r.has_events().then_some((r.xg, r.xga)) } else { Some((r.gf as f64, r.ga as f64)) } };
+    let max = matches.iter().filter_map(|r| measure(r)).map(|(a, b)| a.max(b)).fold(1.0f64, f64::max).ceil();
     let (x0, plot_w, base) = (50.0, PW - 90.0, top + 24.0 + ch);
     for k in 0..=(max as i32) {
         let gy = base - ch * k as f64 / max;
@@ -40,10 +44,15 @@ pub fn team_boards(team: &str, log: &[&TeamMatchRow], players: &[&ScoutPlayerRow
     let bw = (slot * 0.34).min(16.0);
     for (i, r) in matches.iter().enumerate() {
         let cx = x0 + slot * (i as f64 + 0.5);
-        let (hf, ha) = (ch * r.xg / max, ch * r.xga / max);
-        s.tip = Some(format!("{} {}-{} {} · xG {:.2} - {:.2}", r.team, r.gf, r.ga, r.opp, r.xg, r.xga));
-        s.rrect(cx - bw - 1.0, base - hf, bw, hf.max(1.0), 3.0, colour, "none", 0.0);
-        s.rrect(cx + 1.0, base - ha, bw, ha.max(1.0), 3.0, theme::MUTED, "none", 0.0);
+        if let Some((vf, va)) = measure(r) {
+            let (hf, ha) = (ch * vf / max, ch * va / max);
+            s.tip = Some(if use_xg { format!("{} {}-{} {} · xG {:.2} - {:.2}", r.team, r.gf, r.ga, r.opp, vf, va) } else { format!("{} {}-{} {}", r.team, r.gf, r.ga, r.opp) });
+            s.rrect(cx - bw - 1.0, base - hf, bw, hf.max(1.0), 3.0, colour, "none", 0.0);
+            s.rrect(cx + 1.0, base - ha, bw, ha.max(1.0), 3.0, theme::MUTED, "none", 0.0);
+        } else {
+            // a match without event data has no xG: a dash, not a zero bar
+            s.t(cx, base - 6.0, "—", 12.0, 600, theme::MUTED, Anchor::Middle);
+        }
         let res = match r.gf.cmp(&r.ga) {
             std::cmp::Ordering::Greater => theme::WIN,
             std::cmp::Ordering::Equal => theme::DRAW,
@@ -56,9 +65,9 @@ pub fn team_boards(team: &str, log: &[&TeamMatchRow], players: &[&ScoutPlayerRow
     // legend
     let ly = top + 14.0;
     s.rrect(x0, ly - 8.0, 10.0, 10.0, 2.0, colour, "none", 0.0);
-    s.t(x0 + 16.0, ly + 1.0, "xG for", 12.0, 500, theme::MUTED, Anchor::Start);
+    s.t(x0 + 16.0, ly + 1.0, m_for, 12.0, 500, theme::MUTED, Anchor::Start);
     s.rrect(x0 + 80.0, ly - 8.0, 10.0, 10.0, 2.0, theme::MUTED, "none", 0.0);
-    s.t(x0 + 96.0, ly + 1.0, "xG against", 12.0, 500, theme::MUTED, Anchor::Start);
+    s.t(x0 + 96.0, ly + 1.0, m_against, 12.0, 500, theme::MUTED, Anchor::Start);
     y = top + ch + 70.0 + 34.0;
 
     // where the squad plays: average positions, attacking up

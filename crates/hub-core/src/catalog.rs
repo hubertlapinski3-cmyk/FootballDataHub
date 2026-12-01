@@ -476,8 +476,39 @@ pub struct PlayerMatchRow {
     pub avg_y: f64,
 }
 
+/// The earliest date any match or season may carry. Everything older is rejected at every entry point.
+pub const DATA_FLOOR: &str = "2000-01-01";
+
+/// True for a `YYYY-MM-DD` date on or after `DATA_FLOOR`.
+pub fn on_or_after_floor(date: &str) -> bool {
+    date.len() == 10 && date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-' && date >= DATA_FLOOR
+}
+
+/// What a row carries: the full event data (xG, PPDA, field tilt), or only the box score of the match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Capability {
+    #[default]
+    Events,
+    /// Result and counts only (shots, corners, fouls, cards): xG, PPDA and field tilt are absent, not zero.
+    BoxScoreOnly,
+}
+
+/// Counts of a match from one side's point of view, as a box score gives them.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq)]
+pub struct BoxScore {
+    pub shots: Option<u32>,
+    pub shots_on_target: Option<u32>,
+    pub corners: Option<u32>,
+    pub fouls: Option<u32>,
+    pub yellows: Option<u32>,
+    pub reds: Option<u32>,
+    /// half-time goals for and against
+    pub ht_gf: Option<u32>,
+    pub ht_ga: Option<u32>,
+}
+
 /// One team in one match: what the nightly job keeps so league tables, team seasons and season comparisons can be
-/// built without re-analysing any match (`team_matches.json`).
+/// built without re-analysing any match (`team_matches.json`). History from box scores carries `BoxScoreOnly`.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TeamMatchRow {
     pub match_id: String,
@@ -490,6 +521,7 @@ pub struct TeamMatchRow {
     /// goals for and against, own goals credited to the side they favour
     pub gf: u32,
     pub ga: u32,
+    /// event-only figures: meaningless (and shown as a dash) when `capability` is `BoxScoreOnly`
     pub xg: f64,
     pub xga: f64,
     /// PPDA by definition, `PpdaVariant::idx` order (Standard, Hudl)
@@ -498,14 +530,120 @@ pub struct TeamMatchRow {
     /// field tilt: the team's share (0..1) of both teams' final-third passes
     #[serde(default)]
     pub tilt: f64,
+    /// season label such as `2026-27`; empty in a file written before seasons were stored: the file's own season
+    #[serde(default)]
+    pub season: String,
+    #[serde(default)]
+    pub capability: Capability,
+    /// canonical club keys (`entities::Entities::club_key`): one club is one key whatever a feed calls it
+    #[serde(default)]
+    pub club: String,
+    #[serde(default)]
+    pub opp_club: String,
+    #[serde(default)]
+    pub box_score: Option<BoxScore>,
+}
+
+impl TeamMatchRow {
+    pub fn has_events(&self) -> bool {
+        self.capability == Capability::Events
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TeamMatches {
     pub version: u32,
+    /// the current season; rows of other seasons carry their own label
     pub season: String,
     pub generated_at: String,
     pub rows: Vec<TeamMatchRow>,
+}
+
+/// What a merge did.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct MergeReport {
+    pub added: usize,
+    /// an event row replaced a box-score row of the same match
+    pub upgraded: usize,
+    pub duplicates: usize,
+    pub rejected_before_floor: usize,
+}
+
+impl TeamMatches {
+    /// Season label of a row.
+    pub fn season_of<'a>(&'a self, r: &'a TeamMatchRow) -> &'a str {
+        if r.season.is_empty() { &self.season } else { &r.season }
+    }
+
+    /// Fills the season label and the club keys of rows written before they existed, and drops any row before the floor.
+    pub fn normalise(&mut self) {
+        let cur = self.season.clone();
+        let ent = crate::entities::entities();
+        self.rows.retain(|r| on_or_after_floor(&r.date));
+        for r in &mut self.rows {
+            if r.season.is_empty() {
+                r.season = cur.clone();
+            }
+            let country = crate::crests::country_of_slug(&r.league);
+            if r.club.is_empty() {
+                r.club = ent.club_key(&r.team, country);
+            }
+            if r.opp_club.is_empty() {
+                r.opp_club = ent.club_key(&r.opp, country);
+            }
+        }
+    }
+
+    /// Seasons that have rows, newest first.
+    pub fn seasons(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.rows.iter().map(|r| self.season_of(r).to_string()).collect();
+        v.sort();
+        v.dedup();
+        v.reverse();
+        v
+    }
+
+    /// Merges rows of another feed. One match is one (competition, date, club, opponent): a row that is already there is a
+    /// duplicate, except that a row with event data replaces a box-score row (and keeps its box score), and a box score
+    /// fills a row that has none. Rows before `DATA_FLOOR` are rejected.
+    pub fn merge(&mut self, incoming: Vec<TeamMatchRow>) -> MergeReport {
+        let mut rep = MergeReport::default();
+        let mut at: std::collections::HashMap<(String, String, String, String), usize> = self.rows.iter().enumerate().map(|(i, r)| ((r.league.clone(), r.date.clone(), r.club.clone(), r.opp_club.clone()), i)).collect();
+        for mut r in incoming {
+            if !on_or_after_floor(&r.date) {
+                rep.rejected_before_floor += 1;
+                continue;
+            }
+            if r.season.is_empty() {
+                r.season = self.season.clone();
+            }
+            let k = (r.league.clone(), r.date.clone(), r.club.clone(), r.opp_club.clone());
+            match at.get(&k).copied() {
+                None => {
+                    at.insert(k, self.rows.len());
+                    self.rows.push(r);
+                    rep.added += 1;
+                }
+                Some(i) => {
+                    let old = &mut self.rows[i];
+                    if old.capability == Capability::BoxScoreOnly && r.capability == Capability::Events {
+                        let keep = old.box_score;
+                        *old = r;
+                        if old.box_score.is_none() {
+                            old.box_score = keep;
+                        }
+                        rep.upgraded += 1;
+                    } else {
+                        if old.box_score.is_none() && r.box_score.is_some() {
+                            old.box_score = r.box_score;
+                        }
+                        rep.duplicates += 1;
+                    }
+                }
+            }
+        }
+        rep
+    }
 }
 
 /// The two team rows of an analysed match.
@@ -527,6 +665,7 @@ pub fn team_rows(m: &Match, a: &Analysis, league: League) -> Vec<TeamMatchRow> {
                 xga: o.xg,
                 ppda: t.ppda_variants,
                 tilt: t.field_tilt,
+                ..Default::default()
             }
         })
         .collect()
@@ -785,6 +924,54 @@ impl CatalogStore {
     }
     fn team_matches_path(&self) -> PathBuf {
         self.dir.join("team_matches.json")
+    }
+    fn feeds_path(&self) -> PathBuf {
+        self.dir.join("feeds.json")
+    }
+    pub fn load_feeds(&self) -> Option<crate::feeds::Feeds> {
+        serde_json::from_slice(&std::fs::read(self.feeds_path()).ok()?).ok()
+    }
+    pub fn save_feeds(&self, f: &crate::feeds::Feeds) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        std::fs::write(self.feeds_path(), serde_json::to_vec(f)?)?;
+        Ok(())
+    }
+    fn history_path(&self) -> PathBuf {
+        self.dir.join("team_matches_history.json.gz")
+    }
+    /// Box-score history from the football-data importer (gzip: a season of six leagues is a few hundred KB, 25 seasons
+    /// would be tens of MB as plain JSON).
+    pub fn load_history(&self) -> Option<TeamMatches> {
+        use std::io::Read;
+        let mut text = vec![];
+        flate2::read::GzDecoder::new(std::fs::File::open(self.history_path()).ok()?).read_to_end(&mut text).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+    pub fn save_history(&self, t: &TeamMatches) -> Result<()> {
+        use std::io::Write;
+        std::fs::create_dir_all(&self.dir)?;
+        let mut z = flate2::write::GzEncoder::new(std::fs::File::create(self.history_path())?, flate2::Compression::default());
+        z.write_all(&serde_json::to_vec(t)?)?;
+        z.finish()?;
+        Ok(())
+    }
+    /// The season rows of the data branch and the imported history as one set, normalised and floor-checked.
+    pub fn load_team_matches_all(&self) -> Option<TeamMatches> {
+        let (cur, hist) = (self.load_team_matches(), self.load_history());
+        let mut all = match (cur, hist) {
+            (None, None) => return None,
+            (Some(c), None) => c,
+            (c, Some(h)) => {
+                let mut base = c.unwrap_or_else(|| TeamMatches { version: h.version, season: h.seasons().first().cloned().unwrap_or_default(), generated_at: h.generated_at.clone(), rows: vec![] });
+                base.normalise();
+                let mut h = h;
+                h.normalise();
+                base.merge(h.rows);
+                base
+            }
+        };
+        all.normalise();
+        Some(all)
     }
     pub fn load_team_matches(&self) -> Option<TeamMatches> {
         serde_json::from_slice(&std::fs::read(self.team_matches_path()).ok()?).ok()

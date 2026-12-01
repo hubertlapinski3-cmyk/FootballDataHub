@@ -1,0 +1,43 @@
+{
+ "events": [
+  {
+   "id": "4001",
+   "uid": "s:600~l:700~e:4001",
+   "date": "2026-12-09T20:00Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "4001",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "86",
+        "displayName": "Real Madrid"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "359",
+        "displayName": "Arsenal"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

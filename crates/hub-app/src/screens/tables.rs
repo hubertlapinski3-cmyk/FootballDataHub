@@ -26,28 +26,47 @@ fn slugs() -> Vec<&'static str> {
 }
 
 /// Per-game figures of a club for the season comparison: label, text, bar value (bigger bar = better), definition key.
-fn season_rows(a: &TableRow, b: &TableRow) -> Vec<(&'static str, String, String, f64, f64, Option<&'static str>)> {
+/// Event-only figures read a dash, and draw no bar, for a club whose season has no event data.
+type SeasonRow = (&'static str, String, String, f64, f64, Option<&'static str>);
+
+fn season_rows(a: &TableRow, b: &TableRow) -> Vec<SeasonRow> {
     let g = |t: &TableRow, v: f64| t.per_game(v);
+    let ge = |t: &TableRow, v: f64| t.per_event_game(v);
     let inv = |x: f64| 1.0 / x.max(0.05);
-    let shift = |x: f64, y: f64| (x - x.min(y) + 0.3, y - x.min(y) + 0.3);
-    let (xa, xb) = (g(a, a.xgd()), g(b, b.xgd()));
-    let (sa, sb) = shift(xa, xb);
-    let pp = |t: &TableRow| t.ppda.map(|p| format!("{p:.1}")).unwrap_or_else(|| "–".into());
-    vec![
+    let dash = || "—".to_string();
+    let (xa, xb) = (ge(a, a.xgd()), ge(b, b.xgd()));
+    let lo = if a.has_events() && b.has_events() { xa.min(xb) } else { 0.0 };
+    // an event figure of a club without events: dash and an empty bar
+    let ev = |t: &TableRow, text: String, bar: f64| if t.has_events() { (text, bar) } else { (dash(), 0.0) };
+    let pair = |fa: (String, f64), fb: (String, f64)| (fa.0, fb.0, fa.1, fb.1);
+    let mut rows: Vec<SeasonRow> = vec![
         ("Points per game", format!("{:.2}", g(a, a.pts as f64)), format!("{:.2}", g(b, b.pts as f64)), g(a, a.pts as f64) + 0.01, g(b, b.pts as f64) + 0.01, None),
         ("Goals per game", format!("{:.2}", g(a, a.gf as f64)), format!("{:.2}", g(b, b.gf as f64)), g(a, a.gf as f64) + 0.01, g(b, b.gf as f64) + 0.01, None),
         ("Goals against per game", format!("{:.2}", g(a, a.ga as f64)), format!("{:.2}", g(b, b.ga as f64)), inv(g(a, a.ga as f64)), inv(g(b, b.ga as f64)), None),
-        ("xG per game", format!("{:.2}", g(a, a.xg)), format!("{:.2}", g(b, b.xg)), g(a, a.xg) + 0.01, g(b, b.xg) + 0.01, Some("xG")),
-        ("xG against per game", format!("{:.2}", g(a, a.xga)), format!("{:.2}", g(b, b.xga)), inv(g(a, a.xga)), inv(g(b, b.xga)), Some("xG")),
-        ("xG difference per game", format!("{:+.2}", xa), format!("{:+.2}", xb), sa, sb, Some("xG")),
-        ("PPDA", pp(a), pp(b), inv(a.ppda.unwrap_or(99.0)), inv(b.ppda.unwrap_or(99.0)), Some("PPDA")),
-        ("Field tilt %", format!("{:.0}", a.tilt * 100.0), format!("{:.0}", b.tilt * 100.0), a.tilt + 0.01, b.tilt + 0.01, Some("Field tilt %")),
-    ]
+    ];
+    let mut push = |label: &'static str, key: Option<&'static str>, fa: (String, f64), fb: (String, f64)| {
+        let (ta, tb, ba, bb) = pair(fa, fb);
+        rows.push((label, ta, tb, ba, bb, key));
+    };
+    push("xG per game", Some("xG"), ev(a, format!("{:.2}", ge(a, a.xg)), ge(a, a.xg) + 0.01), ev(b, format!("{:.2}", ge(b, b.xg)), ge(b, b.xg) + 0.01));
+    push("xG against per game", Some("xG"), ev(a, format!("{:.2}", ge(a, a.xga)), inv(ge(a, a.xga))), ev(b, format!("{:.2}", ge(b, b.xga)), inv(ge(b, b.xga))));
+    push("xG difference per game", Some("xG"), ev(a, format!("{:+.2}", xa), xa - lo + 0.3), ev(b, format!("{:+.2}", xb), xb - lo + 0.3));
+    push("PPDA", Some("PPDA"), ev(a, a.ppda.map(|p| format!("{p:.1}")).unwrap_or_else(dash), inv(a.ppda.unwrap_or(99.0))), ev(b, b.ppda.map(|p| format!("{p:.1}")).unwrap_or_else(dash), inv(b.ppda.unwrap_or(99.0))));
+    push("Field tilt %", Some("Field tilt %"), ev(a, format!("{:.0}", a.tilt * 100.0), a.tilt + 0.01), ev(b, format!("{:.0}", b.tilt * 100.0), b.tilt + 0.01));
+    // box-score figures, where both clubs have them
+    if a.box_matches > 0 && b.box_matches > 0 {
+        let per = |t: &TableRow, v: u32| v as f64 / t.box_matches as f64;
+        push("Shots per game", None, (format!("{:.1}", per(a, a.shots)), per(a, a.shots) + 0.01), (format!("{:.1}", per(b, b.shots)), per(b, b.shots) + 0.01));
+        push("Corners per game", None, (format!("{:.1}", per(a, a.corners)), per(a, a.corners) + 0.01), (format!("{:.1}", per(b, b.corners)), per(b, b.corners) + 0.01));
+    }
+    rows
 }
 
 /// A club's eight radar fractions: its rank among every club with rows, each axis oriented so that bigger is better.
-fn radar_axes(t: &TableRow) -> [f64; 8] {
-    [t.per_game(t.xg), -t.per_game(t.xga), t.per_game(t.gf as f64), -t.per_game(t.ga as f64), t.per_game(t.pts as f64), -t.ppda.unwrap_or(30.0), t.tilt, t.per_game(t.xgd())]
+/// An event axis of a club without events is empty (0), not ranked.
+fn radar_axes(t: &TableRow) -> [Option<f64>; 8] {
+    let e = |v: f64| t.has_events().then_some(v);
+    [e(t.per_event_game(t.xg)), e(-t.per_event_game(t.xga)), Some(t.per_game(t.gf as f64)), Some(-t.per_game(t.ga as f64)), Some(t.per_game(t.pts as f64)), e(-t.ppda.unwrap_or(30.0)), e(t.tilt), e(t.per_event_game(t.xgd()))]
 }
 
 const RADAR_LABELS: [&str; 8] = ["xG", "xG against", "Goals", "Conceded", "Points", "Pressing", "Tilt", "xG diff."];
@@ -69,6 +88,29 @@ impl App {
         });
     }
 
+    /// One combo box for the season: the seasons that have rows, newest first (history from 2000-01).
+    fn season_picker(&mut self, ui: &mut Ui, t: &matchhub::catalog::TeamMatches) {
+        let seasons = t.seasons();
+        if seasons.len() < 2 {
+            return;
+        }
+        let cur = self.data.season();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Season").font(bold(12.0)).color(TEXT_SECONDARY));
+            egui::ComboBox::from_id_salt("table_season").selected_text(RichText::new(&cur).color(TEXT_PRIMARY)).height(320.0).show_ui(ui, |ui| {
+                for s in &seasons {
+                    if ui.selectable_label(*s == cur, s).clicked() {
+                        self.data.t_season = if *s == t.season { String::new() } else { s.clone() };
+                    }
+                }
+            });
+            if cur != t.season {
+                ui.label(RichText::new("History: box scores only, from the football-data.co.uk season files").font(body(12.0)).color(TEXT_SECONDARY));
+            }
+        });
+        ui.add_space(6.0);
+    }
+
     // ------------------------------------------------------------------ league table
 
     pub fn table_screen(&mut self, ui: &mut Ui) {
@@ -86,6 +128,7 @@ impl App {
             ScrollArea::vertical().id_salt("league_table").show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.add_space(8.0);
+                self.season_picker(ui, &t);
                 // competition pills: one row that scrolls sideways
                 ScrollArea::horizontal().id_salt("table_pills").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -99,15 +142,17 @@ impl App {
                 });
                 let slug = League::COMPETITIONS[self.data.t_league.min(League::COMPETITIONS.len() - 1)].slug();
                 let pv = self.ppda_variant();
-                let mut rows = tables::table(&t.rows, slug, pv.idx());
+                let season = self.data.season();
+                let mut rows = tables::table(&t.rows, &season, slug, pv.idx());
                 let rank: std::collections::HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.team.clone(), i + 1)).collect();
                 if self.data.t_sort != usize::MAX {
                     tables::sort(&mut rows, self.data.t_sort, self.data.t_desc);
                 }
-                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw · PPDA and tilt are match means ({})", competition_name(slug), t.season, rows.len(), pv.name())).font(body(12.0)).color(TEXT_SECONDARY));
+                let box_only = rows.iter().all(|r| !r.has_events());
+                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data (—)".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) })).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(6.0);
                 if rows.is_empty() {
-                    ui.label(RichText::new("No matches of this competition in the team data yet").font(body(14.0)).color(TEXT_SECONDARY));
+                    ui.label(RichText::new("No matches of this competition in this season yet").font(body(14.0)).color(TEXT_SECONDARY));
                     return;
                 }
                 let total_w = RANK_W + CLUB_W + COL_W * tables::COLUMNS.len() as f32;
@@ -153,7 +198,7 @@ impl App {
                         for k in 0..tables::COLUMNS.len() {
                             let x = r.left() + RANK_W + CLUB_W + COL_W * (k as f32 + 1.0) - 8.0;
                             let (txt, col) = match k {
-                                7 => (row.text(k), TEXT_PRIMARY),
+                                8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
                                 6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
                                 _ => (row.text(k), TEXT_PRIMARY),
                             };
@@ -210,11 +255,12 @@ impl App {
                 return self.no_team_data(ui);
             };
             let pv = self.ppda_variant();
-            let Some(p) = tables::profile(&t.rows, league, team, pv.idx()) else {
+            let season = self.data.season();
+            let Some(p) = tables::profile(&t.rows, &season, league, team, pv.idx()) else {
                 return self.no_team_data(ui);
             };
-            let log: Vec<TeamMatchRow> = tables::match_log(&t.rows, league, team).into_iter().cloned().collect();
-            let table = tables::table(&t.rows, league, pv.idx());
+            let log: Vec<TeamMatchRow> = tables::match_log(&t.rows, &season, league, team).into_iter().cloned().collect();
+            let table = tables::table(&t.rows, &season, league, pv.idx());
             let place = table.iter().position(|r| r.team == team).map(|i| i + 1).unwrap_or(0);
             ScrollArea::vertical().id_salt(("team_season", team.to_string())).show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
@@ -223,9 +269,12 @@ impl App {
                     self.club_crest_in(ui, team, matchhub::crests::country_of_slug(league), 56.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(team).font(head(26.0)).color(TEXT_PRIMARY));
-                        ui.label(RichText::new(format!("{} · season {} · {} of {}", competition_name(league), t.season, if place > 0 { format!("{place}{}", ordinal(place)) } else { "–".into() }, table.len())).font(body(13.0)).color(TEXT_SECONDARY));
+                        ui.label(RichText::new(format!("{} · season {} · {} of {}", competition_name(league), season, if place > 0 { format!("{place}{}", ordinal(place)) } else { "–".into() }, table.len())).font(body(13.0)).color(TEXT_SECONDARY));
                     });
                 });
+                if let Some(club) = self.club_of(league, team) {
+                    self.upcoming_strip(ui, Some(&club));
+                }
                 ui.add_space(12.0);
                 let w = ui.available_width();
                 let wide = self.class != Class::Compact && w >= 1000.0;
@@ -259,10 +308,15 @@ impl App {
             ("Points".to_string(), p.pts.to_string(), format!("{:.2} per game · {} played", p.per_game(p.pts as f64), p.mp)),
             ("Record".to_string(), format!("{}-{}-{}", p.w, p.d, p.l), "won, drawn, lost".to_string()),
             ("Goals".to_string(), format!("{}-{}", p.gf, p.ga), format!("goal difference {:+}", p.gd())),
-            ("xG difference".to_string(), format!("{:+.1}", p.xgd()), format!("{:.1} for, {:.1} against", p.xg, p.xga)),
-            ("PPDA".to_string(), p.ppda.map(|v| format!("{v:.1}")).unwrap_or_else(|| "–".into()), pv.name().to_string()),
-            ("Field tilt".to_string(), format!("{:.0}%", p.tilt * 100.0), "share of final-third passes".to_string()),
+            if p.has_events() { ("xG difference".to_string(), format!("{:+.1}", p.xgd()), format!("{:.1} for, {:.1} against", p.xg, p.xga)) } else { ("xG difference".to_string(), "—".to_string(), "needs event data".to_string()) },
+            ("PPDA".to_string(), if p.has_events() { p.ppda.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()) } else { "—".into() }, if p.has_events() { pv.name().to_string() } else { "needs event data".to_string() }),
+            if p.has_events() { ("Field tilt".to_string(), format!("{:.0}%", p.tilt * 100.0), "share of final-third passes".to_string()) } else { ("Field tilt".to_string(), "—".to_string(), "needs event data".to_string()) },
         ];
+        let mut cards = cards;
+        if p.box_matches > 0 {
+            cards.push(("Shots".to_string(), format!("{:.1}", p.shots as f64 / p.box_matches as f64), format!("per game, {:.1} on target", p.shots_on_target as f64 / p.box_matches as f64)));
+            cards.push(("Corners".to_string(), format!("{:.1}", p.corners as f64 / p.box_matches as f64), "per game".to_string()));
+        }
         self.stat_cards(ui, &cards);
         ui.add_space(6.0);
         section_title(ui, "Match log", true);
@@ -296,12 +350,13 @@ impl App {
             x += cols[3].1;
             pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}-{}", r.gf, r.ga), head(15.0), TEXT_PRIMARY);
             x += cols[4].1;
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{:.1}-{:.1}", r.xg, r.xga), body(13.0), TEXT_SECONDARY);
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.has_events() { format!("{:.1}-{:.1}", r.xg, r.xga) } else { "—".to_string() }, body(13.0), TEXT_SECONDARY);
         }
     }
 
     fn team_boards_view(&mut self, ui: &mut Ui, league: &str, team: &str, col: Color32) {
-        let Some(sc) = self.data.team_boards(league, team, &hex_of(col)) else { return };
+        let season = self.data.season();
+        let Some(sc) = self.data.team_boards(&season, league, team, &hex_of(col)) else { return };
         let w = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
         let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -316,7 +371,8 @@ impl App {
         let Some(t) = self.team_data() else {
             return self.no_team_data(ui);
         };
-        let clubs = tables::clubs(&t.rows, &slugs());
+        let season = self.data.season();
+        let clubs = tables::clubs(&t.rows, &season, &slugs());
         if clubs.len() < 2 {
             return self.no_team_data(ui);
         }
@@ -327,6 +383,7 @@ impl App {
             self.compare.s_right = Some(clubs[1].clone());
         }
         let pv = self.ppda_variant();
+        self.season_picker(ui, &t);
         let wide = self.class != Class::Compact;
         let (left_w, gap) = (320.0, 28.0);
         let label = |c: &(String, String)| format!("{} · {}", c.1, competition_name(&c.0));
@@ -346,7 +403,7 @@ impl App {
         };
         let season_body = |me: &mut App, ui: &mut Ui| {
             let (l, r) = (me.compare.s_left.clone().unwrap(), me.compare.s_right.clone().unwrap());
-            let (Some(a), Some(b)) = (tables::profile(&t.rows, &l.0, &l.1, pv.idx()), tables::profile(&t.rows, &r.0, &r.1, pv.idx())) else { return };
+            let (Some(a), Some(b)) = (tables::profile(&t.rows, &season, &l.0, &l.1, pv.idx()), tables::profile(&t.rows, &season, &r.0, &r.1, pv.idx())) else { return };
             ui.add_space(8.0);
             ui.set_max_width(ui.available_width() - 6.0);
             me.versus_header(ui, &l.1, &r.1, 22.0, Some((&l.1, &r.1)));
@@ -375,17 +432,18 @@ impl App {
                 }
             }
             // radar: rank among every club with rows, per axis
-            let every: Vec<[f64; 8]> = clubs.iter().filter_map(|c| tables::profile(&t.rows, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();
+            let every: Vec<[Option<f64>; 8]> = clubs.iter().filter_map(|c| tables::profile(&t.rows, &season, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();
             let frac = |t: &TableRow| -> [f64; 8] {
                 let me = radar_axes(t);
-                std::array::from_fn(|i| tables::percentile(me[i], &every.iter().map(|e| e[i]).collect::<Vec<f64>>(), true) / 100.0)
+                // an axis the club has no data for stays empty; the others rank among the clubs that have it
+                std::array::from_fn(|i| me[i].map(|v| tables::percentile(v, &every.iter().filter_map(|e| e[i]).collect::<Vec<f64>>(), true) / 100.0).unwrap_or(0.0))
             };
             section_title(ui, "Season profile against every club", true);
             dual_radar(ui, RADAR_LABELS, [&l.1, &r.1], frac(&a), frac(&b), series_a(), series_b());
             // aggregate boards, one per club, in its series colour
             section_title(ui, "Season boards", true);
             let w = (ui.available_width() - 10.0) / 2.0;
-            let scenes: Vec<_> = [(&l, series_a()), (&r, series_b())].into_iter().map(|(c, col)| me.data.team_boards(&c.0, &c.1, &hex_of(col))).collect();
+            let scenes: Vec<_> = [(&l, series_a()), (&r, series_b())].into_iter().map(|(c, col)| me.data.team_boards(&season, &c.0, &c.1, &hex_of(col))).collect();
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 for sc in scenes.into_iter().flatten() {

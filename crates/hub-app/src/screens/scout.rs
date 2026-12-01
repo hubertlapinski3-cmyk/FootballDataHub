@@ -210,6 +210,42 @@ impl App {
     }
 
     /// Settings: where league data comes from and the buttons that fetch it.
+    /// Settings card: import the box scores of past seasons (2000-01 onward) from football-data.co.uk.
+    pub fn history_card(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let st = self.history_job.lock().unwrap().clone();
+        if st.finished {
+            self.history_job.lock().unwrap().finished = false;
+            self.data.reload();
+        }
+        let seasons = self.data.team_rows.as_ref().map(|t| t.seasons().len()).unwrap_or(0);
+        ui.add_space(12.0);
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Historical seasons").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the leagues the source covers (not the Ekstraklasa or the UEFA competitions). League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty (—) where no event data exists.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new(format!("{seasons} seasons in the tables")).font(semi(13.0)).color(fg()));
+            if st.running {
+                ui.add(egui::ProgressBar::new(if st.total > 0 { st.done as f32 / st.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
+                ui.label(RichText::new(format!("Importing {} · {} of {} files", st.label, st.done, st.total)).font(body(12.0)).color(sub()));
+                if ghost(ui, "Stop", lt()) {
+                    self.history_job.lock().unwrap().cancel = true;
+                }
+                return;
+            }
+            if let Some(s) = &st.summary {
+                ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+            }
+            if let Some(e) = &st.error {
+                ui.label(RichText::new(e.chars().take(240).collect::<String>()).font(body(12.0)).color(RATING_LOW));
+            }
+            if cta(ui, "Import history", true) {
+                let last = crate::history_fetch::season_start_year(self.data.today());
+                crate::history_fetch::spawn(crate::data::store_dir(&self.root, &self.data.mode), last, &self.history_job, &ctx);
+            }
+        });
+    }
+
     /// Settings card: which public PPDA definition the numbers follow.
     pub fn ppda_card(&mut self, ui: &mut Ui) {
         use matchhub::derive::metrics::PpdaVariant;
@@ -636,6 +672,11 @@ impl App {
                     let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
                     pt.rect_filled(br, 9.0, BG_SIDEBAR);
                     pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), accent());
+                    if let Some((st, ch)) = self.availability_of(p) {
+                        if gw + 8.0 + 30.0 + 8.0 + 70.0 < widths[0] {
+                            paint_status(&pt, egui::pos2(br.right() + 6.0, r.center().y), &st, ch);
+                        }
+                    }
                     x += widths[0];
                     let crest_r = egui::Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 10.0), Vec2::splat(20.0));
                     {
@@ -713,6 +754,15 @@ impl App {
                         ui.label(RichText::new(League::from_slug(&row.league).map(|l| l.name()).unwrap_or(&row.league)).font(body(12.0)).color(TEXT_SECONDARY));
                     });
                 });
+                if let Some((st, ch)) = self.availability_of(&row) {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        status_badge(ui, &st, ch);
+                        if let Some(n) = self.data.feeds.as_ref().and_then(|f| f.availability(row.id, &row.name, &matchhub::entities::entities().club_key(&row.team, Some("England")))).map(|a| a.news.clone()).filter(|n| !n.is_empty()) {
+                            ui.add(egui::Label::new(RichText::new(n).font(body(12.0)).color(TEXT_SECONDARY)).truncate());
+                        }
+                    });
+                }
                 ui.add_space(8.0);
                 let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(comp, &ix, &row, &accent_hex());
                 let w = ui.available_width();

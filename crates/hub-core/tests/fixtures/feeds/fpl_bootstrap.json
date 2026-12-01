@@ -1,0 +1,102 @@
+{
+ "teams": [
+  {
+   "id": 1,
+   "code": 3,
+   "name": "Arsenal",
+   "short_name": "ARS"
+  },
+  {
+   "id": 2,
+   "code": 14,
+   "name": "Liverpool",
+   "short_name": "LIV"
+  },
+  {
+   "id": 3,
+   "code": 8,
+   "name": "Chelsea",
+   "short_name": "CHE"
+  },
+  {
+   "id": 4,
+   "code": 1,
+   "name": "Man Utd",
+   "short_name": "MUN"
+  },
+  {
+   "id": 5,
+   "code": 43,
+   "name": "Man City",
+   "short_name": "MCI"
+  }
+ ],
+ "elements": [
+  {
+   "id": 10,
+   "code": 223340,
+   "first_name": "Bukayo",
+   "second_name": "Saka",
+   "web_name": "Saka",
+   "team": 1,
+   "status": "d",
+   "chance_of_playing_next_round": 75,
+   "news": "Knock - 75% chance of playing"
+  },
+  {
+   "id": 11,
+   "code": 118748,
+   "first_name": "Mohamed",
+   "second_name": "Salah",
+   "web_name": "M.Salah",
+   "team": 2,
+   "status": "i",
+   "chance_of_playing_next_round": 0,
+   "news": "Hamstring injury - Expected back 15 Dec"
+  },
+  {
+   "id": 12,
+   "code": 462424,
+   "first_name": "William",
+   "second_name": "Saliba",
+   "web_name": "Saliba",
+   "team": 1,
+   "status": "s",
+   "chance_of_playing_next_round": 0,
+   "news": "Suspended for 1 match"
+  },
+  {
+   "id": 13,
+   "code": 141746,
+   "first_name": "Bruno",
+   "second_name": "Fernandes",
+   "web_name": "Bruno F.",
+   "team": 4,
+   "status": "a",
+   "chance_of_playing_next_round": 100,
+   "news": ""
+  },
+  {
+   "id": 14,
+   "code": 999999991,
+   "first_name": "Test",
+   "second_name": "Newcomer",
+   "web_name": "Newcomer",
+   "team": 3,
+   "status": "i",
+   "chance_of_playing_next_round": 25,
+   "news": "Ankle injury - 25% chance of playing"
+  },
+  {
+   "id": 15,
+   "code": 999999992,
+   "first_name": "Another",
+   "second_name": "Healthy",
+   "web_name": "Healthy",
+   "team": 3,
+   "status": "a",
+   "chance_of_playing_next_round": null,
+   "news": ""
+  }
+ ]
+}

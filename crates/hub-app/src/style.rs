@@ -122,6 +122,50 @@ pub fn zebra(ui: &Ui, r: egui::Rect, i: usize) {
     }
 }
 
+/// Fixture Difficulty Rating badge, 1 (easiest) to 5: green for 1 and 2, amber for 3, red for 4 and 5, on a tint of the same
+/// colour (the hardest, 5, on a stronger one). The number is the only text.
+pub fn fdr_badge(ui: &mut Ui, n: u8) {
+    let (c, a) = match n {
+        1 => (RATING_HIGH, 56),
+        2 => (RATING_HIGH, 30),
+        3 => (RATING_MID, 38),
+        4 => (RATING_LOW, 20),
+        _ => (RATING_LOW, 90),
+    };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 20.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, a));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, n.to_string(), bold(12.0), if n == 5 { TEXT_PRIMARY } else { c });
+}
+
+/// Availability badge for a player: red for injured, suspended or out, amber for doubtful.
+pub fn status_badge(ui: &mut Ui, status: &str, chance: Option<u8>) {
+    let label = matchhub::sources::fpl::status_label(status, chance);
+    if label.is_empty() {
+        return;
+    }
+    let c = if status == "d" { RATING_MID } else { RATING_LOW };
+    let g = ui.painter().layout_no_wrap(label.clone(), semi(11.0), c);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 14.0, 20.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, if status == "d" { 38 } else { 20 }));
+    ui.painter().galley(egui::pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0), g, c);
+    let _ = resp;
+}
+
+/// Availability pill drawn straight onto a row: returns its width, 0 when the player is available.
+pub fn paint_status(p: &egui::Painter, left_center: egui::Pos2, status: &str, chance: Option<u8>) -> f32 {
+    let label = matchhub::sources::fpl::status_label(status, chance);
+    if label.is_empty() {
+        return 0.0;
+    }
+    let c = if status == "d" { RATING_MID } else { RATING_LOW };
+    let g = p.layout_no_wrap(label, semi(10.5), c);
+    let w = g.size().x + 12.0;
+    let rect = egui::Rect::from_min_size(egui::pos2(left_center.x, left_center.y - 9.0), Vec2::new(w, 18.0));
+    p.rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, if status == "d" { 38 } else { 20 }));
+    p.galley(egui::pos2(rect.left() + 6.0, rect.center().y - g.size().y / 2.0), g, c);
+    w
+}
+
 /// Win / draw / loss badge: letter in the result colour on a 15% tint of it.
 pub fn result_badge(ui: &mut Ui, goals_for: u32, goals_against: u32) {
     let (letter, c) = match goals_for.cmp(&goals_against) {
@@ -552,6 +596,15 @@ mod palette_tests {
         // about #223C54: 13% of the accent over the surface
         let c = BG_SELECTED;
         assert!((c.r() as i32 - 0x22).abs() <= 2 && (c.g() as i32 - 0x3C).abs() <= 2 && (c.b() as i32 - 0x54).abs() <= 3, "{c:?}");
+    }
+    #[test]
+    fn fdr_and_status_colours_stay_readable_on_their_tints() {
+        // text colour over its own tint over the surface: at least 3:1 (large, bold, short labels)
+        let over = |c: Color32, a: u8| blend(c, BG_SURFACE, a as u32 * 100 / 255);
+        for (c, a) in [(RATING_HIGH, 56u8), (RATING_HIGH, 30), (RATING_MID, 38), (RATING_LOW, 20)] {
+            assert!(contrast(c, over(c, a)) >= 3.0, "{c:?} on its {a} tint");
+        }
+        assert!(contrast(TEXT_PRIMARY, over(RATING_LOW, 90)) >= 4.5, "the 5 uses light text on the strong tint");
     }
     #[test]
     fn series_a_is_left_and_b_is_right() {

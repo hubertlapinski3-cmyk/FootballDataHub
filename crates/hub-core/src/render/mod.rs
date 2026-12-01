@@ -65,7 +65,7 @@ pub fn all_boards(c: &Ctx, store: &[TeamMatchRow]) -> Vec<Board> {
     use boards3::*;
     let mut v = vec![xg_flow(c)];
     v.extend(goal_origins(c));
-    v.push(win_odds(c));
+    v.push(win_probability(c));
     v.push(set_pieces(c));
     v.push(corridors(c));
     v.push(shot_anatomy(c));

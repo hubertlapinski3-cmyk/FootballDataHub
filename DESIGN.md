@@ -97,7 +97,7 @@ Boards keep the colours they were built with. `library::PALETTE_STAMP` (`steel-s
 
 `style::palette_tests` asserts: TEXT_PRIMARY 7:1 on BG_BASE; TEXT_SECONDARY 4.5:1 on BG_BASE and BG_SURFACE; active chip text 4.5:1 on the accent; light TEXT2 4.5:1 on both light surfaces; win and loss at least 25 apart in L*; BG_SELECTED differs from BG_HOVER and carries TEXT_PRIMARY at 4.5:1; ratings 3:1 on BG_SURFACE. `tests/palette.rs` rejects every previous palette (blue-grey, emerald, violet, peacock) in `#hex`, `0x` and decimal r, g, b form.
 
-Club ids: `scripts/data/tm_clubs.tsv.gz` maps 17,007 Transfermarkt club ids to club names and aliases (from the Reep register, release 2026-11-23.1, CC0, https://reep.football). `fetch_crests.py` resolves names offline and only downloads the images. Rebuild the table from a newer release with `--refresh-table`.
+Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.gz` and `entity_players.tsv.gz` from the Reep register (release 2026-11-23.1, CC0, https://reep.football): canonical clubs and players with WhoScored, Transfermarkt, Opta, FotMob, SofaScore and Understat ids plus aliases. `hub-core/src/entities.rs` is the only resolver every feed goes through; ESPN ids and FPL ids are not in Reep, so FPL matches by Opta code and ESPN by name aliases. `fetch_crests.py` reads the same tables.
 
 ## Tables, team seasons and season compare
 
@@ -107,3 +107,10 @@ Club ids: `scripts/data/tm_clubs.tsv.gz` maps 17,007 Transfermarkt club ids to c
 - Board colours: `theme::BoardColorMode`. `MatchTeamColors` for the Match hub and Viewer (club colours raised to 3.5:1 against BG_SURFACE); `CompareSeries` for Compare boards (`Scene::recoloured`).
 - PPDA: Settings > PPDA definition picks Standard (Trainor 2014, all opponent passes) or Hudl StatsBomb (completed opponent passes only). Both are stored per match, so on-screen numbers follow the setting at once; PPDA board footers name the definition a match was built with.
 - Definitions: `hub-core/src/definitions.rs` holds the vendored metric definitions (PPDA, field tilt, xG, xGOT, progressive passes, line-breaking, high regains and more) used by the Compare tooltips and the lines under the rows.
+
+## External feeds, history and guardrails
+
+- Hard invariants: nothing dated before 2000-01-01 (`catalog::DATA_FLOOR`) and no betting or odds data in structs, caches, fixtures or UI strings. `hub-core/tests/guardrails.rs` scans sources and fixtures for both.
+- History: Settings > Historical seasons imports football-data.co.uk season files from 2000-01 with a column allowlist; rows are box scores (`Capability::BoxScoreOnly`) kept in a separate gz file and merged in memory. xG, xGD, PPDA and field tilt read a dash where no event data exists. The season picker on Tables selects any imported season.
+- Upcoming fixtures: ESPN scoreboard and standings, pulled only when the weekly update button is pressed, shown as a card on Home and on Team Season with crests, local kickoff time and Preview in Compare (opens Compare > Season with both clubs).
+- FPL: Fixture Difficulty Rating as `style::fdr_badge` (1 and 2 green, 3 amber, 4 and 5 red, 5 on a stronger tint) and availability as `style::status_badge` (red injured, suspended or out; amber doubtful) on Premier League Scout rows and cards.

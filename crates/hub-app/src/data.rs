@@ -47,8 +47,12 @@ pub struct DataState {
     pub euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
     /// team rows of the season: league tables, team seasons, season comparison (`team_matches.json`)
     pub team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
+    /// ESPN fixtures and standings notes, FPL difficulty and availability: the last pull (`feeds.json`)
+    pub feeds: Option<Arc<matchhub::feeds::Feeds>>,
     /// League table: competition (index into `League::COMPETITIONS`), sort column (`tables::COLUMNS`, `usize::MAX` = league order) and direction
     pub t_league: usize,
+    /// season shown by League tables, Team season and Compare > Season; empty = the current season
+    pub t_season: String,
     pub t_sort: usize,
     pub t_desc: bool,
     pub task: SharedTask,
@@ -73,7 +77,7 @@ pub struct DataState {
     /// today, overridable so the weekly rule can be tested and screenshotted
     pub today: Option<NaiveDate>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
-    team_scenes: std::collections::HashMap<(String, String, String), Arc<matchhub::render::svg::Scene>>,
+    team_scenes: std::collections::HashMap<(String, String, String, String), Arc<matchhub::render::svg::Scene>>,
 }
 
 pub const MINUTES: [f32; 3] = [270.0, 450.0, 900.0];
@@ -93,7 +97,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, t_league: 0, t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default(), team_scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default(), team_scenes: Default::default() };
         d.reload();
         d
     }
@@ -102,7 +106,8 @@ impl DataState {
         self.catalog = self.store.load_catalog().map(Arc::new);
         self.index = self.store.load_scout().map(Arc::new);
         self.euro_index = League::EUROPEAN.iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
-        self.team_rows = self.store.load_team_matches().map(Arc::new);
+        self.team_rows = self.store.load_team_matches_all().map(Arc::new);
+        self.feeds = self.store.load_feeds().map(Arc::new);
         self.scenes.clear();
         self.team_scenes.clear();
         crate::library::set_scout(self.index.clone());
@@ -122,18 +127,26 @@ impl DataState {
         self.scenes.entry((comp, row.id)).or_insert_with(|| Arc::new(matchhub::render::scout::scout_scene(row, ix, accent))).clone()
     }
     /// The aggregate boards of a club's season (xG for and against, average positions), built once per club and colour.
-    pub fn team_boards(&mut self, league: &str, team: &str, colour: &str) -> Option<Arc<matchhub::render::svg::Scene>> {
+    /// The season shown by the table screens: the chosen one, else the current season of the team rows.
+    pub fn season(&self) -> String {
+        if !self.t_season.is_empty() {
+            return self.t_season.clone();
+        }
+        self.team_rows.as_ref().map(|t| t.season.clone()).unwrap_or_default()
+    }
+    pub fn team_boards(&mut self, season: &str, league: &str, team: &str, colour: &str) -> Option<Arc<matchhub::render::svg::Scene>> {
         let rows = self.team_rows.clone()?;
-        let key = (league.to_string(), team.to_string(), colour.to_string());
+        let key = (season.to_string(), league.to_string(), team.to_string(), colour.to_string());
         if let Some(sc) = self.team_scenes.get(&key) {
             return Some(sc.clone());
         }
-        let log = matchhub::tables::match_log(&rows.rows, league, team);
+        let log = matchhub::tables::match_log(&rows.rows, season, league, team);
         if log.is_empty() {
             return None;
         }
         let ix = self.index.clone();
-        let players: Vec<&ScoutPlayerRow> = ix.as_ref().map(|i| i.players.iter().filter(|p| p.team == team).collect()).unwrap_or_default();
+        // squad positions exist for the season of the scouting index only
+        let players: Vec<&ScoutPlayerRow> = if season == rows.season { ix.as_ref().map(|i| i.players.iter().filter(|p| p.team == team).collect()).unwrap_or_default() } else { vec![] };
         let sc = Arc::new(matchhub::render::team::team_boards(team, &log, &players, colour));
         self.team_scenes.insert(key, sc.clone());
         Some(sc)
@@ -248,6 +261,33 @@ pub fn weekly_download(
     let european = [0, 1, 2].map(|i| now(&batch.european_of(League::EUROPEAN[i])));
     let s = WeeklySummary { league: now(&batch.league), european, failed: rep.failed.len(), cancelled: rep.cancelled };
     Ok(s)
+}
+
+/// The feeds pull of the weekly update (ESPN fixtures and standings notes, FPL difficulty and availability). It runs only
+/// when the person presses the update button; a failed feed is reported in the summary and never stops the update.
+pub fn pull_feeds(store: &CatalogStore, today: NaiveDate, task: &Arc<Mutex<Task>>, ctx: &egui::Context) -> String {
+    let mut fetch = |url: &str| matchhub::net::get(url, &[("Accept", "application/json")], 30);
+    let t2 = task.clone();
+    let c2 = ctx.clone();
+    let (feeds, rep) = matchhub::feeds::pull(today, true, &mut fetch, &mut |done, total, what| {
+        let mut t = t2.lock().unwrap();
+        t.done = done;
+        t.total = total;
+        t.label = what.to_string();
+        c2.request_repaint();
+        !t.cancel
+    });
+    if rep.cancelled {
+        return "feeds stopped".into();
+    }
+    // keep the previous pull when nothing came back at all
+    if feeds.fixtures.is_empty() && feeds.fpl.is_none() && store.load_feeds().is_some() {
+        return rep.line();
+    }
+    match store.save_feeds(&feeds) {
+        Ok(()) => rep.line(),
+        Err(e) => format!("feeds not saved: {e}"),
+    }
 }
 
 impl App {
@@ -369,11 +409,12 @@ impl App {
             let root = self.root.clone();
             std::thread::spawn(move || {
                 let r = crate::local_ingest::run(&root, &task, &ctx);
+                let feeds = if matches!(&r, Ok(s) if !s.cancelled) { Some(pull_feeds(&store, today, &task, &ctx)) } else { None };
                 let mut t = task.lock().unwrap();
                 t.running = false;
                 match r {
                     Ok(summary) => {
-                        t.summary = Some(summary.line());
+                        t.summary = Some(match feeds { Some(f) => format!("{} · {f}", summary.line()), None => summary.line() });
                         t.reload = true;
                         t.weekly_done = !summary.cancelled;
                     }
@@ -400,11 +441,12 @@ impl App {
                 c2.request_repaint();
                 !t.cancel
             });
+            let feeds = if matches!(&r, Ok(s) if !s.cancelled) { Some(pull_feeds(&store, today, &task, &ctx)) } else { None };
             let mut t = task.lock().unwrap();
             t.running = false;
             match r {
                 Ok(s) => {
-                    t.summary = Some(s.line());
+                    t.summary = Some(match feeds { Some(f) => format!("{} · {f}", s.line()), None => s.line() });
                     t.reload = true;
                     t.weekly_done = !s.cancelled;
                 }
