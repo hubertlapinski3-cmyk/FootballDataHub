@@ -2,8 +2,10 @@
 
 pub mod browse;
 mod scout;
+mod fantasy;
 mod tables;
 mod upcoming;
+pub use fantasy::FantasyUi;
 pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
 mod viewer;
@@ -136,11 +138,12 @@ impl App {
             Screen::Home | Screen::Onboarding => 0,
             Screen::Matches | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
             Screen::Scout | Screen::ScoutPlayer(_) => 2,
-            Screen::Table | Screen::Team { .. } => 3,
-            Screen::Compare => 4,
-            Screen::Settings => 5,
+            Screen::Fantasy => 3,
+            Screen::Table | Screen::Team { .. } => 4,
+            Screen::Compare => 5,
+            Screen::Settings => 6,
         };
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         let mut y = rect.top() + 96.0;
         for (i, (label, icon, target)) in items.iter().enumerate() {
             let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 48.0));

@@ -4,6 +4,7 @@
 pub mod cancel;
 pub mod crests;
 pub mod entities;
+pub mod fantasy;
 pub mod feeds;
 pub mod definitions;
 pub mod catalog;

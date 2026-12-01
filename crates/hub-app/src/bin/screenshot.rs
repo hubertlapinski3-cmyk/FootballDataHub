@@ -329,6 +329,88 @@ fn main() {
         let players = pls.iter().zip(status).map(|(p, (st, ch, news))| FplPlayer { name: p.name.clone(), web_name: p.short.clone(), team: p.team.clone(), club: String::new(), status: st.into(), chance: ch, news: news.into(), whoscored: Some(p.id) }).collect();
         h.app.data.feeds = Some(std::sync::Arc::new(matchhub::feeds::Feeds { version: 1, pulled_at: "2026-12-01T08:00:00Z".into(), fixtures, notes: vec![], fpl: Some(FplData { fixtures: fpl, players }), espn_ids: Default::default() }));
     }
+    // Fantasy: synthetic Bundesliga players (the sample clubs are invented) and three matchdays of fixtures
+    {
+        use matchhub::fantasy::{self as fx, Src};
+        use matchhub::sources::espn::Fixture;
+        let ix0 = h.app.data.index.clone().unwrap();
+        let mut teams: Vec<String> = ix0.players.iter().filter(|p| p.league == "bundesliga").map(|p| p.team.clone()).collect();
+        teams.sort();
+        teams.dedup();
+        let club = |t: &str| matchhub::entities::entities().club_key(t, Some("Germany"));
+        let mut fixtures = h.app.data.feeds.as_ref().map(|f| f.fixtures.clone()).unwrap_or_default();
+        for round in 0..3usize {
+            for k in 0..teams.len() / 2 {
+                let (a, b) = (&teams[(k + round) % teams.len()], &teams[(teams.len() - 1 - k + round * 2) % teams.len()]);
+                if a == b {
+                    continue;
+                }
+                let (a, b) = if round % 2 == 0 { (a, b) } else { (b, a) };
+                fixtures.push(Fixture { id: format!("g{round}{k}"), league: "bundesliga".into(), competition: "Bundesliga".into(), kickoff: format!("2026-12-{:02}T{}Z", 5 + round * 7, ["14:30", "17:30", "19:30"][k % 3]), home: a.clone(), away: b.clone(), home_id: String::new(), away_id: String::new(), home_club: club(a), away_club: club(b) });
+            }
+        }
+        fixtures.sort_by(|a, b| a.kickoff.cmp(&b.kickoff));
+        let mut feeds = (**h.app.data.feeds.as_ref().unwrap()).clone();
+        feeds.fixtures = fixtures;
+        h.app.data.feeds = Some(std::sync::Arc::new(feeds));
+        let mut players = vec![];
+        for (n, p) in ix0.players.iter().filter(|p| p.league == "bundesliga" && p.minutes >= 90.0).enumerate() {
+            let pos = match p.role { Some(matchhub::catalog::ScoutRole::GK) => fx::Pos::GK, Some(matchhub::catalog::ScoutRole::CB) | Some(matchhub::catalog::ScoutRole::FB) => fx::Pos::DEF, Some(matchhub::catalog::ScoutRole::FW) | Some(matchhub::catalog::ScoutRole::W) => fx::Pos::FOR, _ => fx::Pos::MID };
+            let apps = (p.minutes / 90.0).ceil().max(1.0) as u32 * 3;
+            let mut t: fx::Tally = [0; Src::COUNT];
+            let k = |a: u64| ((p.id.wrapping_mul(2654435761).wrapping_add(a * 40503)) % 7) as u32;
+            t[Src::PlayingTime as usize] = apps;
+            t[Src::TeamGoal as usize] = apps * (1 + k(1) / 4);
+            t[Src::CleanSheet as usize] = k(2) / 3 + 1;
+            t[Src::GoalConceded as usize] = apps + k(3);
+            t[Src::Recovery as usize] = apps * (2 + k(4));
+            t[Src::GroundDuel as usize] = apps * (1 + k(5) / 2);
+            t[Src::FinalThirdPass as usize] = apps * (6 + k(6) * 2);
+            t[Src::MiddleThirdPass as usize] = apps * (12 + k(7));
+            t[Src::MisplacedPass as usize] = apps * (4 + k(8));
+            t[Src::AerialWon as usize] = apps * (k(9) / 2 + 1);
+            t[Src::AerialLost as usize] = apps * (k(10) / 3 + 1);
+            t[Src::Dribble as usize] = apps * (k(11) / 3);
+            t[Src::InterceptBox as usize] = apps * (k(12) / 4);
+            t[Src::InterceptOutside as usize] = apps * (k(13) / 3);
+            let att = matches!(pos, fx::Pos::FOR | fx::Pos::MID) as u32;
+            t[Src::ShotOnTarget as usize] = att * apps * (1 + k(14) / 3) / 2;
+            t[Src::ShotOffTarget as usize] = att * apps * (1 + k(15) / 3) / 2;
+            t[Src::Goal as usize] = att * (k(16) / 3 + (pos == fx::Pos::FOR) as u32);
+            t[Src::DirectAssist as usize] = att * (k(17) / 3);
+            t[Src::ShotAssist as usize] = att * apps * (k(18) / 4) / 2;
+            t[Src::BigChanceMissed as usize] = att * (k(19) / 3);
+            t[Src::Cross as usize] = apps * (k(20) / 3);
+            let mut ps = fx::PlayerSeason { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), club: club(&p.team), pos, matches: apps / 3, minutes: p.minutes as f64 * 3.0, tally: t, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
+            ps.total = fx::points_of(&ps.tally, pos);
+            let per = ps.total as f64 / ps.matches.max(1) as f64;
+            ps.log = (0..5).map(|i| (format!("2026-1{}-0{}", i / 5, i + 1), (per * (0.7 + 0.15 * ((i as u64 + n as u64) % 5) as f64)) as i32)).collect();
+            fx::finish(&mut ps);
+            players.push(ps);
+        }
+        let strengths = teams.iter().enumerate().map(|(i, t)| (club(t), fx::Strength { matches: 10, xg_90: 1.0 + 0.18 * i as f64, xga_90: 2.0 - 0.17 * i as f64 })).collect();
+        h.app.fantasy_set(players, strengths, 60);
+        h.app.fantasy.min_minutes = 270.0;
+        h.app.fantasy.keep_loaded = true;
+        let ids: Vec<u64> = h.app.fantasy.load.lock().unwrap().players.iter().map(|p| p.id).collect();
+        for id in ids {
+            h.app.fantasy.keep.prices.insert(id, 4.0 + (id % 9) as f32 * 0.6);
+        }
+        let top: Vec<u64> = h.app.fantasy.load.lock().unwrap().players.iter().take(3).map(|p| p.id).collect();
+        h.app.fantasy.keep.shortlist = top.clone();
+        h.app.fantasy.selected = top.first().copied();
+        h.app.stack = vec![Screen::Home, Screen::Fantasy];
+        h.shot("/tmp/shots/fantasy_warmup.png", 0.0);
+        // the best buy is selected and a squad of shortlisted players fills the drawer
+        let mut best: Vec<_> = h.app.fantasy.rated.iter().map(|p| (p.buy_score, p.id, p.pos)).collect();
+        best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        h.app.fantasy.selected = best.first().map(|b| b.1);
+        h.app.fantasy.keep.shortlist = best.iter().take(4).map(|b| b.1).collect();
+        h.app.fantasy.keep.squad = best.iter().take(9).map(|b| b.1).collect();
+        h.app.fantasy.keep.stars = best.iter().take(2).map(|b| b.1).collect();
+        h.shot(&o("27_fantasy_best_buys.png"), 0.0);
+        h.app.stack = vec![Screen::Home];
+    }
     h.app.stack = vec![Screen::Home];
     h.shot(&o("28_home_upcoming.png"), 0.0);
     h.app.data.scout_on = true;

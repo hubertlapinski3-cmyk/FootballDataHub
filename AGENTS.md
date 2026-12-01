@@ -71,6 +71,8 @@ request through `net`, and never retry a 403 or 429.
 | `sources/espn.rs`, `sources/fpl.rs`, `feeds.rs`, `crates/hub-app/src/screens/upcoming.rs` | ESPN fixtures and standings notes, FPL difficulty and availability, the user-triggered pull and the Upcoming fixtures card |
 | `crates/hub-core/tests/{football_data,feeds,metric_reference,guardrails}.rs` | Offline tests: importer, feeds, metric definitions (PPDA variants, field tilt, xT, progressive), no-odds and 2000 floor scans |
 
+| `crates/hub-core/src/fantasy.rs`, `crates/hub-app/src/screens/fantasy.rs`, `tests/fantasy.rs` | Bundesliga Fantasy Manager 2026/27: point matrix, scorer, buy score, Stars, squad rules, Auto-11, and the Fantasy screen |
+
 Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live network access to these hosts from the cloud sandbox: every feed is tested with fixtures.
 
 ## League data (seven leagues)

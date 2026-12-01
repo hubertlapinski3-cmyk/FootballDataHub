@@ -33,6 +33,8 @@ pub enum Screen {
     ScoutPlayer(u64),
     /// League tables of the competitions
     Table,
+    /// Fantasy scouting: Bundesliga Fantasy Manager points, buys, squad
+    Fantasy,
     /// A club's season in one competition: summary, match log, aggregate boards
     Team { league: String, team: String },
     Compare,
@@ -41,7 +43,7 @@ pub enum Screen {
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Table | Screen::Team { .. } | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Table | Screen::Team { .. } | Screen::Compare)
     }
 }
 
@@ -159,6 +161,7 @@ pub struct App {
     pub data: data::DataState,
     pub crest_job: crest_fetch::Shared,
     pub history_job: history_fetch::Shared,
+    pub fantasy: screens::FantasyUi,
     /// Compare boards recoloured to the series colours, by (scene file, slot)
     pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
     /// window class of this frame: Compact (phone), Regular or Wide (computer)
@@ -227,6 +230,7 @@ impl App {
             crest_tex: Default::default(),
             crest_job: Default::default(),
             history_job: Default::default(),
+            fantasy: Default::default(),
             series_scenes: Default::default(),
             last_dark: None,
             #[cfg(target_os = "android")]
@@ -330,6 +334,10 @@ impl App {
             style::apply_visuals(&ctx, dark);
             self.last_dark = Some(dark);
         }
+        // Cmd or Ctrl + Shift + F opens Fantasy
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) && scr != Screen::Fantasy {
+            self.tab(Screen::Fantasy);
+        }
         // Android back button / desktop Escape
         if ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)) && self.stack.len() > 1 {
             self.back();
@@ -403,6 +411,7 @@ impl App {
                 Screen::Scout => self.scout_screen(&mut child),
                 Screen::ScoutPlayer(id) => self.scout_player(&mut child, id),
                 Screen::Table => self.table_screen(&mut child),
+                Screen::Fantasy => self.fantasy_screen(&mut child),
                 Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),

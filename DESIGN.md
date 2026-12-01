@@ -114,3 +114,8 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
 - History: Settings > Historical seasons imports football-data.co.uk season files from 2000-01 with a column allowlist; rows are box scores (`Capability::BoxScoreOnly`) kept in a separate gz file and merged in memory. xG, xGD, PPDA and field tilt read a dash where no event data exists. The season picker on Tables selects any imported season.
 - Upcoming fixtures: ESPN scoreboard and standings, pulled only when the weekly update button is pressed, shown as a card on Home and on Team Season with crests, local kickoff time and Preview in Compare (opens Compare > Season with both clubs).
 - FPL: Fixture Difficulty Rating as `style::fdr_badge` (1 and 2 green, 3 amber, 4 and 5 red, 5 on a stronger tint) and availability as `style::status_badge` (red injured, suspended or out; amber doubtful) on Premier League Scout rows and cards.
+
+## Fantasy
+
+- Screen `screens/fantasy.rs` (sidebar item, Cmd or Ctrl + Shift + F): position chips, club dropdown (clubs keyed through `entities`), minimum minutes slider, sort selector; three Star player cards on BG_SURFACE with crest, projected points at 1.5x and the next opponent; the Best Buys table (zebra rows, position pill, next three opponents, Pts / 90, Floor, Ceiling, editable price in millions, buy score badge on a 15% tint of the rating colour, shortlist toggle); a point-source panel and the squad drawer with the automatic eleven. Wide windows put the panel beside the table, narrower ones below it.
+- Engine `hub-core/src/fantasy.rs`: the 2026/27 position-scaled matrix, the match scorer, floor and ceiling per 90, the buy score and the squad rules. Prices, shortlist, squad and Stars persist in `fantasy.json` of the data folder.

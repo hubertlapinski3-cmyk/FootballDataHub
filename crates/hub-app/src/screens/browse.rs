@@ -1384,6 +1384,11 @@ pub fn draw_icon_col(ui: &Ui, r: egui::Rect, kind: &str, colr: Color32) {
             p.circle_stroke(egui::pos2(c.x - 2.0, c.y - 2.0), 7.0, st);
             p.line_segment([egui::pos2(c.x + 3.0, c.y + 3.0), egui::pos2(r.right() - 3.0, r.bottom() - 3.0)], st);
         }
+        "star" => {
+            // five-point star
+            let pts: Vec<egui::Pos2> = (0..10).map(|i| { let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0; c + Vec2::angled(a) * if i % 2 == 0 { 11.0 } else { 4.8 } }).collect();
+            p.add(egui::Shape::closed_line(pts, st));
+        }
         "grid" => {
             for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
                 let a = egui::pos2(r.left() + 3.0 + dx * 12.0, r.top() + 3.0 + dy * 12.0);
