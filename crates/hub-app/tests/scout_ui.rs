@@ -258,3 +258,51 @@ fn fetch_on_this_mac_reports_what_is_missing_and_builds_the_fetch_command() {
     }
     assert!(args[0].ends_with("ingest_leagues.py") && args.iter().any(|a| a.ends_with("ingest/raw")));
 }
+
+fn run_size(app: &mut App, ctx: &egui::Context, w: f32, h: f32, frames: usize) {
+    for _ in 0..frames {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        out.textures_delta.clear();
+    }
+}
+
+#[test]
+fn every_screen_renders_at_macbook_window_sizes_and_picks_the_right_class() {
+    use hub_app::layout::Class;
+    let (mut app, ctx) = app_with_fixture("macbook");
+    hub_app::library::build_match(&app.root, hub_app::library::Source::Sample, false, None, None, Default::default()).unwrap();
+    app.lib.reload();
+    app.prefs.relay_repo = "owner/repo".into();
+    app.data.today = Some(day("2026-12-01"));
+    app.prefs.last_weekly = "2026-11-24".into();
+    let ix = app.data.index.clone().unwrap();
+    let fw = ix.players.iter().find(|p| p.role == Some(ScoutRole::FW) && p.minutes >= 270.0).unwrap().id;
+    let pid = app.lib.entries[0].s.players[0].id;
+    // the default scaled windows of the 14, 16, 13 and 15 inch MacBook Pro, a half-width window, a phone
+    for (w, h, class) in [(1512.0, 982.0, Class::Wide), (1728.0, 1117.0, Class::Wide), (1280.0, 800.0, Class::Wide), (1440.0, 900.0, Class::Wide), (900.0, 700.0, Class::Regular), (412.0, 915.0, Class::Compact)] {
+        let screens = vec![Screen::Home, Screen::Matches, Screen::Scout, Screen::Compare, Screen::Settings, Screen::Hub(0), Screen::Report(0), Screen::Players(0), Screen::Player { m: 0, id: pid }, Screen::Viewer { m: 0, board: "08_box_entries_home".into() }, Screen::ScoutPlayer(fw)];
+        for s in screens {
+            app.stack = vec![Screen::Home, s.clone()];
+            run_size(&mut app, &ctx, w, h, 3);
+            assert_eq!(app.class, class, "{w}x{h} {s:?}");
+        }
+        // league strips, the scout in a UEFA competition, both compare modes
+        for league in [1usize, 9, 10, 11] {
+            app.data.league = league;
+            app.stack = vec![Screen::Home, Screen::Matches];
+            run_size(&mut app, &ctx, w, h, 2);
+        }
+        app.data.league = 0;
+        app.data.s_league = 10;
+        app.stack = vec![Screen::Home, Screen::Scout];
+        run_size(&mut app, &ctx, w, h, 2);
+        app.data.s_league = 0;
+        for players in [false, true] {
+            app.compare.players_mode = players;
+            app.compare.pl_left = Some((SCOUT_KEY, fw));
+            app.stack = vec![Screen::Home, Screen::Compare];
+            run_size(&mut app, &ctx, w, h, 2);
+        }
+    }
+}

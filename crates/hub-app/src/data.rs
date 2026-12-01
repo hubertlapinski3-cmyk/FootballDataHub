@@ -74,6 +74,8 @@ pub const MINUTES: [f32; 3] = [270.0, 450.0, 900.0];
 pub const MINUTES_EURO: [f32; 3] = [90.0, 180.0, 270.0];
 /// Leaderboard columns: header, metric label in the index.
 pub const COLUMNS: [(&str, &str); 4] = [("xG/90", "xG"), ("xA/90", "Inferred xA"), ("Prog/90", "Progressive actions"), ("VAEP/90", "VAEP")];
+/// A computer window has room for more: the first four are the phone's columns.
+pub const COLUMNS_WIDE: [(&str, &str); 8] = [("xG/90", "xG"), ("xA/90", "Inferred xA"), ("Prog/90", "Progressive actions"), ("VAEP/90", "VAEP"), ("Shots/90", "Shots"), ("Take-ons/90", "Take-ons won"), ("Recov./90", "Recoveries"), ("Aerials/90", "Aerials won")];
 
 /// Where the store lives: the download cache, or the folder a local ingest writes the data branch layout into.
 pub fn store_dir(root: &std::path::Path, mode: &str) -> std::path::PathBuf {
@@ -153,7 +155,7 @@ impl DataState {
             .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q))
             .cloned()
             .collect();
-        let label = COLUMNS[self.s_sort.min(COLUMNS.len() - 1)].1;
+        let label = COLUMNS_WIDE[self.s_sort.min(COLUMNS_WIDE.len() - 1)].1;
         v.sort_by(|a, b| {
             let o = a.value(label).partial_cmp(&b.value(label)).unwrap_or(std::cmp::Ordering::Equal);
             (if self.s_desc { o.reverse() } else { o }).then(a.id.cmp(&b.id))

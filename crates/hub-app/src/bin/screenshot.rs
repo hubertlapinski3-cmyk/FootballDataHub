@@ -199,7 +199,17 @@ fn main() {
         }
         app.lib.reload();
     }
-    let w: f32 = std::env::var("SHOT_W").ok().and_then(|v| v.parse().ok()).unwrap_or(412.0);
+    // SHOT_PRESET: a MacBook window in points (rendered at 2x, so the PNG has the panel's native pixels):
+    // mbp14 1512x982 (3024x1964), mbp16 1728x1117 (3456x2234), mbp13 1280x800 (2560x1600), mbp15 1440x900 (2880x1800)
+    let (pw, ph): (Option<f32>, Option<f32>) = match std::env::var("SHOT_PRESET").as_deref() {
+        Ok("mbp14") => (Some(1512.0), Some(982.0)),
+        Ok("mbp16") => (Some(1728.0), Some(1117.0)),
+        Ok("mbp13") => (Some(1280.0), Some(800.0)),
+        Ok("mbp15") => (Some(1440.0), Some(900.0)),
+        _ => (None, None),
+    };
+    let w: f32 = pw.unwrap_or_else(|| std::env::var("SHOT_W").ok().and_then(|v| v.parse().ok()).unwrap_or(412.0));
+    let shot_h: f32 = ph.unwrap_or_else(|| std::env::var("SHOT_H").ok().and_then(|v| v.parse().ok()).unwrap_or(915.0));
     let mut app = app;
     if let Ok(t) = std::env::var("THEME") {
         app.prefs.theme = t;
@@ -207,7 +217,7 @@ fn main() {
     if let Some(t) = std::env::var("TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
         app.prefs.text_scale = t;
     }
-    let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, 915.0), ppp: 2.0 };
+    let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, shot_h), ppp: 2.0 };
     let o = |n: &str| out.join(n).display().to_string();
     let sample = h.app.lib.entries.iter().position(|e| e.s.source == "statsbomb").unwrap_or(0);
 

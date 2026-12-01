@@ -12,7 +12,32 @@ fn canvas_h_hint(window_h: f32) -> f32 {
 }
 
 impl App {
+    /// The viewer: full window on a phone; on a computer the board on the left and a docked inspector on the right.
     pub fn board_viewer(&mut self, ui: &mut Ui, m: usize, board: &str) {
+        if self.class == crate::layout::Class::Compact || m >= self.lib.entries.len() {
+            return self.board_viewer_inner(ui, m, board);
+        }
+        let full = ui.max_rect();
+        let (insp_w, gap) = (360.0f32.min(full.width() * 0.4), 24.0);
+        let left = Rect::from_min_max(full.min, egui::pos2(full.right() - insp_w - gap, full.bottom()));
+        let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(left));
+        self.board_viewer_inner(&mut lui, m, board);
+        // inspector: how to read the board and where its numbers come from
+        let how = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.how.clone()).unwrap_or_default();
+        let panel = Rect::from_min_max(egui::pos2(full.right() - insp_w, full.top() + 8.0), egui::pos2(full.right(), full.bottom() - 8.0));
+        ui.painter().rect_filled(panel, 20.0, ROOM_CARD);
+        let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink(18.0)));
+        pui.label(RichText::new("Inspector").font(head(22.0)).color(WHITE));
+        pui.add_space(6.0);
+        ScrollArea::vertical().id_salt("inspector").show(&mut pui, |ui| {
+            ui.set_width(panel.width() - 40.0);
+            let p = self.lib.entries[m].dir.join("boards").join(format!("{board}.manifest.json"));
+            let v: serde_json::Value = std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            Self::manifest_body(ui, board, &v, &how, true);
+        });
+    }
+
+    fn board_viewer_inner(&mut self, ui: &mut Ui, m: usize, board: &str) {
         if m >= self.lib.entries.len() {
             self.go_home();
             return;
@@ -23,6 +48,7 @@ impl App {
             return;
         };
         let full = ui.max_rect();
+        let docked = self.class != crate::layout::Class::Compact;
         // Fit / Fill only when it changes the view meaningfully: a whole-fit board that fills the width already
         let fill_zoom = (canvas_h_hint(ui.max_rect().height()) / (ui.max_rect().width() * (meta.height / meta.width) as f32)).clamp(1.0, 3.0);
         let show_fill = (meta.height / meta.width) < 1.1 && (fill_zoom > 1.15 || self.viewer.zoom > 1.01);
@@ -104,7 +130,7 @@ impl App {
         self.exclusion = Some(canvas);
         let aspect = (meta.height / meta.width) as f32;
         // portrait boards fit the width and scroll; landscape boards fit whole
-        let fit_w = if aspect > 1.1 { canvas.width() } else { canvas.width().min(canvas.height() / aspect) };
+        let fit_w = if aspect > 1.1 { canvas.width().min(if docked { 760.0 } else { f32::MAX }) } else { canvas.width().min(canvas.height() / aspect) };
         let dt = ui.input(|i| i.stable_dt).clamp(0.001, 0.05);
         let ctx = ui.ctx().clone();
         let fits_whole = aspect <= 1.1;
@@ -267,7 +293,7 @@ impl App {
             }
         }
         // ---- provenance sheet
-        if self.viewer.show_manifest {
+        if self.viewer.show_manifest && !docked {
             self.manifest_sheet(ui, m, board, full, &meta.how);
         }
         if self.viewer.show_export {
@@ -292,6 +318,12 @@ impl App {
             });
         });
         ScrollArea::vertical().id_salt("manifest").show(&mut su, |ui| {
+            Self::manifest_body(ui, board, &v, how, false);
+        });
+    }
+
+    /// Provenance, models and checks of one board; `docked` words the gesture hint for a pointer.
+    fn manifest_body(ui: &mut Ui, board: &str, v: &serde_json::Value, how: &str, docked: bool) {
             let row = |ui: &mut Ui, k: &str, val: String| {
                 ui.label(RichText::new(sentence(k)).font(bold(12.0)).color(DARK_TEXT2));
                 ui.label(RichText::new(val).font(body(13.0)).color(WHITE));
@@ -299,7 +331,7 @@ impl App {
             if !how.is_empty() {
                 ui.label(RichText::new("How to read").font(bold(12.0)).color(DARK_TEXT2));
                 ui.label(RichText::new(how).font(body(14.0)).color(WHITE));
-                ui.label(RichText::new("Pinch to zoom, tap a mark for details, tap a legend entry to hide it").font(body(12.0)).color(SECONDARY));
+                ui.label(RichText::new(if docked { "Scroll or pinch to zoom, click a mark for details, click a legend entry to hide it" } else { "Pinch to zoom, tap a mark for details, tap a legend entry to hide it" }).font(body(12.0)).color(SECONDARY));
                 ui.add_space(8.0);
             }
             row(ui, "board", v["board"].as_str().unwrap_or(board).to_string());
@@ -324,7 +356,6 @@ impl App {
                 let ok = c["ok"].as_bool().unwrap_or(false);
                 ui.label(RichText::new(format!("{}: {}: {}", if ok { "Pass" } else { "Fail" }, c["name"].as_str().unwrap_or(""), c["detail"].as_str().unwrap_or(""))).font(body(12.0)).color(if ok { SECONDARY } else { ERROR_ROOM }));
             }
-        });
     }
 
     /// PNG bytes of a board at 2x, rendered from its SVG.

@@ -63,18 +63,15 @@ impl App {
         }));
     }
 
-    // ------------------------------------------------------------------ 2 home
-    pub fn home(&mut self, ui: &mut Ui) {
-        ScrollArea::vertical().id_salt("home").show(ui, |ui| {
-            ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-            egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+    /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
+    fn home_build_panel(&mut self, ui: &mut Ui) {
                 ui.label(RichText::new("Data Hub").font(head(34.0)).color(fg()));
                 ui.label(RichText::new("Paste a WhoScored match ID or URL").font(body(13.5)).color(sub()));
                 let running = self.build.lock().unwrap().running;
                 ui.horizontal_wrapped(|ui| {
                     let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
                     // narrow screens: the field takes the full row and the Paste pill wraps beneath it
-                    let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 8.0 };
+                    let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 16.0 };
                     ui.add(egui::TextEdit::singleline(&mut self.input).hint_text("e.g. 1650630 or https://www.whoscored.com/Matches/…").desired_width(fw.max(80.0)).min_size(Vec2::new(0.0, 48.0)).font(body(15.0)));
                     if let Some(t) = self.paste_pill(ui) {
                         self.input = t.trim().to_string();
@@ -133,6 +130,77 @@ impl App {
                         });
                     });
                 }
+    }
+
+    /// Latest built matches, then the league strip with catalog matches: the right half of a wide Home.
+    fn home_matches_panel(&mut self, ui: &mut Ui, grid: bool) {
+        section_title(ui, "Latest built matches", lt());
+        if self.lib.entries.is_empty() {
+            ui.label(RichText::new("No matches yet. Build one on the left or try the sample.").color(sub()));
+        }
+        let mut open = None;
+        let cols = if grid { crate::layout::columns(ui.available_width(), 340.0, 16.0) } else { 1 };
+        let shown = self.lib.entries.len().min(if grid { 4 } else { 3 });
+        let tw = crate::layout::column_w(ui.available_width(), cols, 16.0) - 32.0;
+        let idx: Vec<usize> = (0..shown).collect();
+        for row in idx.chunks(cols) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for &i in row {
+                    if self.match_card(ui, i, tw) {
+                        open = Some(i);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+        if let Some(i) = open {
+            self.push(Screen::Hub(i));
+        }
+        section_title(ui, "Leagues", lt());
+        self.league_controls(ui, "home", false);
+        if self.data.league != 0 {
+            ui.add_space(8.0);
+            self.remote_list(ui, Some(if grid { 6 } else { 3 }));
+            if ghost(ui, "All matches", lt()) {
+                self.push(Screen::Matches);
+            }
+        }
+    }
+
+    /// Home on a computer: the build panel and the weekly update on the left, matches and leagues on the right.
+    fn home_wide(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical().id_salt("home_wide").show(ui, |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.add_space(8.0);
+            let gap = 32.0;
+            let left_w = (ui.available_width() * 0.38).clamp(340.0, 520.0);
+            let right_w = ui.available_width() - left_w - gap;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left_w);
+                    self.home_build_panel(ui);
+                    self.weekly_card(ui);
+                });
+                ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(right_w);
+                    self.home_matches_panel(ui, true);
+                });
+            });
+            ui.add_space(24.0);
+        });
+    }
+
+    // ------------------------------------------------------------------ 2 home
+    pub fn home(&mut self, ui: &mut Ui) {
+        if self.class != crate::layout::Class::Compact {
+            return self.home_wide(ui);
+        }
+        ScrollArea::vertical().id_salt("home").show(ui, |ui| {
+            ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+                self.home_build_panel(ui);
                 self.weekly_card(ui);
                 section_title(ui, "Latest built matches", lt());
                 if self.lib.entries.is_empty() {
@@ -259,29 +327,41 @@ impl App {
             }
             ScrollArea::vertical().id_salt("matches").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-                for i in 0..self.lib.entries.len() {
-                    let a = self.stagger(i);
-                    ui.set_opacity(a);
-                    let w = ui.available_width() - 34.0;
-                    if self.match_card(ui, i, w) {
-                        open = Some(i);
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{} boards · {}", self.lib.entries[i].s.boards.len(), self.lib.entries[i].s.source)).font(body(12.0)).color(sub()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            // destructive: a second tap confirms, Cancel backs out
-                            if self.confirm_delete == Some(i) {
-                                if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(14.0)).color(WHITE)).fill(ERROR).corner_radius(24).min_size(Vec2::new(0.0, 48.0))).clicked() {
-                                    del = Some(i);
-                                    self.confirm_delete = None;
+                let n = self.lib.entries.len();
+                let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 380.0, 16.0) };
+                let col_w = crate::layout::column_w(ui.available_width(), cols, 16.0);
+                let idx: Vec<usize> = (0..n).collect();
+                for row in idx.chunks(cols) {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 16.0;
+                        for &i in row {
+                            ui.vertical(|ui| {
+                                ui.set_width(col_w);
+                                let a = self.stagger(i);
+                                ui.set_opacity(a);
+                                let w = col_w - 34.0;
+                                if self.match_card(ui, i, w) {
+                                    open = Some(i);
                                 }
-                                if ghost(ui, "Cancel", lt()) {
-                                    self.confirm_delete = None;
-                                }
-                            } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(14.0)).color(if lt() { ERROR_ON_DARK } else { ERROR })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
-                                self.confirm_delete = Some(i);
-                            }
-                        });
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(format!("{} boards · {}", self.lib.entries[i].s.boards.len(), self.lib.entries[i].s.source)).font(body(12.0)).color(sub()));
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        // destructive: a second tap confirms, Cancel backs out
+                                        if self.confirm_delete == Some(i) {
+                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(14.0)).color(WHITE)).fill(ERROR).corner_radius(24).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                                                del = Some(i);
+                                                self.confirm_delete = None;
+                                            }
+                                            if ghost(ui, "Cancel", lt()) {
+                                                self.confirm_delete = None;
+                                            }
+                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(14.0)).color(if lt() { ERROR_ON_DARK } else { ERROR })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
+                                            self.confirm_delete = Some(i);
+                                        }
+                                    });
+                                });
+                            });
+                        }
                     });
                     ui.add_space(8.0);
                 }
@@ -306,6 +386,9 @@ impl App {
             return;
         }
         let e = self.lib.entries[m].clone();
+        if self.class != crate::layout::Class::Compact {
+            return self.hub_wide(ui, m);
+        }
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
             if top_bar(ui, "Match hub", true) {
                 self.back();
@@ -353,6 +436,85 @@ impl App {
                 let w = ui.available_width();
                 // two cards per row; one per row on compact widths or large text so titles stay readable
                 let cols = if w / (text_scale_pct() as f32 / 100.0) >= 300.0 { 2usize } else { 1 };
+                self.hub_boards(ui, m, &e, cols);
+                ui.add_space(24.0);
+            });
+        });
+    }
+
+    /// Match hub on a computer: the match summary and the other tabs on the left, the boards in a grid on the right.
+    fn hub_wide(&mut self, ui: &mut Ui, m: usize) {
+        let e = self.lib.entries[m].clone();
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
+            if top_bar(ui, "Match hub", true) {
+                self.back();
+            }
+            let h = ui.available_height();
+            let gap = 32.0;
+            let left_w = (ui.available_width() * 0.3).clamp(340.0, 440.0);
+            let right_w = ui.available_width() - left_w - gap;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(Vec2::new(left_w, h), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left_w);
+                    ScrollArea::vertical().id_salt("hub_left").max_height(h).show(ui, |ui| {
+                        ui.set_width(left_w - 12.0);
+                        self.match_header(ui, m, "Full match");
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(WHITE));
+                        super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
+                        ui.add_space(4.0);
+                        self.momentum_strip(ui, m, 90.0);
+                        let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
+                        let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])), ("PPDA", format!("{}–{}", f(e.s.ppda[0]), f(e.s.ppda[1])))];
+                        for row in chips.chunks(2) {
+                            ui.horizontal(|ui| {
+                                for (k, v) in row {
+                                    metric_chip(ui, k, v, true);
+                                }
+                            });
+                        }
+                        ui.add_space(12.0);
+                        for (label, which) in [("Open the match report", 0), ("Players of this match", 1), ("Compare the two teams", 2)] {
+                            if ghost(ui, label, true) {
+                                match which {
+                                    0 => self.push(Screen::Report(m)),
+                                    1 => self.push(Screen::Players(m)),
+                                    _ => {
+                                        self.compare.left = Some((m, 0));
+                                        self.compare.right = Some((m, 1));
+                                        self.compare.players_mode = false;
+                                        self.push(Screen::Compare);
+                                    }
+                                }
+                            }
+                        }
+                        if !e.s.fallbacks.is_empty() {
+                            let n = e.s.fallbacks.len();
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(if n == 1 { "Using one fallback source".to_string() } else { format!("Using {n} fallback sources") }).font(body(12.0)).color(DARK_TEXT2));
+                            for f in e.s.fallbacks.iter().take(6) {
+                                ui.label(RichText::new(format!("• {f}")).font(body(11.5)).color(DARK_TEXT2));
+                            }
+                        }
+                    });
+                });
+                ui.allocate_ui_with_layout(Vec2::new(right_w, h), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(right_w);
+                    ScrollArea::vertical().id_salt("hub_boards").max_height(h).show(ui, |ui| {
+                        ui.set_width(right_w - 12.0);
+                        let cols = crate::layout::columns(ui.available_width(), 280.0, 12.0);
+                        self.hub_boards(ui, m, &e, cols);
+                        ui.add_space(24.0);
+                    });
+                });
+            });
+        });
+    }
+
+    /// The board cards by section, `cols` per row.
+    fn hub_boards(&mut self, ui: &mut Ui, m: usize, e: &std::sync::Arc<library::Entry>, cols: usize) {
+        let w = ui.available_width();
                 let tw = (w - 12.0 * (cols as f32 - 1.0)) / cols as f32;
                 let mut open_board: Option<String> = None;
                 let mut tile_i = 0usize;
@@ -394,13 +556,14 @@ impl App {
                 if let Some(b) = open_board {
                     self.push(Screen::Viewer { m, board: b });
                 }
-                ui.add_space(24.0);
-            });
-        });
     }
 
     // ------------------------------------------------------------------ 5 report
     pub fn report(&mut self, ui: &mut Ui, m: usize) {
+        self.in_column(ui, 780.0, |s, ui| s.report_inner(ui, m));
+    }
+
+    fn report_inner(&mut self, ui: &mut Ui, m: usize) {
         if self.report_cache.as_ref().map(|r| r.0) != Some(m) {
             let p = self.lib.entries[m].dir.join("report.json");
             match std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()) {
@@ -451,7 +614,6 @@ impl App {
 
     // ------------------------------------------------------------------ 6 players
     pub fn players(&mut self, ui: &mut Ui, m: usize) {
-        let e = self.lib.entries[m].clone();
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
             if top_bar(ui, "Players", true) {
                 self.back();
@@ -471,7 +633,31 @@ impl App {
             }
             ScrollArea::vertical().id_salt("players").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-                for side in 0..2 {
+                if self.class == crate::layout::Class::Compact {
+                    for side in 0..2 {
+                        self.players_side(ui, m, side);
+                    }
+                } else {
+                    // a computer window: the two squads side by side
+                    let w = (ui.available_width() - 32.0) / 2.0;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 32.0;
+                        for side in 0..2 {
+                            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                                ui.set_width(w);
+                                self.players_side(ui, m, side);
+                            });
+                        }
+                    });
+                }
+                ui.add_space(20.0);
+            });
+        });
+    }
+
+    /// One squad of a match: team name, then a card per player (most minutes first).
+    fn players_side(&mut self, ui: &mut Ui, m: usize, side: usize) {
+        let e = self.lib.entries[m].clone();
                     let col = self.team_col(m, side);
                     ui.add_space(8.0);
                     ui.label(RichText::new(if side == 0 { e.s.home.clone() } else { e.s.away.clone() }).font(head(22.0)).color(col));
@@ -514,13 +700,13 @@ impl App {
                             self.push(Screen::Player { m, id: p.id });
                         }
                     }
-                }
-                ui.add_space(20.0);
-            });
-        });
     }
 
     pub fn player(&mut self, ui: &mut Ui, m: usize, id: u64) {
+        self.in_column(ui, 720.0, |s, ui| s.player_inner(ui, m, id));
+    }
+
+    fn player_inner(&mut self, ui: &mut Ui, m: usize, id: u64) {
         let e = self.lib.entries[m].clone();
         let Some(p) = e.s.players.iter().find(|p| p.id == id).cloned() else {
             self.back();
@@ -580,16 +766,79 @@ impl App {
                     self.compare.players_mode = i == 1;
                 }
                 if self.compare.players_mode {
-                    self.compare_players(ui);
+                    if self.class == crate::layout::Class::Compact {
+                        if let Some(pair) = self.compare_players(ui) {
+                            self.compare_bars(ui, &pair);
+                        }
+                    } else {
+                        // a computer window: pickers, header and radar on the left, the bars on the right
+                        let gap = 32.0;
+                        let w = (ui.available_width() - gap) / 2.0;
+                        let mut pair = None;
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                                ui.set_width(w);
+                                pair = self.compare_players(ui);
+                            });
+                            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                                ui.set_width(w);
+                                if let Some(p) = &pair {
+                                    self.compare_bars(ui, p);
+                                }
+                            });
+                        });
+                    }
                     return;
                 }
+                if self.class != crate::layout::Class::Compact {
+                    // a computer window: the pickers on the left, the comparison on the right, no swipe
+                    self.compare.ran = true;
+                    let (left_w, gap) = (320.0, 28.0);
+                    let right_w = ui.available_width() - left_w - gap;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                            ui.set_width(left_w);
+                            self.compare_team_pickers(ui, &teams);
+                        });
+                        ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                            ui.set_width(right_w);
+                            self.compare_team_results(ui);
+                        });
+                    });
+                    ui.add_space(20.0);
+                    return;
+                }
+                self.compare_team_pickers(ui, &teams);
+                if !self.compare.ran {
+                    ui.add_space(8.0);
+                    egui::Frame::new().fill(ROOM_CARD_HI).corner_radius(24).inner_margin(8).show(ui, |ui| {
+                        ui.spacing_mut().slider_width = ui.available_width() - 20.0;
+                        ui.visuals_mut().selection.bg_fill = SECONDARY_VARIANT;
+                        ui.add(egui::Slider::new(&mut self.compare.swipe, 0.0..=1.0).show_value(false).trailing_fill(true));
+                    });
+                    ui.vertical_centered(|ui| ui.label(RichText::new("Swipe to run →").font(semi(13.0)).color(SECONDARY)));
+                    if self.compare.swipe >= 0.98 {
+                        self.compare.ran = true;
+                    }
+                    return;
+                }
+                self.compare_team_results(ui);
+                ui.add_space(20.0);
+            });
+        });
+    }
+
+    /// Teams compare: the two team pickers and the metric group chips.
+    fn compare_team_pickers(&mut self, ui: &mut Ui, teams: &[(usize, usize, String)]) {
                 for (k, label) in [(0, "Left team"), (1, "Right team")] {
                     let cur = if k == 0 { self.compare.left } else { self.compare.right };
                     let cur_label = teams.iter().find(|t| Some((t.0, t.1)) == cur).map(|t| t.2.clone()).unwrap_or_default();
                     let col = cur.map(|(m, s)| self.team_col(m, s)).unwrap_or(WHITE);
                     ui.label(RichText::new(label).font(bold(12.0)).color(DARK_TEXT2));
                     egui::ComboBox::from_id_salt(("cmp", k)).selected_text(RichText::new(&cur_label).color(col)).width(ui.available_width()).show_ui(ui, |ui| {
-                        for t in &teams {
+                        for t in teams {
                             let sel = Some((t.0, t.1)) == cur;
                             if ui.selectable_label(sel, &t.2).clicked() {
                                 if k == 0 {
@@ -610,19 +859,10 @@ impl App {
                         }
                     }
                 });
-                if !self.compare.ran {
-                    ui.add_space(8.0);
-                    egui::Frame::new().fill(ROOM_CARD_HI).corner_radius(24).inner_margin(8).show(ui, |ui| {
-                        ui.spacing_mut().slider_width = ui.available_width() - 20.0;
-                        ui.visuals_mut().selection.bg_fill = SECONDARY_VARIANT;
-                        ui.add(egui::Slider::new(&mut self.compare.swipe, 0.0..=1.0).show_value(false).trailing_fill(true));
-                    });
-                    ui.vertical_centered(|ui| ui.label(RichText::new("Swipe to run →").font(semi(13.0)).color(SECONDARY)));
-                    if self.compare.swipe >= 0.98 {
-                        self.compare.ran = true;
-                    }
-                    return;
-                }
+    }
+
+    /// Teams compare: the head-to-head rows, bands and shot maps of the picked teams.
+    fn compare_team_results(&mut self, ui: &mut Ui) {
                 let (Some(l), Some(r)) = (self.compare.left, self.compare.right) else { return };
                 let (el, er) = (self.lib.entries[l.0].clone(), self.lib.entries[r.0].clone());
                 let (tl, tr) = (&el.s.teams[l.1], &er.s.teams[r.1]);
@@ -722,9 +962,7 @@ impl App {
                     self.compare.ran = false;
                     self.compare.swipe = 0.0;
                 }
-                ui.add_space(20.0);
-            });
-        });
+        ui.add_space(20.0);
     }
 
     fn open_player_compare(&mut self, m: usize, p: &library::PlayerMeta) {
@@ -738,7 +976,8 @@ impl App {
     }
 
     /// Two players side by side: pickers, a dual profile radar and grouped comparison bars.
-    fn compare_players(&mut self, ui: &mut Ui) {
+    /// The pickers, header and radar; returns what the bars need.
+    fn compare_players(&mut self, ui: &mut Ui) -> Option<CmpPair> {
         use super::scout::SCOUT_KEY;
         let ix = self.data.index.clone();
         let all: Vec<(usize, library::PlayerMeta)> = self.lib.entries.iter().enumerate().flat_map(|(m, e)| e.s.players.iter().map(move |p| (m, p.clone()))).collect();
@@ -799,7 +1038,7 @@ impl App {
                 }
             });
         }
-        let (Some(l), Some(r)) = (find(self.compare.pl_left), find(self.compare.pl_right)) else { return };
+        let (Some(l), Some(r)) = (find(self.compare.pl_left), find(self.compare.pl_right)) else { return None };
         // team colours for match players; league players take the two accents
         let colour = |s: &CmpSrc, slot: usize| match s {
             CmpSrc::Match(m, p) => self.team_col(*m, p.side),
@@ -821,14 +1060,20 @@ impl App {
         };
         section_title(ui, if pct_mode { "Role percentile per 90" } else { "Profile per 90 minutes" }, true);
         dual_radar(ui, [&format!("{} · {}", pl.short, pl.role_text), &format!("{} · {}", pr.short, pr.role_text)], fa, fb, cl, cr);
-        let both_match = matches!((&l, &r), (CmpSrc::Match(..), CmpSrc::Match(..)));
+        Some(CmpPair { l, r, pl, pr, cl, cr })
+    }
+
+    /// Players compare: the three groups of opposing bars.
+    fn compare_bars(&mut self, ui: &mut Ui, pair: &CmpPair) {
+        let (l, r, pl, pr, cl, cr) = (&pair.l, &pair.r, &pair.pl, &pair.pr, pair.cl, pair.cr);
+        let both_match = matches!((l, r), (CmpSrc::Match(..), CmpSrc::Match(..)));
         if !both_match {
             ui.label(RichText::new("All figures are per 90 minutes").font(body(12.0)).color(DARK_TEXT2));
         }
         let groups = ["Attacking & Shooting", "Passing & Progression", "Involvement & Defending"];
         for (g, name) in groups.iter().enumerate() {
             section_title(ui, name, true);
-            let rows = match (&l, &r) {
+            let rows = match (l, r) {
                 (CmpSrc::Match(_, a), CmpSrc::Match(_, b)) => group_rows(a, b, g),
                 _ => group_rows_per90(&pl.vals, &pr.vals, g),
             };
@@ -860,6 +1105,10 @@ impl App {
 
     // ------------------------------------------------------------------ 8 settings
     pub fn settings(&mut self, ui: &mut Ui) {
+        self.in_column(ui, 820.0, |s, ui| s.settings_inner(ui));
+    }
+
+    fn settings_inner(&mut self, ui: &mut Ui) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 4)).show(ui, |ui| {
             if top_bar(ui, "Settings", lt()) {
                 self.back();
@@ -1154,6 +1403,16 @@ fn versus_header(ui: &mut Ui, left: &str, lc: Color32, right: &str, rc: Color32,
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h + 4.0), Sense::hover());
     ui.painter().text(rect.left_top(), egui::Align2::LEFT_TOP, left, head(size * k), lc);
     ui.painter().text(rect.right_top(), egui::Align2::RIGHT_TOP, right, head(size * k), rc);
+}
+
+/// Both sides of a players comparison, ready for the bars.
+struct CmpPair {
+    l: CmpSrc,
+    r: CmpSrc,
+    pl: CmpP,
+    pr: CmpP,
+    cl: Color32,
+    cr: Color32,
 }
 
 /// A player in Compare: from a built match, or a season line of the scouting index.

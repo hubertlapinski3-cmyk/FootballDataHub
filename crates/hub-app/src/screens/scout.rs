@@ -2,11 +2,11 @@
 
 use super::one_line;
 use crate::Screen;
-use crate::data::COLUMNS;
+use crate::data::{COLUMNS, COLUMNS_WIDE};
 use crate::library::{self, PacketJob, Source};
 use crate::style::*;
 use crate::App;
-use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, Layout, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 use matchhub::catalog::*;
 use std::sync::Arc;
 
@@ -83,7 +83,7 @@ impl App {
     /// One catalog match as a card. Returns true when tapped.
     fn remote_card(&self, ui: &mut Ui, l: &LeagueCatalog, m: &CatalogMatch, width: f32) -> bool {
         let saved = self.lib.entries.iter().any(|e| e.s.id == m.id);
-        let r = card(lt()).show(ui, |ui| {
+        let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width);
             let title = format!("{}  {}–{}  {}", if m.home_short.is_empty() { &m.home } else { &m.home_short }, m.score[0], m.score[1], if m.away_short.is_empty() { &m.away } else { &m.away_short });
             ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate());
@@ -91,7 +91,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
             let (txt, col) = if saved { ("On device".to_string(), if lt() { SAGE } else { FOREST }) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
             ui.label(RichText::new(txt).font(semi(12.0)).color(col));
-        });
+        }));
         let resp = r.response.interact(Sense::click());
         press_overlay(ui, &resp, 18.0, lt());
         resp.clicked()
@@ -128,11 +128,18 @@ impl App {
             ui.label(RichText::new(e.chars().take(160).collect::<String>()).font(body(12.0)).color(sub()));
         }
         let mut open: Option<CatalogMatch> = None;
-        for (l, m) in rows.iter().take(shown) {
-            let w = ui.available_width() - 34.0;
-            if self.remote_card(ui, l, m, w) {
-                open = Some((*m).clone());
-            }
+        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 360.0, 16.0) };
+        let w = crate::layout::column_w(ui.available_width(), cols, 16.0) - 34.0;
+        let list: Vec<_> = rows.iter().take(shown).collect();
+        for row in list.chunks(cols) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for (l, m) in row {
+                    if self.remote_card(ui, l, m, w) {
+                        open = Some((*m).clone());
+                    }
+                }
+            });
             ui.add_space(8.0);
         }
         if rows.is_empty() {
@@ -307,6 +314,9 @@ impl App {
 
     /// Filters and the sortable leaderboard.
     pub fn scout_view(&mut self, ui: &mut Ui) {
+        if self.class != crate::layout::Class::Compact {
+            return self.scout_view_wide(ui);
+        }
         let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
             ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(WHITE));
@@ -466,9 +476,153 @@ impl App {
         }
     }
 
+    /// League scout on a computer: filters in a panel on the left, every column of the leaderboard on the right.
+    fn scout_view_wide(&mut self, ui: &mut Ui) {
+        let Some(ix) = self.data.scout_index() else {
+            ui.add_space(24.0);
+            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(WHITE));
+            let (running, err) = {
+                let t = self.data.task.lock().unwrap();
+                (t.running, t.error.clone())
+            };
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this Mac has not fetched one".into()) }).font(body(13.0)).color(DARK_TEXT2));
+            if !running && ghost(ui, "Try again", true) {
+                let ctx = ui.ctx().clone();
+                self.refresh_data(&ctx);
+            }
+            return;
+        };
+        let mut league_labels: Vec<&str> = vec!["All 7", "Top 5"];
+        league_labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
+        let mut role_labels: Vec<&str> = vec!["All"];
+        role_labels.extend(ScoutRole::ALL.iter().map(|r| r.label()));
+        let min_labels: Vec<String> = self.data.minutes().iter().map(|m| format!("{m:.0}'")).collect();
+        let min_refs: Vec<&str> = min_labels.iter().map(|s| s.as_str()).collect();
+        let mut open: Option<u64> = None;
+        let mut sort_to: Option<usize> = None;
+        // filters in two rows above the table: search, role and minutes, then the league strip
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.allocate_ui_with_layout(Vec2::new(300.0, 48.0), Layout::top_down(egui::Align::Min), |ui| {
+                Self::search_box(ui, &mut self.data.s_query, "Player or club", true);
+            });
+            ScrollArea::horizontal().id_salt("scout_role_row").auto_shrink([true, true]).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (i, l) in role_labels.iter().enumerate() {
+                        if chip(ui, l, self.data.s_role == i, true) {
+                            self.data.s_role = i;
+                        }
+                    }
+                    ui.add_space(16.0);
+                    ui.label(RichText::new("Minutes").font(bold(12.0)).color(DARK_TEXT2));
+                    for (i, l) in min_refs.iter().enumerate() {
+                        if chip(ui, l, self.data.s_min == i, true) {
+                            self.data.s_min = i;
+                        }
+                    }
+                });
+            });
+        });
+        Self::scout_chips(ui, "league", &league_labels, &mut self.data.s_league);
+        let h = ui.available_height();
+        let table_w = ui.available_width();
+        let rows = self.data.leaderboard();
+        let total = rows.len();
+        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.5)).color(DARK_TEXT2));
+        ui.add_space(6.0);
+        if rows.is_empty() {
+            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(WHITE));
+        } else {
+            // as many figure columns as fit at a readable width; the rest of the room goes to names and clubs
+            let (fixed, metric_w) = (220.0 + 170.0 + 130.0 + 64.0, 112.0);
+            let n = (((table_w - fixed) / metric_w).floor() as usize).clamp(2, COLUMNS_WIDE.len());
+            let cols = &COLUMNS_WIDE[..n];
+            let extra = (table_w - fixed - metric_w * n as f32).max(0.0);
+            let mut widths: Vec<f32> = vec![220.0 + extra * 0.5, 170.0 + extra * 0.5, 130.0, 64.0];
+            widths.extend(std::iter::repeat(metric_w).take(n));
+            let (head_h, row_h) = (40.0, 52.0);
+            let (hr, _) = ui.allocate_exact_size(Vec2::new(table_w, head_h), Sense::hover());
+            let mut x = hr.left();
+            for (i, l) in ["Player", "Club", "League", "Min"].iter().enumerate() {
+                let right = i == 3;
+                ui.painter().text(egui::pos2(if right { x + widths[i] - 8.0 } else { x + 8.0 }, hr.center().y), if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, *l, semi(12.5), DARK_TEXT2);
+                x += widths[i];
+            }
+            for (j, (label, _)) in cols.iter().enumerate() {
+                let w = widths[4 + j];
+                let cell = egui::Rect::from_min_size(egui::pos2(x, hr.top()), Vec2::new(w, head_h));
+                let resp = ui.interact(cell, ui.scope_id().with(("sort", j)), Sense::click());
+                let on = self.data.s_sort == j;
+                let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
+                ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.5), if on { WHITE } else { DARK_TEXT2 });
+                if resp.clicked() {
+                    sort_to = Some(j);
+                }
+                x += w;
+            }
+            ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, DARK_LINE));
+            ScrollArea::vertical().id_salt("scout_rows").max_height((h - 90.0).max(200.0)).show(ui, |ui| {
+                ui.set_width(table_w);
+                for p in rows.iter().take(self.data.s_rows.max(120)) {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(table_w, row_h), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 10.0, ROOM_CARD);
+                    }
+                    let pt = ui.painter().clone();
+                    pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, DARK_LINE));
+                    let mut x = r.left();
+                    let g = one_line(ui, &p.name, semi(14.5), WHITE, widths[0] - 56.0);
+                    let gw = g.size().x;
+                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, WHITE);
+                    let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
+                    pt.rect_filled(br, 9.0, ROOM_CARD_HI);
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), SAGE);
+                    x += widths[0];
+                    let g = one_line(ui, &p.team, body(13.5), DARK_TEXT2, widths[1] - 12.0);
+                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
+                    x += widths[1];
+                    let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
+                    let g = one_line(ui, lg, body(13.5), DARK_TEXT2, widths[2] - 12.0);
+                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
+                    x += widths[2];
+                    pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), WHITE);
+                    x += widths[3];
+                    for (j, (_, metric)) in cols.iter().enumerate() {
+                        let w = widths[4 + j];
+                        let pc = p.percentile_of(metric);
+                        // value, with its role-percentile badge on the right
+                        let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
+                        pt.rect_filled(br, 9.0, if pc >= 75.0 { FIXER } else { ROOM_CARD_HI });
+                        pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), if pc >= 75.0 { PRINT } else { DARK_TEXT2 });
+                        pt.text(egui::pos2(br.left() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), WHITE);
+                        x += w;
+                    }
+                    if resp.clicked() {
+                        open = Some(p.id);
+                    }
+                }
+            });
+        }
+        if let Some(j) = sort_to {
+            if self.data.s_sort == j {
+                self.data.s_desc = !self.data.s_desc;
+            } else {
+                self.data.s_sort = j;
+                self.data.s_desc = true;
+            }
+        }
+        if let Some(id) = open {
+            self.push(Screen::ScoutPlayer(id));
+        }
+    }
+
     // ------------------------------------------------------------------ one player's season
 
     pub fn scout_player(&mut self, ui: &mut Ui, id: u64) {
+        self.in_column(ui, 720.0, |s, ui| s.scout_player_inner(ui, id));
+    }
+
+    fn scout_player_inner(&mut self, ui: &mut Ui, id: u64) {
         let comp = self.data.scout_competition();
         let Some(ix) = self.data.scout_index() else {
             self.back();

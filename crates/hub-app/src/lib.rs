@@ -3,6 +3,7 @@
 
 pub mod android_bridge;
 pub mod data;
+pub mod layout;
 pub mod library;
 pub mod local_ingest;
 pub mod raster;
@@ -143,6 +144,8 @@ pub struct App {
     pub viewer: ViewerState,
     pub compare: CompareState,
     pub data: data::DataState,
+    /// window class of this frame: Compact (phone), Regular or Wide (computer)
+    pub class: layout::Class,
     pub theme_text: String,
     pub crest_tex: std::collections::HashMap<String, egui::TextureHandle>,
     pub last_dark: Option<bool>,
@@ -196,6 +199,7 @@ impl App {
             viewer: ViewerState::fresh(0.0),
             compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false, players_mode: false, pl_left: None, pl_right: None },
             data,
+            class: layout::Class::Compact,
             theme_text,
             crest_tex: Default::default(),
             last_dark: None,
@@ -340,17 +344,25 @@ impl App {
                 style::backdrop(ui, full);
             }
             let mut inner = full.intersect(safe);
-            // a computer window is wider than a phone: the phone column stays centred at a readable width
-            #[cfg(not(target_os = "android"))]
-            if inner.width() > DESKTOP_COLUMN {
-                let pad = (inner.width() - DESKTOP_COLUMN) / 2.0;
-                inner = egui::Rect::from_min_max(egui::pos2(inner.left() + pad, inner.top()), egui::pos2(inner.right() - pad, inner.bottom()));
-            }
-            let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
-            if top_level {
-                let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 80.0), inner.max);
-                inner.max.y = nav.top();
-                self.bottom_nav(ui, nav, &scr, dark);
+            // the window decides the layout: a MacBook window gets the sidebar and wide pages, a phone the column
+            self.class = layout::class_of(inner.width());
+            let class = self.class;
+            if class.sidebar() {
+                let side = egui::Rect::from_min_max(inner.min, egui::pos2(inner.left() + class.sidebar_w(), inner.bottom()));
+                self.sidebar(ui, side, &scr, dark);
+                let mut c = egui::Rect::from_min_max(egui::pos2(side.right() + class.pad(), inner.top() + 8.0), egui::pos2(inner.right() - class.pad(), inner.bottom()));
+                if c.width() > class.max_content() {
+                    let pad = (c.width() - class.max_content()) / 2.0;
+                    c = egui::Rect::from_min_max(egui::pos2(c.left() + pad, c.top()), egui::pos2(c.right() - pad, c.bottom()));
+                }
+                inner = c;
+            } else {
+                let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
+                if top_level {
+                    let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 80.0), inner.max);
+                    inner.max.y = nav.top();
+                    self.bottom_nav(ui, nav, &scr, dark);
+                }
             }
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             match scr {
@@ -525,16 +537,13 @@ primary = "#F5F5F5"
 secondary = "#1D3B8B"
 "##;
 
-/// Widest the app column gets in a computer window.
-#[cfg(not(target_os = "android"))]
-const DESKTOP_COLUMN: f32 = 560.0;
-
 pub fn native_options() -> eframe::NativeOptions {
     #[cfg(target_os = "android")]
     let size = [412.0, 915.0];
-    // a MacBook window: tall enough for the column, resizable, never smaller than a phone
+    // a MacBook window: 1280 x 820 points fits every MacBook screen at its default scaling (the smallest is
+    // 1280 x 800 with the menu bar and dock), resizes freely, and never gets smaller than a phone
     #[cfg(not(target_os = "android"))]
-    let size = [520.0, 900.0];
+    let size = [1280.0, 780.0];
     eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub"), ..Default::default() }
 }
 

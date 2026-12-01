@@ -86,6 +86,86 @@ impl App {
         resp
     }
 
+    /// Runs `f` in a column of at most `max_w` points, centred in a computer window (a phone gets the whole width).
+    pub fn in_column(&mut self, ui: &mut Ui, max_w: f32, f: impl FnOnce(&mut Self, &mut Ui)) {
+        if self.class == crate::layout::Class::Compact || ui.max_rect().width() <= max_w {
+            return f(self, ui);
+        }
+        let r = ui.max_rect();
+        let pad = (r.width() - max_w) / 2.0;
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(egui::pos2(r.left() + pad, r.top()), egui::pos2(r.right() - pad, r.bottom()))));
+        f(self, &mut c);
+    }
+
+    /// Sidebar of the computer layouts: brand, the five destinations, and the data status with the weekly update.
+    pub fn sidebar(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
+        let (fill, line, idle, ink) = if dark { (ROOM_CARD, ROOM_LINE, ROOM_MUTED, PRINT) } else { (PRINT_CARD, PRINT_LINE, PRINT_MUTED, INK) };
+        let p = ui.painter();
+        p.rect_filled(rect, 0.0, fill);
+        p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
+        // brand: the halftone motif and the name
+        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, FIXER, 0.9);
+        ui.painter().text(egui::pos2(rect.left() + 70.0, rect.top() + 46.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
+        let section = match cur {
+            Screen::Home | Screen::Onboarding => 0,
+            Screen::Matches | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
+            Screen::Scout | Screen::ScoutPlayer(_) => 2,
+            Screen::Compare => 3,
+            Screen::Settings => 4,
+        };
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let mut y = rect.top() + 96.0;
+        for (i, (label, icon, target)) in items.iter().enumerate() {
+            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 48.0));
+            let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
+            let active = i == section;
+            if active {
+                ui.painter().rect_filled(r, 14.0, FIXER);
+            } else if resp.hovered() || resp.is_pointer_button_down_on() {
+                ui.painter().rect_filled(r, 14.0, if dark { ROOM_CARD_HI } else { PRINT_CARD_HI });
+            }
+            let c = if active { PRINT } else { idle };
+            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 28.0, r.center().y), Vec2::splat(22.0)), icon, c);
+            ui.painter().text(egui::pos2(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(15.0) } else { body(15.0) }, if active { PRINT } else { ink });
+            if resp.clicked() && !active {
+                if *target == Screen::Home {
+                    self.go_home();
+                } else {
+                    self.tab(target.clone());
+                }
+            }
+            y += 52.0;
+        }
+        // data status at the foot of the sidebar
+        let foot = egui::Rect::from_min_max(egui::pos2(rect.left() + 16.0, rect.bottom() - 188.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 16.0));
+        let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(Layout::bottom_up(egui::Align::Min)));
+        f.set_width(foot.width());
+        let ctx = ui.ctx().clone();
+        let t = self.data.task.lock().unwrap().clone();
+        let matches = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
+        let season = self.data.catalog.as_ref().map(|c| c.season.clone()).unwrap_or_default();
+        let last = self.last_weekly().map(|d| d.format("%a %-d %b").to_string());
+        let due = self.weekly_due();
+        // bottom_up: the last line is added first
+        f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(11.5)).color(idle));
+        if t.running {
+            f.add_space(4.0);
+            f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(SECONDARY_VARIANT).desired_height(6.0));
+            f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(11.5)).color(idle)).truncate());
+            f.label(RichText::new("Updating").font(bold(12.0)).color(SAGE));
+        } else if due {
+            f.add_space(4.0);
+            if f.add(egui::Button::new(RichText::new("Update now").font(semi(14.0)).color(PRINT)).fill(FIXER).corner_radius(24).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+                self.start_weekly(&ctx);
+            }
+            f.label(RichText::new("The weekend's matches are ready").font(body(11.5)).color(ink));
+            f.label(RichText::new("Weekly update").font(bold(12.0)).color(SAGE));
+        } else if let Some(l) = last {
+            f.add_space(4.0);
+            f.label(RichText::new(format!("Weekly update done {l}")).font(body(11.5)).color(idle));
+        }
+    }
+
     /// Bottom navigation for top-level destinations (≤ 5 items, labelled icons).
     /// Floating pill navigation: glass capsule, accent disc under the active icon.
     pub fn bottom_nav(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
