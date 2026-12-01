@@ -96,3 +96,5 @@ Boards keep the colours they were built with. `library::PALETTE_STAMP` (`steel-s
 ## Tests
 
 `style::palette_tests` asserts: TEXT_PRIMARY 7:1 on BG_BASE; TEXT_SECONDARY 4.5:1 on BG_BASE and BG_SURFACE; active chip text 4.5:1 on the accent; light TEXT2 4.5:1 on both light surfaces; win and loss at least 25 apart in L*; BG_SELECTED differs from BG_HOVER and carries TEXT_PRIMARY at 4.5:1; ratings 3:1 on BG_SURFACE. `tests/palette.rs` rejects every previous palette (blue-grey, emerald, violet, peacock) in `#hex`, `0x` and decimal r, g, b form.
+
+Club ids: `scripts/data/tm_clubs.tsv.gz` maps 17,007 Transfermarkt club ids to club names and aliases (from the Reep register, release 2026-11-23.1, CC0, https://reep.football). `fetch_crests.py` resolves names offline and only downloads the images. Rebuild the table from a newer release with `--refresh-table`.
