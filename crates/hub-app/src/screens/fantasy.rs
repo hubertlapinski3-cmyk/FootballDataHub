@@ -467,8 +467,8 @@ impl App {
         let cols: Vec<(&str, f32, Option<usize>)> = if compact {
             vec![("Player", (width - 70.0 - 56.0 - 66.0 - 56.0).max(130.0), None), ("Pts / 90", 70.0, Some(1)), ("Buy", 56.0, Some(0)), ("Start", 66.0, None), ("", 56.0, None)]
         } else {
-            let fixed = 140.0 + 3.0 * 58.0 + 66.0 + 52.0 + 72.0 + 96.0;
-            vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Floor", 58.0, Some(2)), ("Ceiling", 58.0, Some(3)), ("€M", 66.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
+            let fixed = 140.0 + 3.0 * 58.0 + 82.0 + 52.0 + 72.0 + 96.0;
+            vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Floor", 58.0, Some(2)), ("Ceiling", 58.0, Some(3)), ("€M", 82.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
         };
         let total: f32 = cols.iter().map(|c| c.1).sum();
         let mut sort_to: Option<usize> = None;
@@ -552,7 +552,7 @@ impl App {
                     let before = v;
                     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(cell));
                     c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
-                    c.add_sized(cell.size(), egui::DragValue::new(&mut v).speed(0.1).range(0.0..=30.0).fixed_decimals(1).custom_formatter(|n, _| if n == 0.0 { "—".to_string() } else { format!("{n:.1}") }));
+                    c.add_sized(cell.size(), egui::DragValue::new(&mut v).speed(0.1).range(0.0..=30.0).fixed_decimals(1).custom_formatter(|n, _| if n == 0.0 { format!("{:.1} est.", fx::DEFAULT_PRICE_M) } else { format!("{n:.1}") }));
                     if (v - before).abs() > 1e-6 {
                         price = Some((p.id, v));
                     }
@@ -945,7 +945,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 5.0;
             ui.label(RichText::new("Transfer sandbox").font(bold(14.0)).color(accent()));
             ui.horizontal(|ui| {
-                if chip(ui, &format!("Normal ({} free)", fx::NORMAL_TRANSFER_LIMIT), !self.fantasy.wildcard, true) {
+                if chip(ui, &format!("Normal ({} per matchday)", fx::NORMAL_TRANSFER_LIMIT), !self.fantasy.wildcard, true) {
                     self.fantasy.wildcard = false;
                 }
                 if chip(ui, "Wildcard", self.fantasy.wildcard, true) {

@@ -632,8 +632,10 @@ fn transfers_are_checked_for_budget_clubs_positions_and_limits() {
     let other = squad.iter().find(|p| p.pos == Pos::FOR && p.club != "c0").unwrap().id;
     let r = evaluate_transfers(&squad, &pool, &[(other, pid("c0"))], TransferMode::Normal, 150.0, &pr);
     assert!(r.problems.iter().any(|p| p.contains("one club")), "{:?}", r.problems);
-    // the normal limit against the Wildcard: four legal swaps
-    let swaps: Vec<(u64, u64)> = squad.iter().filter(|p| p.pos == Pos::DEF).take(4).map(|p| p.id).zip(std::iter::repeat(pid("c7")).take(4)).collect();
+    // the normal limit against the Wildcard: six swaps
+    let swaps: Vec<(u64, u64)> = squad.iter().take(NORMAL_TRANSFER_LIMIT + 1).map(|p| p.id).zip(std::iter::repeat(pid("c7"))).collect();
+    assert_eq!(NORMAL_TRANSFER_LIMIT, 5);
+    assert_eq!(DEFAULT_PRICE_M, 10.0);
     let normal = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Normal, 150.0, &pr);
     assert!(normal.problems.iter().any(|p| p.contains("Wildcard")));
     let wild = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Unlimited, 150.0, &pr);
@@ -763,4 +765,17 @@ fn the_fallback_schedule_lists_unplayed_fixtures_and_yields_to_a_pulled_feed() {
     assert!(!merged["a"][0].estimated && merged["a"][1].estimated && merged["a"][2].estimated);
     assert!(merged["a"].iter().skip(1).all(|n| !(n.opponent_club == "d" && n.home)), "no fixture twice");
     assert_eq!(merged["b"].len(), 3, "an empty pulled list does not hide the fallback");
+}
+
+#[test]
+fn an_unpriced_player_costs_the_fallback_in_the_solver() {
+    let st = BTreeMap::new();
+    let mut next = BTreeMap::new();
+    next.insert("a".to_string(), vec![next_of("x", "2026-12-05", true)]);
+    let ps = vec![nplayer(1, Pos::FOR, "a", 30.0, 10.0), nplayer(2, Pos::FOR, "a", 30.0, 10.0)];
+    let pr = project(&ps, &st, &next, &BTreeMap::new());
+    let mut prices = BTreeMap::new();
+    prices.insert(2u64, 7.5f32);
+    let c = candidates(&ps, &pr, &prices, 1);
+    assert_eq!((c[0].price, c[1].price), (10.0, 7.5));
 }

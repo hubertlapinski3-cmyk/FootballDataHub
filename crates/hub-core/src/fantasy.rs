@@ -924,7 +924,7 @@ pub fn merge_next(pulled: BTreeMap<String, Vec<Next>>, fallback: BTreeMap<String
 
 pub const BUDGET_M: f64 = 150.0;
 /// The price assumed for a player without one (millions).
-pub const DEFAULT_PRICE_M: f64 = 5.0;
+pub const DEFAULT_PRICE_M: f64 = 10.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
@@ -1095,8 +1095,8 @@ pub fn squad_value(squad: &[PoolPlayer], pr: &Projections) -> [f64; 3] {
     out
 }
 
-/// Free transfers in normal planning (an assumption of this tool: change it here); the Wildcard has no limit.
-pub const NORMAL_TRANSFER_LIMIT: usize = 3;
+/// Transfers per matchday in normal planning (the official limit); the Wildcard has no limit.
+pub const NORMAL_TRANSFER_LIMIT: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferMode {

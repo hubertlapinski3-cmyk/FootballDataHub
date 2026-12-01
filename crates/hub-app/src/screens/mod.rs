@@ -205,7 +205,7 @@ impl App {
         let (fill, line) = if dark { (BG_SURFACE, BORDER_SUBTLE) } else { (LIGHT_SURFACE, LIGHT_BORDER) };
         p.rect_filled(pill, pill.height() / 2.0, fill);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         let w = pill.width() / items.len() as f32;
         for (i, (label, icon, target)) in items.iter().enumerate() {
             let r = egui::Rect::from_min_size(egui::pos2(pill.left() + i as f32 * w, pill.top()), Vec2::new(w, pill.height()));
