@@ -355,7 +355,7 @@ fn season_card_is_role_specific_and_purely_offensive_for_forwards() {
     let idx: ScoutIndex = serde_json::from_slice(&std::fs::read(fixture("scout_index.json")).unwrap()).unwrap();
     let text = |role: ScoutRole| {
         let row = idx.players.iter().filter(|p| p.role == Some(role) && p.minutes >= 270.0).max_by(|a, b| a.minutes.partial_cmp(&b.minutes).unwrap()).unwrap();
-        let sc = matchhub::render::scout::scout_scene(row, &idx, "#1C7C54");
+        let sc = matchhub::render::scout::scout_scene(row, &idx, matchhub::theme::ACCENT);
         assert_eq!(sc.w, 640.0);
         assert!(sc.h > 900.0 && sc.h < 3000.0, "height {}", sc.h);
         sc.prims

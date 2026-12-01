@@ -148,3 +148,29 @@ Rules: one button style (ACCENT_PRIMARY fill, BG_BASE text, 6 px radius); cards 
 ## Club crests
 
 `scripts/fetch_crests.py` saves Transfermarkt crests to `<data>/crests/<key>.png`; `matchhub::crests::key` names the files. `App::club_crest` draws the file, or a shield with initials when absent.
+
+## Visuals mapping (egui)
+
+`style::visuals(dark)` builds the `egui::Visuals` of a theme; `style::apply_visuals` sets both the Dark and the Light theme every time, so egui never falls back to its own defaults. No other file assigns surfaces to egui. Frames that are not egui defaults take a token from `style.rs`: `style::card`, `style::glass`, or `Frame::new().fill(BG_*)`.
+
+| egui field | Dark token | Light (Print) token |
+|---|---|---|
+| panel_fill (CentralPanel, SidePanel, TopBottomPanel) | BG_BASE | PRINT_SURFACE |
+| window_fill (Window, popups, menus, dropdown lists) | BG_ELEVATED | PRINT_CARD_HI |
+| extreme_bg_color, text_edit_bg_color (inputs, scroll tracks) | BG_CARD | PRINT_CARD |
+| faint_bg_color (striped rows) | BG_CARD | PRINT_CARD |
+| code_bg_color | BG_ELEVATED | PRINT_CARD_HI |
+| window_stroke, widgets.*.bg_stroke | BORDER_SUBTLE | PRINT_LINE |
+| widgets.noninteractive / inactive bg_fill | BG_CARD | PRINT_CARD |
+| widgets.hovered bg_fill | BG_HOVER | PRINT_CARD |
+| widgets.active bg_fill | ACCENT_PRESSED | ACCENT_PRESSED |
+| widgets.open bg_fill | BG_SELECTED | PRINT_CARD |
+| selection.bg_fill / stroke | ACCENT_PRIMARY / ON_ACCENT | same |
+| hyperlink_color | ACCENT_PRIMARY | ACCENT_PRIMARY |
+| override_text_color | TEXT_PRIMARY | BG_BASE |
+| warn_fg_color / error_fg_color | RATING_MID / RATING_LOW | same |
+| window_shadow, popup_shadow | none | none |
+
+The central panel frame is set in `App::frame` (`lib.rs`): BG_BASE in dark, PRINT_SURFACE in light.
+
+Cached boards keep the colours they were built with. `library::PALETTE_STAMP` names the current palette; when it changes, `Library::open` moves `<data>/matches` to `matches.old-palette` once so matches are built again. `tests/palette.rs` fails with file and line on any literal of a previous palette (hex, `0x`, or decimal r, g, b).

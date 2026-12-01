@@ -43,33 +43,6 @@ pub const PRINT_MUTED: Color32 = rgb(0x4F5F56);
 pub const PRINT_LINE: Color32 = rgb(0xC9D6CD);
 pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
-// legacy names, all pointing at the tokens above
-pub const FIXER: Color32 = ACCENT_PRIMARY;
-pub const FOREST: Color32 = BG_SELECTED;
-pub const SAGE: Color32 = ACCENT_PRIMARY;
-pub const PRINT: Color32 = TEXT_PRIMARY;
-pub const INK: Color32 = BG_BASE;
-pub const ROOM_CARD: Color32 = BG_CARD;
-pub const ROOM_CARD_HI: Color32 = BG_ELEVATED;
-pub const ROOM_MUTED: Color32 = TEXT_SECONDARY;
-pub const ROOM_LINE: Color32 = BORDER_SUBTLE;
-pub const ERROR_ROOM: Color32 = RATING_LOW;
-pub const PRIMARY: Color32 = ACCENT_PRIMARY;
-pub const PRIMARY_VARIANT: Color32 = BG_SELECTED;
-pub const PRIMARY_ON_DARK: Color32 = ACCENT_PRIMARY;
-pub const SECONDARY: Color32 = ACCENT_PRIMARY;
-pub const SECONDARY_VARIANT: Color32 = ACCENT_PRIMARY;
-pub const ERROR: Color32 = ERROR_PRINT;
-pub const WHITE: Color32 = TEXT_PRIMARY;
-pub const BLACK: Color32 = BG_BASE;
-pub const TEXT2: Color32 = PRINT_MUTED;
-pub const DIVIDER: Color32 = PRINT_LINE;
-pub const DARK_BASE: Color32 = BG_BASE;
-pub const BOARD_BG: Color32 = BG_BASE;
-pub const BOARD_BG2: Color32 = BG_CARD;
-pub const DARK_CARD: Color32 = BG_CARD;
-pub const DARK_TEXT2: Color32 = TEXT_SECONDARY;
-pub const DARK_LINE: Color32 = BORDER_SUBTLE;
 pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(3, 20, 10, 240);
 pub const ON_ACCENT: Color32 = BG_BASE; // dark text on teal, never white
 pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
@@ -132,11 +105,11 @@ pub fn lt() -> bool {
 }
 /// Primary text colour for the default-light screens.
 pub fn fg() -> Color32 {
-    if lt() { WHITE } else { BLACK }
+    if lt() { TEXT_PRIMARY } else { BG_BASE }
 }
 /// Secondary text colour for the default-light screens.
 pub fn sub() -> Color32 {
-    if lt() { DARK_TEXT2 } else { TEXT2 }
+    if lt() { TEXT_SECONDARY } else { PRINT_MUTED }
 }
 
 pub const CONDENSED: &str = "condensed";
@@ -157,7 +130,7 @@ pub fn luminance(c: Color32) -> f32 {
 
 /// Text colour for a fill: never white on teal/light fills.
 pub fn on(c: Color32) -> Color32 {
-    if luminance(c) > 0.35 { BLACK } else { WHITE }
+    if luminance(c) > 0.35 { BG_BASE } else { TEXT_PRIMARY }
 }
 
 pub fn install_fonts(ctx: &egui::Context) {
@@ -204,7 +177,6 @@ fn ts() -> f32 {
 }
 
 /// Shared surface tokens (dark / violet look).
-pub const ERROR_ON_DARK: Color32 = RATING_LOW;
 
 /// Board type: unscaled, in the faces the board generator measured.
 pub fn board_font(size: f32, hd: bool, weight: u16) -> FontId {
@@ -229,33 +201,60 @@ pub fn body(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
-pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
+/// The egui `Visuals` of one theme. This is the only place surfaces are assigned to egui (see DESIGN.md,
+/// "Visuals mapping"). Both themes are always set, so a theme egui picks on its own never shows egui defaults.
+pub fn visuals(dark: bool) -> egui::Visuals {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    v.panel_fill = if dark { BG_BASE } else { PRINT_SURFACE };
-    v.window_fill = if dark { BG_ELEVATED } else { v.panel_fill };
-    v.extreme_bg_color = if dark { ROOM_CARD } else { PRINT_CARD };
-    v.widgets.inactive.corner_radius = CornerRadius::same(BUTTON_RADIUS);
-    v.widgets.hovered.corner_radius = CornerRadius::same(BUTTON_RADIUS);
-    v.widgets.active.corner_radius = CornerRadius::same(BUTTON_RADIUS);
-    if dark {
-        v.widgets.inactive.weak_bg_fill = BG_CARD;
-        v.widgets.inactive.bg_fill = BG_CARD;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-        v.widgets.hovered.weak_bg_fill = BG_HOVER;
-        v.widgets.hovered.bg_fill = BG_HOVER;
-        v.widgets.active.weak_bg_fill = ACCENT_PRESSED;
-        v.widgets.active.bg_fill = ACCENT_PRESSED;
-        v.window_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-        v.window_shadow = Shadow::NONE;
-        v.popup_shadow = Shadow::NONE;
+    let (base, card, elevated, line, text, text2) = if dark {
+        (BG_BASE, BG_CARD, BG_ELEVATED, BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY)
+    } else {
+        (PRINT_SURFACE, PRINT_CARD, PRINT_CARD_HI, PRINT_LINE, BG_BASE, PRINT_MUTED)
+    };
+    v.panel_fill = base; // CentralPanel, SidePanel, TopBottomPanel
+    v.window_fill = elevated; // Window, popups, menus, dropdown lists
+    v.extreme_bg_color = card; // text edits, scroll tracks, slider troughs
+    v.text_edit_bg_color = Some(card);
+    v.faint_bg_color = card; // striped rows
+    v.code_bg_color = elevated;
+    v.window_stroke = Stroke::new(1.0, line);
+    v.window_shadow = Shadow::NONE;
+    v.popup_shadow = Shadow::NONE;
+    v.override_text_color = Some(text);
+    v.hyperlink_color = ACCENT_PRIMARY;
+    v.warn_fg_color = RATING_MID;
+    v.error_fg_color = RATING_LOW;
+    v.selection.bg_fill = ACCENT_PRIMARY;
+    v.selection.stroke = Stroke::new(1.0, ON_ACCENT);
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = card;
+    w.noninteractive.weak_bg_fill = card;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, line);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, text2);
+    w.inactive.bg_fill = card;
+    w.inactive.weak_bg_fill = card;
+    w.inactive.bg_stroke = Stroke::new(1.0, line);
+    w.inactive.fg_stroke = Stroke::new(1.0, text);
+    w.hovered.bg_fill = if dark { BG_HOVER } else { card };
+    w.hovered.weak_bg_fill = w.hovered.bg_fill;
+    w.hovered.bg_stroke = Stroke::new(1.0, ACCENT_PRIMARY);
+    w.hovered.fg_stroke = Stroke::new(1.5, text);
+    w.active.bg_fill = ACCENT_PRESSED;
+    w.active.weak_bg_fill = ACCENT_PRESSED;
+    w.active.bg_stroke = Stroke::new(1.0, ACCENT_PRESSED);
+    w.active.fg_stroke = Stroke::new(2.0, text);
+    w.open.bg_fill = if dark { BG_SELECTED } else { card };
+    w.open.weak_bg_fill = w.open.bg_fill;
+    w.open.bg_stroke = Stroke::new(1.0, line);
+    for x in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        x.corner_radius = CornerRadius::same(BUTTON_RADIUS);
     }
-    v.selection.bg_fill = PRIMARY;
-    v.selection.stroke = Stroke::new(1.0, if dark { PRIMARY_ON_DARK } else { PRIMARY });
-    v.hyperlink_color = if dark { PRIMARY_ON_DARK } else { PRIMARY };
-    v.override_text_color = Some(if dark { WHITE } else { BLACK });
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, if dark { DARK_LINE } else { DIVIDER });
+    v
+}
+
+pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
+    ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
+    ctx.set_visuals_of(egui::Theme::Light, visuals(false));
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-    ctx.set_visuals(v);
     ctx.all_styles_mut(|s| {
         s.spacing.interact_size.y = 48.0; // Android minimum touch target (48dp)
         s.spacing.button_padding = Vec2::new(16.0, 10.0);
@@ -269,7 +268,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
 
 pub fn card(dark: bool) -> Frame {
     Frame::new()
-        .fill(if dark { ROOM_CARD } else { PRINT_CARD })
+        .fill(if dark { BG_CARD } else { PRINT_CARD })
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .shadow(Shadow::NONE)
@@ -296,14 +295,14 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (ACCENT_PRIMARY, ON_ACCENT) } else if lt() { (ROOM_CARD_HI, ROOM_MUTED) } else { (PRINT_CARD_HI, PRINT_MUTED) };
+    let (fill, text) = if enabled { (ACCENT_PRIMARY, ON_ACCENT) } else if lt() { (BG_ELEVATED, TEXT_SECONDARY) } else { (PRINT_CARD_HI, PRINT_MUTED) };
     let btn = egui::Button::new(RichText::new(label).font(semi(16.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add_enabled(enabled, btn).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
-    let c = if dark { PRINT } else { INK };
+    let c = if dark { TEXT_PRIMARY } else { BG_BASE };
     let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
     ui.add(btn).clicked()
 }
@@ -313,7 +312,7 @@ pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let (fill, text, stroke) = if active {
         (ACCENT_PRIMARY, ON_ACCENT, Stroke::NONE)
     } else if dark {
-        (Color32::TRANSPARENT, ROOM_MUTED, Stroke::new(1.0, ROOM_LINE))
+        (Color32::TRANSPARENT, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE))
     } else {
         (Color32::TRANSPARENT, PRINT_MUTED, Stroke::new(1.0, PRINT_LINE))
     };
@@ -331,8 +330,8 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new(label).font(semi(11.0)).color(if dark { DARK_TEXT2 } else { TEXT2 }));
-                ui.label(RichText::new(value).font(head(16.0)).color(if dark { PRINT } else { INK }).extra_letter_spacing(-0.3));
+                ui.label(RichText::new(label).font(semi(11.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
+                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }).extra_letter_spacing(-0.3));
             });
         });
 }
@@ -340,11 +339,11 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
 /// Shared definition chip: a reconciled definition label shown next to a number.
 pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
     Frame::new()
-        .stroke(Stroke::new(1.0, if dark { DARK_LINE } else { DIVIDER }))
+        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { PRINT_LINE }))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            ui.label(RichText::new(format!("Definition: {text}")).font(body(12.0)).color(if dark { DARK_TEXT2 } else { TEXT2 }));
+            ui.label(RichText::new(format!("Definition: {text}")).font(body(12.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
         });
 }
 
@@ -385,21 +384,21 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y + 7.0)], st);
     if resp.has_focus() {
-        p.circle_stroke(k, 22.0, Stroke::new(2.0, SECONDARY));
+        p.circle_stroke(k, 22.0, Stroke::new(2.0, ACCENT_PRIMARY));
     }
     resp.on_hover_text("Back")
 }
 
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     ui.add_space(24.0);
-    ui.label(RichText::new(t).font(semi(15.0)).color(if dark { DARK_TEXT2 } else { TEXT2 }));
+    ui.label(RichText::new(t).font(semi(15.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
     ui.add_space(8.0);
 }
 
-/// Screen backdrop for dark surfaces: flat `INK` with the halftone motif top right (no gradient, no glow).
+/// Screen backdrop for dark surfaces: flat `BG_BASE` with the halftone motif top right (no gradient, no glow).
 pub fn backdrop(ui: &Ui, rect: egui::Rect) {
-    ui.painter().rect_filled(rect, 0.0, INK);
-    halftone(ui, egui::pos2(rect.right() - 30.0, rect.top() + 70.0), 170.0, FIXER, 0.55);
+    ui.painter().rect_filled(rect, 0.0, BG_BASE);
+    halftone(ui, egui::pos2(rect.right() - 30.0, rect.top() + 70.0), 170.0, ACCENT_PRIMARY, 0.55);
 }
 
 /// Halftone / dot-matrix disc: the fixa signature motif. Dots shrink toward the edge.
@@ -436,11 +435,11 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         let cell = if even { ((ui.available_width() - 22.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32).max(40.0) } else { 0.0 };
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
-            let col = if on { PRINT } else { ROOM_MUTED };
+            let col = if on { TEXT_PRIMARY } else { TEXT_SECONDARY };
             let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(15.0)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, 48.0)));
             if on {
                 let y = r.rect.bottom() - 4.0;
-                ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, SAGE));
+                ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, ACCENT_PRIMARY));
             }
             if r.clicked() {
                 hit = Some(i);

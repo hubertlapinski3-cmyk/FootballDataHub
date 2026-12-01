@@ -75,13 +75,13 @@ impl App {
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim, hidden: None, selected: None, thumb, crests });
             }
             None => {
-                ui.painter().rect_filled(rect, 10.0, ROOM_CARD);
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board unavailable: rebuild this match", body(12.0), DARK_TEXT2);
+                ui.painter().rect_filled(rect, 10.0, BG_CARD);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board unavailable: rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
         // rounded mask corners
         let r = 10.0;
-        ui.painter().rect_stroke(rect, r, Stroke::new(1.0, ROOM_LINE), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, r, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
         press_overlay(ui, &resp, r, true);
         resp
     }
@@ -99,12 +99,12 @@ impl App {
 
     /// Sidebar of the computer layouts: brand, the five destinations, and the data status with the weekly update.
     pub fn sidebar(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
-        let (fill, line, idle, ink) = if dark { (ROOM_CARD, ROOM_LINE, ROOM_MUTED, PRINT) } else { (PRINT_CARD, PRINT_LINE, PRINT_MUTED, INK) };
+        let (fill, line, idle, ink) = if dark { (BG_CARD, BORDER_SUBTLE, TEXT_SECONDARY, TEXT_PRIMARY) } else { (PRINT_CARD, PRINT_LINE, PRINT_MUTED, BG_BASE) };
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
         // brand: the halftone motif and the name
-        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, FIXER, 0.9);
+        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, ACCENT_PRIMARY, 0.9);
         ui.painter().text(egui::pos2(rect.left() + 70.0, rect.top() + 46.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
@@ -125,7 +125,7 @@ impl App {
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
                 ui.painter().rect_filled(r, 6.0, if dark { BG_HOVER } else { PRINT_CARD_HI });
             }
-            let c = if active { if dark { TEXT_PRIMARY } else { INK } } else { idle };
+            let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 28.0, r.center().y), Vec2::splat(22.0)), icon, c);
             ui.painter().text(egui::pos2(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(15.0) } else { body(15.0) }, ink);
             if resp.clicked() && !active {
@@ -151,16 +151,16 @@ impl App {
         f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(11.5)).color(idle));
         if t.running {
             f.add_space(4.0);
-            f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(SECONDARY_VARIANT).desired_height(6.0));
+            f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(ACCENT_PRIMARY).desired_height(6.0));
             f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(11.5)).color(idle)).truncate());
-            f.label(RichText::new("Updating").font(bold(12.0)).color(SAGE));
+            f.label(RichText::new("Updating").font(bold(12.0)).color(ACCENT_PRIMARY));
         } else if due {
             f.add_space(4.0);
             if f.add(egui::Button::new(RichText::new("Update now").font(semi(14.0)).color(ON_ACCENT)).fill(ACCENT_PRIMARY).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
             f.label(RichText::new("The weekend's matches are ready").font(body(11.5)).color(ink));
-            f.label(RichText::new("Weekly update").font(bold(12.0)).color(SAGE));
+            f.label(RichText::new("Weekly update").font(bold(12.0)).color(ACCENT_PRIMARY));
         } else if let Some(l) = last {
             f.add_space(4.0);
             f.label(RichText::new(format!("Weekly update done {l}")).font(body(11.5)).color(idle));
@@ -172,7 +172,7 @@ impl App {
     pub fn bottom_nav(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
         let pill = egui::Rect::from_min_max(egui::pos2(rect.left() + 14.0, rect.top() + 8.0), egui::pos2(rect.right() - 14.0, rect.bottom() - 6.0));
         let p = ui.painter();
-        let (fill, line) = if dark { (ROOM_CARD, ROOM_LINE) } else { (PRINT_CARD, PRINT_LINE) };
+        let (fill, line) = if dark { (BG_CARD, BORDER_SUBTLE) } else { (PRINT_CARD, PRINT_LINE) };
         p.rect_filled(pill, pill.height() / 2.0, fill);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
         let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
@@ -181,18 +181,18 @@ impl App {
             let r = egui::Rect::from_min_size(egui::pos2(pill.left() + i as f32 * w, pill.top()), Vec2::new(w, pill.height()));
             let resp = ui.interact(r, ui.scope_id().with(("nav", i)), Sense::click());
             let active = cur == target;
-            let idle = if dark { DARK_TEXT2 } else { TEXT2 };
-            let c = if active { WHITE } else { idle };
+            let idle = if dark { TEXT_SECONDARY } else { PRINT_MUTED };
+            let c = if active { TEXT_PRIMARY } else { idle };
             let cy = r.center().y - 7.0;
             if active {
                 let d = 44.0;
                 let disc = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(d));
-                ui.painter().circle_filled(disc.center(), d / 2.0, PRIMARY);
-                ui.painter().circle_stroke(disc.center(), d / 2.0, Stroke::new(1.0, SAGE));
+                ui.painter().circle_filled(disc.center(), d / 2.0, ACCENT_PRIMARY);
+                ui.painter().circle_stroke(disc.center(), d / 2.0, Stroke::new(1.0, ACCENT_PRIMARY));
             }
             let ir = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(22.0));
             crate::screens::browse::draw_icon_col(ui, ir, icon, c);
-            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 10.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 360.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), if active { if dark { PRINT } else { FOREST } } else { idle });
+            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 10.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 360.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), if active { if dark { TEXT_PRIMARY } else { BG_SELECTED } } else { idle });
             if resp.is_pointer_button_down_on() {
                 ui.painter().circle_filled(egui::pos2(r.center().x, cy), 24.0, alpha(TEXT_PRIMARY, 22));
             }
@@ -208,7 +208,7 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, ROOM_CARD);
+        ui.painter().rect_filled(rect, 20.0, BG_CARD);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
         let sc = self.scenes.get(&self.scene_path(m, board));
         match sc {
@@ -225,20 +225,20 @@ impl App {
                 tile.set_clip_rect(inner.intersect(ui.clip_rect()));
                 // preview crop is rounded by painting a card-coloured frame over its corners
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: true, crests });
-                ui.painter().rect_stroke(inner, 14.0, Stroke::new(1.0, ROOM_LINE), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(inner, 14.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
             }
             None => {
-                ui.painter().rect_filled(inner, 14.0, ROOM_CARD_HI);
-                ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "Rebuild this match", body(12.0), DARK_TEXT2);
+                ui.painter().rect_filled(inner, 14.0, BG_ELEVATED);
+                ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "Rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
         let tx = rect.left() + 14.0;
         let maxw = width - 28.0;
         // both lines stay on one line each: a longer text ends in an ellipsis
-        let title_g = one_line(ui, title, semi(14.0), PRINT, maxw);
-        let badge_g = one_line(ui, badge, body(12.0), SAGE, maxw);
-        ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, PRINT);
-        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, SAGE);
+        let title_g = one_line(ui, title, semi(14.0), TEXT_PRIMARY, maxw);
+        let badge_g = one_line(ui, badge, body(12.0), ACCENT_PRIMARY, maxw);
+        ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
+        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, ACCENT_PRIMARY);
         press_overlay(ui, &resp, 20.0, true);
         resp
     }
@@ -248,9 +248,9 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, ROOM_CARD);
+        ui.painter().rect_filled(rect, 20.0, BG_CARD);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        ui.painter().rect_filled(inner, 14.0, ROOM_CARD_HI);
+        ui.painter().rect_filled(inner, 14.0, BG_ELEVATED);
         let p = ui.painter().with_clip_rect(inner);
         let c = inner.center();
         let step = 9.0;
@@ -261,14 +261,14 @@ impl App {
                 let d = ((x * x + y * y).sqrt() / 70.0).min(1.0);
                 let r = (1.0 - d) * step * 0.42;
                 if r > 0.5 {
-                    p.circle_filled(egui::pos2(c.x + x, c.y + y), r, Color32::from_rgba_unmultiplied(FIXER.r(), FIXER.g(), FIXER.b(), ((1.0 - d) * 200.0) as u8));
+                    p.circle_filled(egui::pos2(c.x + x, c.y + y), r, Color32::from_rgba_unmultiplied(ACCENT_PRIMARY.r(), ACCENT_PRIMARY.g(), ACCENT_PRIMARY.b(), ((1.0 - d) * 200.0) as u8));
                 }
             }
         }
-        p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), head(34.0), PRINT);
+        p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), head(34.0), TEXT_PRIMARY);
         let tx = rect.left() + 14.0;
-        ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(14.0), PRINT);
-        ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), SAGE);
+        ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(14.0), TEXT_PRIMARY);
+        ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), ACCENT_PRIMARY);
         press_overlay(ui, &resp, 20.0, true);
         resp
     }
@@ -276,7 +276,7 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(14.0)).color(if lt() { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { PRINT } else { INK })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(14.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }
@@ -357,7 +357,7 @@ impl App {
                 ui.label(RichText::new(fit_name(&s.home, &s.home_short, chars)).font(bold(14.0)).color(hc));
             });
             ui.allocate_ui_with_layout(Vec2::new(w * 0.2, 40.0), Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-                ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(30.0)).color(WHITE));
+                ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(30.0)).color(TEXT_PRIMARY));
             });
             ui.allocate_ui_with_layout(Vec2::new(w * 0.38, 40.0), Layout::left_to_right(Align::Center), |ui| {
                 self.crest(ui, m, 1, 30.0);
@@ -365,8 +365,8 @@ impl App {
             });
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(scope).font(bold(12.0)).color(DARK_TEXT2));
-            ui.label(RichText::new(format!("{} · {}", s.competition, s.date)).font(body(12.0)).color(DARK_TEXT2));
+            ui.label(RichText::new(scope).font(bold(12.0)).color(TEXT_SECONDARY));
+            ui.label(RichText::new(format!("{} · {}", s.competition, s.date)).font(body(12.0)).color(TEXT_SECONDARY));
         });
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
         ui.painter().rect_filled(egui::Rect::from_min_max(r.min, egui::pos2(r.center().x, r.max.y)), 0.0, hc);
@@ -378,7 +378,7 @@ impl App {
         let s = &self.lib.entries[m].s;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, 10.0, ROOM_CARD);
+        p.rect_filled(rect, 10.0, BG_CARD);
         let n = s.momentum[0].len().max(2);
         let mx = s.momentum[0].iter().chain(&s.momentum[1]).cloned().fold(0.01f32, f32::max);
         let mid = rect.center().y;
@@ -406,14 +406,14 @@ impl App {
             p.add(egui::Shape::mesh(mesh));
             p.add(egui::Shape::line(pts, Stroke::new(1.5, col)));
         }
-        p.line_segment([egui::pos2(rect.left() + 6.0, mid), egui::pos2(rect.right() - 6.0, mid)], Stroke::new(1.0, ROOM_LINE));
+        p.line_segment([egui::pos2(rect.left() + 6.0, mid), egui::pos2(rect.right() - 6.0, mid)], Stroke::new(1.0, BORDER_SUBTLE));
         for (side, minute, _) in &s.goals {
             let i = (*minute as usize).min(n - 1);
             let c = hex(&s.colours[*side]);
-            p.circle(egui::pos2(x(i), mid), 5.0, c, Stroke::new(1.5, WHITE));
+            p.circle(egui::pos2(x(i), mid), 5.0, c, Stroke::new(1.5, TEXT_PRIMARY));
         }
         let label = if rect.width() < 360.0 * text_scale_pct() as f32 / 100.0 { "Momentum" } else { "Momentum · home above, away below" };
-        p.text(rect.left_top() + Vec2::new(8.0, 6.0), egui::Align2::LEFT_TOP, label, body(12.0), DARK_TEXT2);
+        p.text(rect.left_top() + Vec2::new(8.0, 6.0), egui::Align2::LEFT_TOP, label, body(12.0), TEXT_SECONDARY);
     }
 
     pub fn build_status(&self, ui: &mut Ui, dark: bool) {
@@ -424,10 +424,10 @@ impl App {
         card(dark).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { SAGE } else { sub() }));
-                ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { PRINT } else { INK }));
+                ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { ACCENT_PRIMARY } else { sub() }));
+                ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }));
             });
-            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { PRINT } else { INK })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { PRINT } else { INK })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
+            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
                 matchhub::cancel::request();
             }
             let cur = STEPS.iter().position(|s| *s == st.step).unwrap_or(if st.step == "done" { STEPS.len() } else { 0 });
@@ -438,19 +438,19 @@ impl App {
                 let x = rect.left() + 14.0 + i as f32 / (n - 1) as f32 * (rect.width() - 28.0);
                 let done = i < cur || st.step == "done";
                 let active = i == cur && st.running;
-                let c = if done { SECONDARY } else if active { SECONDARY_VARIANT } else { DIVIDER };
+                let c = if done { ACCENT_PRIMARY } else if active { ACCENT_PRIMARY } else { PRINT_LINE };
                 if i + 1 < n {
                     let x2 = rect.left() + 14.0 + (i + 1) as f32 / (n - 1) as f32 * (rect.width() - 28.0);
-                    p.line_segment([egui::pos2(x, rect.top() + 12.0), egui::pos2(x2, rect.top() + 12.0)], Stroke::new(3.0, if done { SECONDARY } else { DIVIDER }));
+                    p.line_segment([egui::pos2(x, rect.top() + 12.0), egui::pos2(x2, rect.top() + 12.0)], Stroke::new(3.0, if done { ACCENT_PRIMARY } else { PRINT_LINE }));
                 }
                 p.circle_filled(egui::pos2(x, rect.top() + 12.0), if active { 8.0 } else { 6.0 }, c);
                 // captions only when they fit: at narrow widths or large text the headline names the step
                 if rect.width() / n as f32 >= 62.0 * text_scale_pct() as f32 / 100.0 {
-                    p.text(egui::pos2(x, rect.top() + 34.0), egui::Align2::CENTER_CENTER, *name, body(12.0), if dark { DARK_TEXT2 } else { TEXT2 });
+                    p.text(egui::pos2(x, rect.top() + 34.0), egui::Align2::CENTER_CENTER, *name, body(12.0), if dark { TEXT_SECONDARY } else { PRINT_MUTED });
                 }
             }
             if st.running {
-                ui.add(egui::ProgressBar::new(st.frac).fill(SECONDARY_VARIANT).desired_height(6.0));
+                ui.add(egui::ProgressBar::new(st.frac).fill(ACCENT_PRIMARY).desired_height(6.0));
             }
         });
     }

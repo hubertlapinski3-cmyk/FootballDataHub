@@ -122,6 +122,26 @@ pub struct Entry {
     pub s: Summary,
 }
 
+/// Bump when board colours change: boards are built once and cached, so they keep the colours they were
+/// built with. A new stamp moves the built matches aside (`matches.old-palette`, not deleted) so they
+/// are built again with the current theme constants.
+pub const PALETTE_STAMP: &str = "peacock-1";
+
+pub fn migrate_palette(root: &Path) {
+    let stamp = root.join("palette.stamp");
+    if std::fs::read_to_string(&stamp).map(|s| s.trim() == PALETTE_STAMP).unwrap_or(false) {
+        return;
+    }
+    let matches = root.join("matches");
+    if matches.exists() {
+        let old = root.join("matches.old-palette");
+        let _ = std::fs::remove_dir_all(&old);
+        let _ = std::fs::rename(&matches, &old);
+    }
+    let _ = std::fs::create_dir_all(root);
+    let _ = std::fs::write(&stamp, PALETTE_STAMP);
+}
+
 pub struct Library {
     pub root: PathBuf,
     /// shared, immutable match summaries: screens take cheap `Arc` handles, never deep copies
@@ -130,6 +150,7 @@ pub struct Library {
 
 impl Library {
     pub fn open(root: &Path) -> Library {
+        migrate_palette(root);
         let mut lib = Library { root: root.to_path_buf(), entries: vec![] };
         lib.reload();
         lib
@@ -434,4 +455,21 @@ pub fn dir_size(p: &Path) -> u64 {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod palette_stamp_tests {
+    use super::*;
+    #[test]
+    fn stale_boards_move_aside_once() {
+        let d = std::env::temp_dir().join(format!("datahub_stamp_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("matches").join("m1")).unwrap();
+        migrate_palette(&d);
+        assert!(!d.join("matches").exists() && d.join("matches.old-palette").join("m1").exists());
+        std::fs::create_dir_all(d.join("matches")).unwrap();
+        migrate_palette(&d);
+        assert!(d.join("matches").exists(), "second run must leave matches alone");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

@@ -59,7 +59,7 @@ fn lift_dark_text(c: Color32) -> Color32 {
     while k < 1.0 && style::luminance(out) < 0.22 {
         k += 0.08;
         let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
-        out = Color32::from_rgba_unmultiplied(mix(c.r(), style::PRINT.r()), mix(c.g(), style::PRINT.g()), mix(c.b(), style::PRINT.b()), c.a());
+        out = Color32::from_rgba_unmultiplied(mix(c.r(), style::TEXT_PRIMARY.r()), mix(c.g(), style::TEXT_PRIMARY.g()), mix(c.b(), style::TEXT_PRIMARY.b()), c.a());
     }
     out
 }
@@ -152,8 +152,8 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
     // board background (layer two visual language)
     let mut bg = Mesh::default();
     // translucent violet: the screen backdrop shows through, so boards sit on the same ground as the app
-    let top = style::INK;
-    let bot = style::BOARD_BG2;
+    let top = style::BG_BASE;
+    let bot = style::BG_CARD;
     bg.colored_vertex(rect.left_top(), top);
     bg.colored_vertex(rect.right_top(), top);
     bg.colored_vertex(rect.left_bottom(), bot);
@@ -272,7 +272,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                 let font = style::board_font(size, *hd, *w);
                 let mut job = LayoutJob::default();
                 for (txt, c) in runs {
-                    let cc = lift_dark_text(col(c, op * alpha).unwrap_or(WHITE));
+                    let cc = lift_dark_text(col(c, op * alpha).unwrap_or(TEXT_PRIMARY));
                     job.append(txt, 0.0, egui::TextFormat { font_id: font.clone(), color: cc, ..Default::default() });
                 }
                 let g = painter.layout_job(job);
@@ -288,7 +288,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                 if !visible.expand(gw).contains(pos) {
                     continue;
                 }
-                painter.galley(pos, g, WHITE);
+                painter.galley(pos, g, TEXT_PRIMARY);
             }
             Prim::I { x, y, w, h, href } => {
                 let r = Rect::from_min_max(tp(*x, *y), tp(x + w, y + h));
@@ -305,7 +305,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
         if Some(pi) == o.selected {
             if let Some(b) = prim_bounds(p) {
                 let rr = Rect::from_min_max(tp(b.min.x, b.min.y), tp(b.max.x, b.max.y)).expand(5.0);
-                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, SECONDARY), egui::StrokeKind::Outside);
+                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, ACCENT_PRIMARY), egui::StrokeKind::Outside);
             }
         }
     }
@@ -315,7 +315,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
             if h.contains(&lg.layer) {
                 let rr = Rect::from_min_size(tp(lg.x, lg.y), Vec2::new(lg.w * s, lg.h * s));
                 painter.rect_filled(rr, 4.0, style::alpha(style::BG_BASE, 190));
-                painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, DARK_TEXT2));
+                painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, TEXT_SECONDARY));
             }
         }
     }
@@ -411,7 +411,7 @@ pub fn mark_anchor(rect: Rect, sc: &Scene, idx: usize) -> Option<Pos2> {
 /// Glass tooltip bubble.
 pub fn tooltip(ui: &Ui, anchor: Pos2, text: &str, bounds: Rect) {
     let painter = ui.painter().clone().with_layer_id(egui::LayerId::new(egui::Order::Tooltip, egui::Id::NULL.with("scene_tip")));
-    let mut job = LayoutJob::simple(text.to_string(), body(13.0), WHITE, 250.0);
+    let mut job = LayoutJob::simple(text.to_string(), body(13.0), TEXT_PRIMARY, 250.0);
     job.wrap.max_width = 250.0;
     let g = painter.layout_job(job);
     let size = g.size() + Vec2::new(34.0, 18.0);
@@ -423,8 +423,8 @@ pub fn tooltip(ui: &Ui, anchor: Pos2, text: &str, bounds: Rect) {
     let r = Rect::from_min_size(pos, size);
     // darkroom tooltip: ink card, emerald indicator dot
     painter.rect_filled(r, 12.0, style::SCRIM);
-    painter.rect_stroke(r, 12.0, Stroke::new(1.0, style::ROOM_LINE), egui::StrokeKind::Inside);
-    painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::FIXER);
-    painter.circle_filled(anchor, 4.0, SECONDARY);
-    painter.galley(pos + Vec2::new(24.0, 9.0), g, WHITE);
+    painter.rect_stroke(r, 12.0, Stroke::new(1.0, style::BORDER_SUBTLE), egui::StrokeKind::Inside);
+    painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::ACCENT_PRIMARY);
+    painter.circle_filled(anchor, 4.0, ACCENT_PRIMARY);
+    painter.galley(pos + Vec2::new(24.0, 9.0), g, TEXT_PRIMARY);
 }

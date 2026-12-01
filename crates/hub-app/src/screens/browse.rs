@@ -21,15 +21,15 @@ impl App {
         ScrollArea::vertical().id_salt("onb").show(ui, |ui| egui::Frame::new().inner_margin(egui::Margin::symmetric(18, 0)).show(ui, |ui| {
             ui.add_space(36.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Data Hub").font(bold(13.0)).color(SECONDARY));
+                ui.label(RichText::new("Data Hub").font(bold(13.0)).color(ACCENT_PRIMARY));
                 // the headline gives back size as the text-size setting grows, so its longest word never breaks mid-word
                 let k = (1.2 / (text_scale_pct() as f32 / 100.0)).min(1.0);
-                ui.label(RichText::new("Every match, read like a broadcast").font(head(40.0 * k)).color(WHITE));
+                ui.label(RichText::new("Every match, read like a broadcast").font(head(40.0 * k)).color(TEXT_PRIMARY));
                 ui.add_space(4.0);
-                ui.label(RichText::new("31 analysis boards and a written report from one WhoScored match").font(body(15.0)).color(DARK_TEXT2));
+                ui.label(RichText::new("31 analysis boards and a written report from one WhoScored match").font(body(15.0)).color(TEXT_SECONDARY));
             });
             ui.add_space(20.0);
-            egui::Frame::new().fill(BOARD_BG).corner_radius(20).inner_margin(12).stroke(Stroke::new(1.0, ROOM_LINE)).show(ui, |ui| {
+            egui::Frame::new().fill(BG_BASE).corner_radius(20).inner_margin(12).stroke(Stroke::new(1.0, BORDER_SUBTLE)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let w = ui.available_width();
                 let h = w * 1130.0 / 1600.0;
@@ -39,17 +39,17 @@ impl App {
                     }
                     None => {
                         let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-                        ui.painter().rect_filled(r, 10.0, ROOM_CARD);
+                        ui.painter().rect_filled(r, 10.0, BG_CARD);
                         let st = self.build.lock().unwrap().clone();
-                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("Preparing a sample board… {}", st.step), body(13.0), DARK_TEXT2);
+                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("Preparing a sample board… {}", st.step), body(13.0), TEXT_SECONDARY);
                     }
                 }
                 let cap = preview.map(|i| { let s = &self.lib.entries[i].s; format!("Sample board: xG flow · {} {}–{} {} · {}", s.home, s.score[0], s.score[1], s.away, s.competition) }).unwrap_or_else(|| "Sample board: xG flow".into());
-                ui.label(RichText::new(cap).font(body(12.0)).color(DARK_TEXT2));
+                ui.label(RichText::new(cap).font(body(12.0)).color(TEXT_SECONDARY));
             });
             ui.add_space(16.0);
-            ui.label(RichText::new("How the win model works").font(head(22.0)).color(WHITE));
-            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a betting model, and every board lists the models, sources and fallbacks behind it.").font(body(14.5)).color(DARK_TEXT2));
+            ui.label(RichText::new("How the win model works").font(head(22.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a betting model, and every board lists the models, sources and fallbacks behind it.").font(body(14.5)).color(TEXT_SECONDARY));
             ui.add_space(24.0);
             ui.vertical_centered_justified(|ui| {
                 if cta(ui, "Get started", true) {
@@ -116,7 +116,7 @@ impl App {
                     let offline = !blocked && ["could not reach", "dns", "timed out", "network"].iter().any(|k| lower.contains(k));
                     card(lt()).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(if blocked { "The site blocked the request" } else if offline { "Could not reach the site" } else { "Build failed" }).font(bold(14.0)).color(if lt() { ERROR_ROOM } else { ERROR_PRINT }));
+                        ui.label(RichText::new(if blocked { "The site blocked the request" } else if offline { "Could not reach the site" } else { "Build failed" }).font(bold(14.0)).color(if lt() { RATING_LOW } else { ERROR_PRINT }));
                         ui.label(RichText::new(msg.chars().take(220).collect::<String>()).font(body(12.0)).color(sub()));
                         ui.horizontal(|ui| {
                             if ghost(ui, "Retry", lt()) && !running && !inp.trim().is_empty() {
@@ -355,7 +355,7 @@ impl App {
                                             if ghost(ui, "Cancel", lt()) {
                                                 self.confirm_delete = None;
                                             }
-                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(14.0)).color(if lt() { ERROR_ON_DARK } else { ERROR })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
+                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(14.0)).color(if lt() { RATING_LOW } else { ERROR_PRINT })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
                                             self.confirm_delete = Some(i);
                                         }
                                     });
@@ -397,7 +397,7 @@ impl App {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
                 self.match_header(ui, m, "Full match");
                 ui.add_space(8.0);
-                ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(WHITE));
+                ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(TEXT_PRIMARY));
                 super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
                 ui.add_space(4.0);
                 self.momentum_strip(ui, m, 70.0);
@@ -431,7 +431,7 @@ impl App {
                     // one plain line here; the full fallback list lives in the Info sheet
                     let n = e.s.fallbacks.len();
                     let line = if n == 1 { "Using one fallback source; details in Info".to_string() } else { format!("Using {n} fallback sources; details in Info") };
-                    ui.label(RichText::new(line).font(body(12.0)).color(DARK_TEXT2));
+                    ui.label(RichText::new(line).font(body(12.0)).color(TEXT_SECONDARY));
                 }
                 let w = ui.available_width();
                 // two cards per row; one per row on compact widths or large text so titles stay readable
@@ -461,7 +461,7 @@ impl App {
                         ui.set_width(left_w - 12.0);
                         self.match_header(ui, m, "Full match");
                         ui.add_space(8.0);
-                        ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(WHITE));
+                        ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(TEXT_PRIMARY));
                         super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
                         ui.add_space(4.0);
                         self.momentum_strip(ui, m, 90.0);
@@ -492,9 +492,9 @@ impl App {
                         if !e.s.fallbacks.is_empty() {
                             let n = e.s.fallbacks.len();
                             ui.add_space(8.0);
-                            ui.label(RichText::new(if n == 1 { "Using one fallback source".to_string() } else { format!("Using {n} fallback sources") }).font(body(12.0)).color(DARK_TEXT2));
+                            ui.label(RichText::new(if n == 1 { "Using one fallback source".to_string() } else { format!("Using {n} fallback sources") }).font(body(12.0)).color(TEXT_SECONDARY));
                             for f in e.s.fallbacks.iter().take(6) {
-                                ui.label(RichText::new(format!("• {f}")).font(body(11.5)).color(DARK_TEXT2));
+                                ui.label(RichText::new(format!("• {f}")).font(body(11.5)).color(TEXT_SECONDARY));
                             }
                         }
                     });
@@ -523,9 +523,9 @@ impl App {
                     sec_no += 1;
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&sec).font(semi(15.0)).color(DARK_TEXT2));
+                        ui.label(RichText::new(&sec).font(semi(15.0)).color(TEXT_SECONDARY));
                         // editorial index marker
-                        ui.label(RichText::new(format!("No. {sec_no:02}")).font(body(12.0)).color(SAGE));
+                        ui.label(RichText::new(format!("No. {sec_no:02}")).font(body(12.0)).color(ACCENT_PRIMARY));
                     });
                     // titles stay plain: the card badge carries the team, half and scope
                     let label = |b: &library::BoardMeta| b.title.clone();
@@ -591,7 +591,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.label(RichText::new(&sec.title).font(head(24.0)).color(fg()));
                     let (r, _) = ui.allocate_exact_size(Vec2::new(48.0, 3.0), Sense::hover());
-                    ui.painter().rect_filled(r, 1.0, PRIMARY);
+                    ui.painter().rect_filled(r, 1.0, ACCENT_PRIMARY);
                     let guide = sec.title == "Complete visual guide";
                     for p in &sec.paragraphs {
                         rich_paragraph(ui, p, &e.s.home, &e.s.away, hc, ac, if guide { 13.0 } else { 15.0 });
@@ -675,14 +675,14 @@ impl App {
                                 ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), on(col));
                                 // text column takes what is left after the value; on narrow screens the value moves under the text
                                 let v = p.vaep;
-                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(head(18.0)).color(if v >= 0.0 { SECONDARY } else { ERROR_ROOM });
+                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(head(18.0)).color(if v >= 0.0 { ACCENT_PRIMARY } else { RATING_LOW });
                                 let reserve = 96.0 * text_scale_pct() as f32 / 100.0;
                                 let narrow = ui.available_width() - reserve < 170.0;
                                 let col_w = if narrow { ui.available_width() } else { ui.available_width() - reserve };
                                 ui.allocate_ui_with_layout(Vec2::new(col_w, 0.0), Layout::top_down(Align::Min), |ui| {
                                     ui.set_max_width(col_w);
-                                    ui.label(RichText::new(&p.name).font(semi(15.0)).color(WHITE));
-                                    ui.label(RichText::new(format!("{} · {:.0} min · {} touches · {} shots", p.role, p.minutes, p.touches, p.shots)).font(body(12.0)).color(DARK_TEXT2));
+                                    ui.label(RichText::new(&p.name).font(semi(15.0)).color(TEXT_PRIMARY));
+                                    ui.label(RichText::new(format!("{} · {:.0} min · {} touches · {} shots", p.role, p.minutes, p.touches, p.shots)).font(body(12.0)).color(TEXT_SECONDARY));
                                     if narrow {
                                         ui.label(value.clone());
                                     }
@@ -731,7 +731,7 @@ impl App {
                 if self.draw_board(ui, m, &p.board, w, false, true).clicked() {
                     self.push(Screen::Viewer { m, board: p.board.clone() });
                 }
-                ui.label(RichText::new("Tap the card to open it full screen, zoom and inspect each wedge").font(body(12.0)).color(DARK_TEXT2));
+                ui.label(RichText::new("Tap the card to open it full screen, zoom and inspect each wedge").font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(20.0);
             });
         });
@@ -747,8 +747,8 @@ impl App {
             if teams.len() < 2 {
                 ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Nothing to compare yet").font(head(26.0)).color(WHITE));
-                    ui.label(RichText::new("Compare needs one built match: it lines up its two teams side by side").font(body(14.0)).color(DARK_TEXT2));
+                    ui.label(RichText::new("Nothing to compare yet").font(head(26.0)).color(TEXT_PRIMARY));
+                    ui.label(RichText::new("Compare needs one built match: it lines up its two teams side by side").font(body(14.0)).color(TEXT_SECONDARY));
                     ui.add_space(12.0);
                     if cta(ui, "Go to Home", true) {
                         self.go_home();
@@ -813,12 +813,12 @@ impl App {
                 self.compare_team_pickers(ui, &teams);
                 if !self.compare.ran {
                     ui.add_space(8.0);
-                    egui::Frame::new().fill(ROOM_CARD_HI).corner_radius(24).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().fill(BG_ELEVATED).corner_radius(24).inner_margin(8).show(ui, |ui| {
                         ui.spacing_mut().slider_width = ui.available_width() - 20.0;
-                        ui.visuals_mut().selection.bg_fill = SECONDARY_VARIANT;
+                        ui.visuals_mut().selection.bg_fill = ACCENT_PRIMARY;
                         ui.add(egui::Slider::new(&mut self.compare.swipe, 0.0..=1.0).show_value(false).trailing_fill(true));
                     });
-                    ui.vertical_centered(|ui| ui.label(RichText::new("Swipe to run →").font(semi(13.0)).color(SECONDARY)));
+                    ui.vertical_centered(|ui| ui.label(RichText::new("Swipe to run →").font(semi(13.0)).color(ACCENT_PRIMARY)));
                     if self.compare.swipe >= 0.98 {
                         self.compare.ran = true;
                     }
@@ -835,8 +835,8 @@ impl App {
                 for (k, label) in [(0, "Left team"), (1, "Right team")] {
                     let cur = if k == 0 { self.compare.left } else { self.compare.right };
                     let cur_label = teams.iter().find(|t| Some((t.0, t.1)) == cur).map(|t| t.2.clone()).unwrap_or_default();
-                    let col = cur.map(|(m, s)| self.team_col(m, s)).unwrap_or(WHITE);
-                    ui.label(RichText::new(label).font(bold(12.0)).color(DARK_TEXT2));
+                    let col = cur.map(|(m, s)| self.team_col(m, s)).unwrap_or(TEXT_PRIMARY);
+                    ui.label(RichText::new(label).font(bold(12.0)).color(TEXT_SECONDARY));
                     egui::ComboBox::from_id_salt(("cmp", k)).selected_text(RichText::new(&cur_label).color(col)).width(ui.available_width()).show_ui(ui, |ui| {
                         for t in teams {
                             let sel = Some((t.0, t.1)) == cur;
@@ -920,9 +920,9 @@ impl App {
                     let tot = (fa + fb).max(1e-9) as f32;
                     let mid = rect.center().x;
                     let bw = rect.width() * 0.22;
-                    p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, head(19.0), WHITE);
-                    p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, head(19.0), WHITE);
-                    p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), DARK_TEXT2);
+                    p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, head(19.0), TEXT_PRIMARY);
+                    p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, head(19.0), TEXT_PRIMARY);
+                    p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
                     let wl = bw * fa as f32 / tot;
                     let wr = bw * fb as f32 / tot;
                     p.rect_filled(egui::Rect::from_min_size(egui::pos2(mid - 6.0 - wl, rect.top() + 22.0), Vec2::new(wl, 8.0)), 3.0, cl);
@@ -931,12 +931,12 @@ impl App {
                     if (fa - fb).abs() > 1e-9 {
                         let (x, txt) = if fa > fb { (mid - 10.0 - wl - 8.0, "▲") } else { (mid + 10.0 + wr + 8.0, "▲") };
                         // the arrow gives way to the figures when large text leaves no room for it
-                        let (lw, rw) = (p.layout_no_wrap(a.clone(), head(19.0), WHITE).size().x, p.layout_no_wrap(b.clone(), head(19.0), WHITE).size().x);
+                        let (lw, rw) = (p.layout_no_wrap(a.clone(), head(19.0), TEXT_PRIMARY).size().x, p.layout_no_wrap(b.clone(), head(19.0), TEXT_PRIMARY).size().x);
                         if x - 6.0 > rect.left() + lw + 4.0 && x + 6.0 < rect.right() - rw - 4.0 {
-                            p.text(egui::pos2(x, rect.top() + 26.0), egui::Align2::CENTER_CENTER, txt, body(9.0), SECONDARY);
+                            p.text(egui::pos2(x, rect.top() + 26.0), egui::Align2::CENTER_CENTER, txt, body(9.0), ACCENT_PRIMARY);
                         }
                     }
-                    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, DARK_LINE));
+                    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                     if let Some(d) = def {
                         definition_chip(ui, d, true);
                     }
@@ -1005,8 +1005,8 @@ impl App {
         // league players: found by name or club, then offered in the pickers
         let mut scout_hits: Vec<ScoutPlayerRow> = vec![];
         if let Some(ixr) = &ix {
-            ui.label(RichText::new("Search league players").font(bold(12.0)).color(DARK_TEXT2));
-            ui.add_sized([ui.available_width() - 26.0, 48.0], egui::TextEdit::singleline(&mut self.data.c_query).hint_text(RichText::new("Name or club").color(DARK_TEXT2)).font(body(15.0)));
+            ui.label(RichText::new("Search league players").font(bold(12.0)).color(TEXT_SECONDARY));
+            ui.add_sized([ui.available_width() - 26.0, 48.0], egui::TextEdit::singleline(&mut self.data.c_query).hint_text(RichText::new("Name or club").color(TEXT_SECONDARY)).font(body(15.0)));
             let q = self.data.c_query.trim().to_lowercase();
             if q.len() >= 2 {
                 let mut hits: Vec<&ScoutPlayerRow> = ixr.players.iter().filter(|p| p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q)).collect();
@@ -1024,10 +1024,10 @@ impl App {
             let cur_p = find(cur);
             let col = match &cur_p {
                 Some(CmpSrc::Match(m, p)) => self.team_col(*m, p.side),
-                _ => if k == 0 { SAGE } else { WHITE },
+                _ => if k == 0 { ACCENT_PRIMARY } else { TEXT_PRIMARY },
             };
             let text = cur_p.as_ref().map(&label_of).unwrap_or_default();
-            ui.label(RichText::new(title).font(bold(12.0)).color(DARK_TEXT2));
+            ui.label(RichText::new(title).font(bold(12.0)).color(TEXT_SECONDARY));
             egui::ComboBox::from_id_salt(("cmpp", k)).selected_text(RichText::new(text).color(col)).width(ui.available_width()).show_ui(ui, |ui| {
                 for (m, p) in &all {
                     let key = Some((*m, p.id));
@@ -1073,7 +1073,7 @@ impl App {
         let (l, r, pl, pr, cl, cr) = (&pair.l, &pair.r, &pair.pl, &pair.pr, pair.cl, pair.cr);
         let both_match = matches!((l, r), (CmpSrc::Match(..), CmpSrc::Match(..)));
         if !both_match {
-            ui.label(RichText::new("All figures are per 90 minutes").font(body(12.0)).color(DARK_TEXT2));
+            ui.label(RichText::new("All figures are per 90 minutes").font(body(12.0)).color(TEXT_SECONDARY));
         }
         let groups = ["Attacking & Shooting", "Passing & Progression", "Involvement & Defending"];
         for (g, name) in groups.iter().enumerate() {
@@ -1089,7 +1089,7 @@ impl App {
                 let mid = rect.center().x;
                 let bw = rect.width() * 0.22;
                 // label on its own line so long names never meet the figures
-                p.text(egui::pos2(mid, rect.top() + 4.0), egui::Align2::CENTER_TOP, label, semi(11.5), DARK_TEXT2);
+                p.text(egui::pos2(mid, rect.top() + 4.0), egui::Align2::CENTER_TOP, label, semi(11.5), TEXT_SECONDARY);
                 p.text(egui::pos2(rect.left(), rect.top() + 22.0), egui::Align2::LEFT_TOP, &a, head(19.0), cl);
                 p.text(egui::pos2(rect.right(), rect.top() + 22.0), egui::Align2::RIGHT_TOP, &b, head(19.0), cr);
                 let wl = bw * fa as f32 / tot;
@@ -1100,9 +1100,9 @@ impl App {
                 // the leader is marked by an arrow beside its bar, so the lead reads without colour
                 if (fa - fb).abs() > 1e-9 {
                     let x = if fa > fb { mid - 10.0 - wl - 8.0 } else { mid + 10.0 + wr + 8.0 };
-                    p.text(egui::pos2(x, by + 4.0), egui::Align2::CENTER_CENTER, "▲", body(9.0), SECONDARY);
+                    p.text(egui::pos2(x, by + 4.0), egui::Align2::CENTER_CENTER, "▲", body(9.0), ACCENT_PRIMARY);
                 }
-                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, DARK_LINE));
+                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             }
         }
         ui.add_space(20.0);
@@ -1253,7 +1253,7 @@ impl App {
                         let _ = std::fs::remove_dir_all(&cache);
                         self.toast(ui.ctx(), "Source cache cleared");
                     }
-                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(WHITE)).fill(ERROR).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(TEXT_PRIMARY)).fill(ERROR_PRINT).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
                         let _ = std::fs::remove_dir_all(&mdir);
                         self.lib.reload();
                         self.raster.clear();
@@ -1303,7 +1303,7 @@ pub fn rich_paragraph(ui: &mut Ui, text: &str, home: &str, away: &str, hc: Color
     job.wrap.max_width = ui.available_width();
     // body prose follows the theme (Print ink on paper, Paper on Darkroom); numbers use the emerald accent
     let base = TextFormat { font_id: body(size), color: fg(), line_height: Some(size * 1.5), ..Default::default() };
-    let num_col = if lt() { SAGE } else { PRIMARY_VARIANT };
+    let num_col = if lt() { ACCENT_PRIMARY } else { BG_SELECTED };
     let mut rest = text;
     while !rest.is_empty() {
         let hit = [(home, hc), (away, ac)].iter().filter(|(n, _)| !n.is_empty()).filter_map(|(n, c)| rest.find(*n).map(|i| (i, *n, *c))).min_by_key(|x| x.0);
@@ -1333,7 +1333,7 @@ fn unused(_: [&str; 6]) {
 }
 
 fn draw_icon(ui: &Ui, r: egui::Rect, kind: &str) {
-    draw_icon_col(ui, r, kind, PRIMARY);
+    draw_icon_col(ui, r, kind, ACCENT_PRIMARY);
 }
 
 /// Simple vector icons (no icon font or emoji needed on device).
@@ -1511,10 +1511,10 @@ fn dual_radar(ui: &mut Ui, names: [&str; 2], fa: [f64; 8], fb: [f64; 8], ca: Col
     let p = ui.painter();
     for k in 1..=4 {
         let rr = r * k as f32 / 4.0;
-        p.add(egui::Shape::closed_line((0..8).map(|i| point(rr, i)).collect(), Stroke::new(1.0, DARK_LINE)));
+        p.add(egui::Shape::closed_line((0..8).map(|i| point(rr, i)).collect(), Stroke::new(1.0, BORDER_SUBTLE)));
     }
     for i in 0..8 {
-        p.line_segment([c, point(r, i)], Stroke::new(1.0, DARK_LINE));
+        p.line_segment([c, point(r, i)], Stroke::new(1.0, BORDER_SUBTLE));
     }
     for (prof, col) in [(fa, ca), (fb, cb)] {
         let poly: Vec<egui::Pos2> = (0..8).map(|i| point(r * prof[i].clamp(0.0, 1.0) as f32, i)).collect();
@@ -1523,16 +1523,16 @@ fn dual_radar(ui: &mut Ui, names: [&str; 2], fa: [f64; 8], fb: [f64; 8], ca: Col
     }
     // axis labels last, on a backing, so no spoke or polygon edge runs through them
     for i in 0..8 {
-        let g = p.layout_no_wrap(RADAR[i].0.to_string(), semi(11.0), DARK_TEXT2);
+        let g = p.layout_no_wrap(RADAR[i].0.to_string(), semi(11.0), TEXT_SECONDARY);
         let lr = egui::Align2::CENTER_CENTER.anchor_size(point(r + 26.0, i), g.size());
-        p.rect_filled(lr.expand(2.0), 4.0, INK);
-        p.galley(lr.min, g, DARK_TEXT2);
+        p.rect_filled(lr.expand(2.0), 4.0, BG_BASE);
+        p.galley(lr.min, g, TEXT_SECONDARY);
     }
     ui.horizontal_wrapped(|ui| {
         for (name, col) in [(names[0], ca), (names[1], cb)] {
             let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
             ui.painter().circle_filled(dot.center(), 6.0, col);
-            ui.label(RichText::new(name).font(semi(12.0)).color(WHITE));
+            ui.label(RichText::new(name).font(semi(12.0)).color(TEXT_PRIMARY));
             ui.add_space(12.0);
         }
     });

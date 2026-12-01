@@ -250,7 +250,7 @@ const SEMANTIC: [(&str, &str, &str); 11] = [
     ("through", "#f97316", "#f472b6"),
     ("touch", "#38bdf8", "#a78bfa"),
     ("defending", "#ec4899", "#fb923c"),
-    ("blocked", "#A3B3AA", "#9ca3af"),
+    ("blocked", MUTED, "#9ca3af"),
 ];
 
 const FALLBACK_SET: [&str; 4] = ["#fde100", "#22d3ee", "#f5f5f5", "#84cc16"];

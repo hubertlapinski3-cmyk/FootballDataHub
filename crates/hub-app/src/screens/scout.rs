@@ -17,7 +17,7 @@ const CELL_W: f32 = 76.0;
 
 /// Colour of the season wedges and the average-position disc.
 fn accent_hex() -> String {
-    format!("#{:02X}{:02X}{:02X}", FIXER.r(), FIXER.g(), FIXER.b())
+    format!("#{:02X}{:02X}{:02X}", ACCENT_PRIMARY.r(), ACCENT_PRIMARY.g(), ACCENT_PRIMARY.b())
 }
 
 /// "FW" badge colours stay in the neutral ramp: the role is a label, not a team.
@@ -46,7 +46,7 @@ impl App {
     /// `dark`: the screen is always Darkroom (Players, Scout); the Matches screen follows the theme.
     fn search_box(ui: &mut Ui, text: &mut String, hint: &str, dark: bool) {
         let w = ui.available_width();
-        let (fill, ink, muted) = if dark { (ROOM_CARD_HI, PRINT, ROOM_MUTED) } else { (PRINT_CARD_HI, INK, PRINT_MUTED) };
+        let (fill, ink, muted) = if dark { (BG_ELEVATED, TEXT_PRIMARY, TEXT_SECONDARY) } else { (PRINT_CARD_HI, BG_BASE, PRINT_MUTED) };
         egui::Frame::new().fill(fill).corner_radius(24).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
             ui.set_width(w - 32.0);
             ui.add_sized([w - 32.0, 48.0], egui::TextEdit::singleline(text).hint_text(RichText::new(hint).color(muted)).frame(egui::Frame::NONE).text_color(ink).font(body(15.0)).align(egui::Align2::LEFT_CENTER));
@@ -89,7 +89,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} v {}", m.home, m.away)).font(body(12.0)).color(sub())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
-            let (txt, col) = if saved { ("On device".to_string(), if lt() { SAGE } else { FOREST }) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
+            let (txt, col) = if saved { ("On device".to_string(), if lt() { ACCENT_PRIMARY } else { BG_SELECTED }) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
             ui.label(RichText::new(txt).font(semi(12.0)).color(col));
         }));
         let resp = r.response.interact(Sense::click());
@@ -160,12 +160,12 @@ impl App {
             "all matches" => "Downloading all matches",
             "setup" => "Setting up",
             other => other,
-        }).font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+        }).font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
         if !t.label.is_empty() {
             ui.add(egui::Label::new(RichText::new(&t.label).font(body(12.0)).color(sub())).truncate());
         }
         let frac = if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 };
-        ui.add(egui::ProgressBar::new(frac).fill(SECONDARY_VARIANT).desired_height(6.0));
+        ui.add(egui::ProgressBar::new(frac).fill(ACCENT_PRIMARY).desired_height(6.0));
         if t.total > 0 {
             ui.label(RichText::new(format!("{} of {}", t.done, t.total)).font(body(12.0)).color(sub()));
         }
@@ -189,13 +189,13 @@ impl App {
             if t.running {
                 self.task_progress(ui, &t);
             } else if due {
-                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
                 ui.label(RichText::new("The weekend's matches are ready. This fetches the league matches played since the last update and any Champions League, Europa League or Conference League matches, each kept apart.").font(body(13.0)).color(fg()));
                 if cta(ui, "Update now", true) {
                     self.start_weekly(&ctx);
                 }
             } else {
-                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { SAGE } else { FOREST }));
+                ui.label(RichText::new("Weekly update").font(bold(13.0)).color(if lt() { ACCENT_PRIMARY } else { BG_SELECTED }));
                 let when = last.map(|d| d.format("%a %-d %b").to_string()).unwrap_or_else(|| "never".into());
                 ui.label(RichText::new(format!("Last update {when}")).font(body(13.0)).color(fg()));
                 if let Some(s) = &t.summary {
@@ -319,10 +319,10 @@ impl App {
         }
         let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
-            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(WHITE));
+            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(TEXT_PRIMARY));
             let running = self.data.task.lock().unwrap().running;
             let err = self.data.task.lock().unwrap().error.clone();
-            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet".into()) }).font(body(13.0)).color(DARK_TEXT2));
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
             if !running && ghost(ui, "Try again", true) {
                 let ctx = ui.ctx().clone();
                 self.refresh_data(&ctx);
@@ -339,20 +339,20 @@ impl App {
         ui.add_space(4.0);
         Self::search_box(ui, &mut self.data.s_query, "Player or club", true);
         ui.add_space(8.0);
-        ui.label(RichText::new("League").font(bold(12.0)).color(DARK_TEXT2));
+        ui.label(RichText::new("League").font(bold(12.0)).color(TEXT_SECONDARY));
         Self::scout_chips(ui, "league", &league_labels, &mut self.data.s_league);
-        ui.label(RichText::new("Role").font(bold(12.0)).color(DARK_TEXT2));
+        ui.label(RichText::new("Role").font(bold(12.0)).color(TEXT_SECONDARY));
         Self::scout_chips(ui, "role", &role_labels, &mut self.data.s_role);
-        ui.label(RichText::new("Minimum minutes").font(bold(12.0)).color(DARK_TEXT2));
+        ui.label(RichText::new("Minimum minutes").font(bold(12.0)).color(TEXT_SECONDARY));
         Self::scout_chips(ui, "min", &min_refs, &mut self.data.s_min);
 
         let rows = self.data.leaderboard();
         let total = rows.len();
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.0)).color(DARK_TEXT2));
+        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(8.0);
         if rows.is_empty() {
-            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(WHITE));
+            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));
             return;
         }
         let shown = self.data.s_rows.min(total);
@@ -377,20 +377,20 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(name_w);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(name_w, 40.0), Sense::hover());
-                ui.painter().text(egui::pos2(r.left() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, "Player", semi(12.0), DARK_TEXT2);
+                ui.painter().text(egui::pos2(r.left() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, "Player", semi(12.0), TEXT_SECONDARY);
                 for (zi, p) in rows.iter().take(shown).enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(name_w, row_h), Sense::click());
                     zebra(ui, r, zi);
                     let pt = ui.painter();
-                    pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, DARK_LINE));
-                    let g = one_line(ui, &p.short, semi(14.0), WHITE, name_w - bw - 10.0);
-                    pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.12), g, WHITE);
-                    let g2 = one_line(ui, &p.team, body(11.0), DARK_TEXT2, name_w - 8.0);
-                    pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.56), g2, DARK_TEXT2);
+                    pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
+                    let g = one_line(ui, &p.short, semi(14.0), TEXT_PRIMARY, name_w - bw - 10.0);
+                    pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.12), g, TEXT_PRIMARY);
+                    let g2 = one_line(ui, &p.team, body(11.0), TEXT_SECONDARY, name_w - 8.0);
+                    pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.56), g2, TEXT_SECONDARY);
                     // role badge
                     let br = egui::Rect::from_min_size(egui::pos2(r.right() - bw - 4.0, r.top() + row_h * 0.14), Vec2::new(bw, bh));
-                    pt.rect_filled(br, bh / 2.0, ROOM_CARD_HI);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), SAGE);
+                    pt.rect_filled(br, bh / 2.0, BG_ELEVATED);
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), ACCENT_PRIMARY);
                     if resp.clicked() {
                         open = Some(p.id);
                     }
@@ -408,13 +408,13 @@ impl App {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
                         for (label, w) in [("League", cell_w + 20.0), ("Min", cell_w - 20.0)] {
                             let (r, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, label, semi(12.0), DARK_TEXT2);
+                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, label, semi(12.0), TEXT_SECONDARY);
                         }
                         for (k, (head_label, _)) in COLUMNS.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, 40.0), Sense::click());
                             let on = self.data.s_sort == k;
                             let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{head_label}{arrow}"), semi(12.0), if on { WHITE } else { DARK_TEXT2 });
+                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{head_label}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
                             if resp.clicked() {
                                 sort_to = Some(k);
                             }
@@ -426,16 +426,16 @@ impl App {
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w + 20.0, row_h), Sense::click());
                             zebra(ui, egui::Rect::from_min_size(r.min, Vec2::new(cell_w * (2.0 + COLUMNS.len() as f32), row_h)), zi);
                             let pt = ui.painter();
-                            pt.line_segment([r.left_bottom(), egui::pos2(r.right() + cell_w * 5.0, r.bottom())], Stroke::new(1.0, DARK_LINE));
+                            pt.line_segment([r.left_bottom(), egui::pos2(r.right() + cell_w * 5.0, r.bottom())], Stroke::new(1.0, BORDER_SUBTLE));
                             let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
-                            let g = one_line(ui, lg, body(12.0), DARK_TEXT2, r.width() - 12.0);
+                            let g = one_line(ui, lg, body(12.0), TEXT_SECONDARY, r.width() - 12.0);
                             let gp = egui::pos2(r.right() - 8.0 - g.size().x, r.center().y - g.size().y / 2.0);
-                            pt.galley(gp, g, DARK_TEXT2);
+                            pt.galley(gp, g, TEXT_SECONDARY);
                             if resp.clicked() {
                                 open = Some(p.id);
                             }
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w - 20.0, row_h), Sense::click());
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), WHITE);
+                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), TEXT_PRIMARY);
                             if resp.clicked() {
                                 open = Some(p.id);
                             }
@@ -443,7 +443,7 @@ impl App {
                                 let _ = head_label;
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, row_h), Sense::click());
                                 let pt = ui.painter();
-                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(16.0), WHITE);
+                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(16.0), TEXT_PRIMARY);
                                 // role percentile badge: strong ones in the accent, the rest muted
                                 let pc = p.percentile_of(metric);
                                 let br = egui::Rect::from_min_size(egui::pos2(r.right() - 8.0 - 36.0 * k, r.top() + row_h * 0.62), Vec2::new(36.0 * k, 16.0 * k));
@@ -482,12 +482,12 @@ impl App {
     fn scout_view_wide(&mut self, ui: &mut Ui) {
         let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
-            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(WHITE));
+            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(TEXT_PRIMARY));
             let (running, err) = {
                 let t = self.data.task.lock().unwrap();
                 (t.running, t.error.clone())
             };
-            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this Mac has not fetched one".into()) }).font(body(13.0)).color(DARK_TEXT2));
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this Mac has not fetched one".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
             if !running && ghost(ui, "Try again", true) {
                 let ctx = ui.ctx().clone();
                 self.refresh_data(&ctx);
@@ -516,7 +516,7 @@ impl App {
                         }
                     }
                     ui.add_space(16.0);
-                    ui.label(RichText::new("Minutes").font(bold(12.0)).color(DARK_TEXT2));
+                    ui.label(RichText::new("Minutes").font(bold(12.0)).color(TEXT_SECONDARY));
                     for (i, l) in min_refs.iter().enumerate() {
                         if chip(ui, l, self.data.s_min == i, true) {
                             self.data.s_min = i;
@@ -530,10 +530,10 @@ impl App {
         let table_w = ui.available_width();
         let rows = self.data.leaderboard();
         let total = rows.len();
-        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.5)).color(DARK_TEXT2));
+        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.5)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
         if rows.is_empty() {
-            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(WHITE));
+            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));
         } else {
             // as many figure columns as fit at a readable width; the rest of the room goes to names and clubs
             let (fixed, metric_w) = (220.0 + 170.0 + 130.0 + 64.0, 112.0);
@@ -547,7 +547,7 @@ impl App {
             let mut x = hr.left();
             for (i, l) in ["Player", "Club", "League", "Min"].iter().enumerate() {
                 let right = i == 3;
-                ui.painter().text(egui::pos2(if right { x + widths[i] - 8.0 } else { x + 8.0 }, hr.center().y), if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, *l, semi(12.5), DARK_TEXT2);
+                ui.painter().text(egui::pos2(if right { x + widths[i] - 8.0 } else { x + 8.0 }, hr.center().y), if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, *l, semi(12.5), TEXT_SECONDARY);
                 x += widths[i];
             }
             for (j, (label, _)) in cols.iter().enumerate() {
@@ -556,13 +556,13 @@ impl App {
                 let resp = ui.interact(cell, ui.scope_id().with(("sort", j)), Sense::click());
                 let on = self.data.s_sort == j;
                 let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
-                ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.5), if on { WHITE } else { DARK_TEXT2 });
+                ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.5), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
                 if resp.clicked() {
                     sort_to = Some(j);
                 }
                 x += w;
             }
-            ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, DARK_LINE));
+            ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             ScrollArea::vertical().id_salt("scout_rows").max_height((h - 90.0).max(200.0)).show(ui, |ui| {
                 ui.set_width(table_w);
                 for (zi, p) in rows.iter().take(self.data.s_rows.max(120)).enumerate() {
@@ -572,28 +572,28 @@ impl App {
                         ui.painter().rect_filled(r, 0.0, BG_HOVER);
                     }
                     let pt = ui.painter().clone();
-                    pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, DARK_LINE));
+                    pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                     let mut x = r.left();
-                    let g = one_line(ui, &p.name, semi(14.5), WHITE, widths[0] - 56.0);
+                    let g = one_line(ui, &p.name, semi(14.5), TEXT_PRIMARY, widths[0] - 56.0);
                     let gw = g.size().x;
-                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, WHITE);
+                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                     let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
-                    pt.rect_filled(br, 9.0, ROOM_CARD_HI);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), SAGE);
+                    pt.rect_filled(br, 9.0, BG_ELEVATED);
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), ACCENT_PRIMARY);
                     x += widths[0];
                     let crest_r = egui::Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 10.0), Vec2::splat(20.0));
                     {
                         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
                         self.club_crest(&mut cui, &p.team, 20.0);
                     }
-                    let g = one_line(ui, &p.team, body(13.5), DARK_TEXT2, widths[1] - 40.0);
-                    pt.galley(egui::pos2(x + 34.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
+                    let g = one_line(ui, &p.team, body(13.5), TEXT_SECONDARY, widths[1] - 40.0);
+                    pt.galley(egui::pos2(x + 34.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
                     x += widths[1];
                     let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
-                    let g = one_line(ui, lg, body(13.5), DARK_TEXT2, widths[2] - 12.0);
-                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, DARK_TEXT2);
+                    let g = one_line(ui, lg, body(13.5), TEXT_SECONDARY, widths[2] - 12.0);
+                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
                     x += widths[2];
-                    pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), WHITE);
+                    pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), TEXT_PRIMARY);
                     x += widths[3];
                     for (j, (_, metric)) in cols.iter().enumerate() {
                         let w = widths[4 + j];
@@ -602,7 +602,7 @@ impl App {
                         let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
                         pt.rect_filled(br, 9.0, alpha(rating_col(pc), 38));
                         pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
-                        pt.text(egui::pos2(br.left() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), WHITE);
+                        pt.text(egui::pos2(br.left() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
                         x += w;
                     }
                     if resp.clicked() {
@@ -655,7 +655,7 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                 let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
-                ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, ROOM_LINE), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
                 ui.add_space(24.0);
             });
         });
