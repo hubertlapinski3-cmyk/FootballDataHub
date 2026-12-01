@@ -210,6 +210,62 @@ impl App {
     }
 
     /// Settings: where league data comes from and the buttons that fetch it.
+    /// Settings card: which public PPDA definition the numbers follow.
+    pub fn ppda_card(&mut self, ui: &mut Ui) {
+        use matchhub::derive::metrics::PpdaVariant;
+        let cur = self.ppda_variant();
+        ui.add_space(12.0);
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("PPDA definition").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new("PPDA divides opponent passes by your defensive actions in the pressing zone. Public definitions differ in which passes count, so the two never compare with each other.").font(body(12.0)).color(sub()));
+            ui.horizontal(|ui| {
+                for v in PpdaVariant::ALL {
+                    if chip(ui, v.name(), v == cur, lt()) && v != cur {
+                        self.prefs.ppda_variant = v.key().to_string();
+                        self.save_prefs();
+                        crate::library::set_ppda_variant(v);
+                    }
+                }
+            });
+            let now = self.ppda_variant();
+            ui.label(RichText::new(format!("Active: {}.", now.label())).font(semi(13.0)).color(fg()));
+            ui.label(RichText::new("Numbers on screen follow this choice at once. The footer of the PPDA boards names the definition a match was built with; matches built from now on use this one.").font(body(12.0)).color(sub()));
+        });
+    }
+
+    /// Settings card under the league data card: fetch the club crests of the catalog (Transfermarkt images).
+    pub fn crest_card(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let st = self.crest_job.lock().unwrap().clone();
+        if st.finished {
+            self.crest_job.lock().unwrap().finished = false;
+            self.forget_crests();
+        }
+        let on_device = matchhub::crests::count(&crate::crest_fetch::crest_dir(&self.root));
+        ui.add_space(12.0);
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Club crests").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new("Crests come from Transfermarkt, matched to each club through the Reep register. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new(format!("{on_device} crests on this device")).font(semi(13.0)).color(fg()));
+            if st.running {
+                ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(6.0).fill(accent()));
+                ui.label(RichText::new(format!("Fetching crests: {} clubs checked{}", st.clubs, if st.line.is_empty() { String::new() } else { format!(" · {}", st.line) })).font(body(12.0)).color(sub()));
+                return;
+            }
+            if let Some(s) = &st.summary {
+                ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+            }
+            if let Some(e) = &st.error {
+                ui.label(RichText::new(e.chars().take(240).collect::<String>()).font(body(12.0)).color(RATING_LOW));
+            }
+            if cta(ui, "Fetch crests", true) {
+                crate::crest_fetch::spawn(&self.root, &self.data.mode, &self.crest_job, &ctx);
+            }
+        });
+    }
+
     pub fn league_data_card(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let t = self.data.task.lock().unwrap().clone();
@@ -584,7 +640,7 @@ impl App {
                     let crest_r = egui::Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 10.0), Vec2::splat(20.0));
                     {
                         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
-                        self.club_crest(&mut cui, &p.team, 20.0);
+                        self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug(&p.league), 20.0);
                     }
                     let g = one_line(ui, &p.team, body(13.5), TEXT_SECONDARY, widths[1] - 40.0);
                     pt.galley(egui::pos2(x + 34.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
@@ -649,6 +705,14 @@ impl App {
                 if ghost(ui, "Compare player", true) {
                     self.compare_scout_player(&ix, &row);
                 }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    self.club_crest_in(ui, &row.team, matchhub::crests::country_of_slug(&row.league), 44.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&row.team).font(head(18.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(League::from_slug(&row.league).map(|l| l.name()).unwrap_or(&row.league)).font(body(12.0)).color(TEXT_SECONDARY));
+                    });
+                });
                 ui.add_space(8.0);
                 let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(comp, &ix, &row, &accent_hex());
                 let w = ui.available_width();

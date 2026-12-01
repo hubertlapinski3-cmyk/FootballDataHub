@@ -180,6 +180,7 @@ fn main() {
     // the bundled multi-league fixture stands in for the published catalog and scouting index (no network)
     std::fs::create_dir_all(root.join("catalog")).unwrap();
     std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
+    std::fs::write(root.join("catalog/team_matches.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index_champions-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_champions-league.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index_europa-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_europa-league.json")).unwrap();
@@ -355,6 +356,27 @@ fn main() {
     h.shot(&o("23_scout_ucl.png"), -5000.0);
     h.app.data.s_league = 0;
     h.app.data.scout_on = false;
+    // league tables, a team season and the season comparison
+    h.app.data.t_league = 0;
+    h.app.stack = vec![Screen::Home, Screen::Table];
+    h.shot(&o("24_league_table.png"), 0.0);
+    h.app.data.t_sort = 10; // xGD
+    h.app.data.t_desc = true;
+    h.shot(&o("24b_league_table_by_xgd.png"), 0.0);
+    h.app.data.t_sort = usize::MAX;
+    let tm = h.app.data.team_rows.clone().unwrap();
+    let top = matchhub::tables::table(&tm.rows, "premier-league", 0)[0].team.clone();
+    h.app.stack = vec![Screen::Home, Screen::Table, Screen::Team { league: "premier-league".into(), team: top.clone() }];
+    h.shot(&o("25_team_season.png"), 0.0);
+    h.shot(&o("25b_team_season_boards.png"), 1200.0);
+    let rival = matchhub::tables::table(&tm.rows, "la-liga", 0)[0].team.clone();
+    h.app.compare.season_mode = true;
+    h.app.compare.s_left = Some(("premier-league".into(), top));
+    h.app.compare.s_right = Some(("la-liga".into(), rival));
+    h.app.stack = vec![Screen::Home, Screen::Compare];
+    h.shot(&o("26_compare_season.png"), 0.0);
+    h.shot(&o("26b_compare_season_boards.png"), 1100.0);
+    h.app.compare.season_mode = false;
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("8_settings.png"), 0.0);
     h.app.stack = vec![Screen::Home, Screen::Matches];

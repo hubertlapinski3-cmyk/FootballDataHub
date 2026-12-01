@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download club crests from Transfermarkt into <data>/crests/<key>.png.
+"""Download club crests from Transfermarkt into <data>/crests/<transfermarkt id>.png.
 
 Club names are resolved to Transfermarkt club ids offline, with the Reep register (CC0, https://reep.football):
 scripts/data/tm_clubs.tsv.gz holds every Reep club that has a Transfermarkt `verein` id, with its aliases.
@@ -11,7 +11,7 @@ Only the image download needs the network (tmssl.akamaized.net, Transfermarkt's 
     python3 scripts/fetch_crests.py --refresh-table RELEASE_DIR            # rebuild the table from a Reep download
     python3 scripts/fetch_crests.py --selftest
 
-The key of a club (file name) must match crates/hub-core/src/crests.rs `key`. One request per second;
+The app resolves a club name to the same id with crates/hub-core/src/crests.rs (the same table). One request per second;
 existing files are kept. Reep's table is rebuilt from bridges.csv.gz, entities.csv.gz, provider_aliases.csv.gz and
 redirects.csv.gz of a release (https://reep.football/downloads/csv/<table>).
 """
@@ -141,30 +141,37 @@ def main():
     dry = "--dry-run" in a
     os.makedirs(out, exist_ok=True)
     missing, done = [], {}
+    fetched = cached = failed = 0
     for name, country in clubs:
         hit = resolve(idx, name, country)
         if not hit:
             missing.append(name)
             continue
-        k = key(name)
+        k = hit[0]
         if k in done:
             continue
         done[k] = hit
         dest = os.path.join(out, f"{k}.png")
-        print(f"{name} -> Transfermarkt {hit[0]} ({hit[1]}, {hit[2]})")
-        if dry or os.path.exists(dest):
+        print(f"{name} -> Transfermarkt {hit[0]} ({hit[1]}, {hit[2]})", flush=True)
+        if dry:
+            continue
+        if os.path.exists(dest):
+            cached += 1
             continue
         try:
             download(IMAGE.format(id=hit[0]), dest)
+            fetched += 1
         except Exception as e:
-            print(f"  download failed: {e}")
+            failed += 1
+            print(f"  download failed: {e}", flush=True)
             if os.path.exists(dest):
                 os.remove(dest)
         time.sleep(1)
     with open(os.path.join(out, "index.json"), "w") as f:
-        json.dump({k: {"name": v[1], "transfermarkt_id": v[0], "country": v[2]} for k, v in done.items()}, f, indent=1, ensure_ascii=False)
+        json.dump({k: {"name": v[1], "country": v[2]} for k, v in done.items()}, f, indent=1, ensure_ascii=False)
     if missing:
-        print(f"{len(missing)} clubs without a Reep match:", ", ".join(missing))
+        print(f"{len(missing)} clubs without a Reep match:", ", ".join(missing[:40]))
+    print(f"DONE fetched={fetched} cached={cached} failed={failed} unmatched={len(missing)} clubs={len(done)}", flush=True)
 
 
 if __name__ == "__main__":

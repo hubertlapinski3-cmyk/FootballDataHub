@@ -18,6 +18,9 @@ compiles to DEX.
 | `crates/hub-core/src/ingest.rs`, `scripts/ingest_leagues.py`, `scripts/leagues.json` | Nightly ingest: raw WhoScored files -> packets, rows, `catalog.json`, `scout_index.json` (`matchhub ingest`); the Python step fetches raw files |
 | `.github/workflows/ingest-leagues.yml` | Nightly ingest on a self-hosted runner (WhoScored blocks GitHub's runners); publishes to the `data-catalog` branch |
 | `crates/hub-core/src/render/scout.rs` | Season player card of one scouting-index row (percentile ring by role, average position) |
+| `crates/hub-core/src/tables.rs`, `render/team.rs`, `catalog::TeamMatchRow` | League tables, team seasons and season profiles from `team_matches.json` (written by `matchhub ingest`, one row per team per match); `render/team.rs` draws a club's aggregate boards |
+| `crates/hub-core/src/definitions.rs`, `sources/opta_ids.rs`, `render/pdf.rs`, `crests.rs` | Vendored metric definitions; Opta event and qualifier IDs the WhoScored parser reads first; one-page PDF export; club name to Transfermarkt id (embedded Reep table `scripts/data/tm_clubs.tsv.gz`) |
+| `crates/hub-app/src/screens/tables.rs`, `crest_fetch.rs` | Table, Team and Compare Season screens; the "Fetch crests" job that runs `scripts/fetch_crests.py` |
 | `crates/hub-app/src/data.rs`, `screens/scout.rs` | Cached catalog and index, background refresh, league pills, catalog match cards, league scout leaderboard and season card |
 | `crates/hub-core/src/render/portrait.rs` | Reflows the 1600 px landscape boards into a 640 px phone column |
 | `crates/hub-core/data/reep_players.tsv.gz` | Trimmed Reep player register (CC0), rebuilt by `scripts/trim_reep.py` |

@@ -1,5 +1,6 @@
 pub mod enrich;
 pub mod statsbomb;
+pub mod opta_ids;
 pub mod whoscored;
 
 use crate::model::*;

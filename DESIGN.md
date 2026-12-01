@@ -98,3 +98,12 @@ Boards keep the colours they were built with. `library::PALETTE_STAMP` (`steel-s
 `style::palette_tests` asserts: TEXT_PRIMARY 7:1 on BG_BASE; TEXT_SECONDARY 4.5:1 on BG_BASE and BG_SURFACE; active chip text 4.5:1 on the accent; light TEXT2 4.5:1 on both light surfaces; win and loss at least 25 apart in L*; BG_SELECTED differs from BG_HOVER and carries TEXT_PRIMARY at 4.5:1; ratings 3:1 on BG_SURFACE. `tests/palette.rs` rejects every previous palette (blue-grey, emerald, violet, peacock) in `#hex`, `0x` and decimal r, g, b form.
 
 Club ids: `scripts/data/tm_clubs.tsv.gz` maps 17,007 Transfermarkt club ids to club names and aliases (from the Reep register, release 2026-11-23.1, CC0, https://reep.football). `fetch_crests.py` resolves names offline and only downloads the images. Rebuild the table from a newer release with `--refresh-table`.
+
+## Tables, team seasons and season compare
+
+- League table (`screens/tables.rs`): one pill per competition, sortable columns (MP W D L GF GA GD Pts xG xGA xGD PPDA Tilt%), zebra rows (BG_BASE and BG_SIDEBAR), hover BG_HOVER, GD and xGD in the rating colours. A row opens the team season.
+- Team season: crest and place, six stat cards, a match log with W/D/L badges, and the aggregate boards (xG for and against by match, average positions of the squad) in the series colour of the side.
+- Season compare: the same pill bars, radar (rank among every club with rows) and boards as the match comparison; left club series A, right club series B.
+- Board colours: `theme::BoardColorMode`. `MatchTeamColors` for the Match hub and Viewer (club colours raised to 3.5:1 against BG_SURFACE); `CompareSeries` for Compare boards (`Scene::recoloured`).
+- PPDA: Settings > PPDA definition picks Standard (Trainor 2014, all opponent passes) or Hudl StatsBomb (completed opponent passes only). Both are stored per match, so on-screen numbers follow the setting at once; PPDA board footers name the definition a match was built with.
+- Definitions: `hub-core/src/definitions.rs` holds the vendored metric definitions (PPDA, field tilt, xG, xGOT, progressive passes, line-breaking, high regains and more) used by the Compare tooltips and the lines under the rows.

@@ -2,6 +2,7 @@
 //! One egui codebase for Android (NativeActivity via android-activity) and desktop.
 
 pub mod android_bridge;
+pub mod crest_fetch;
 pub mod data;
 pub mod layout;
 pub mod library;
@@ -29,13 +30,17 @@ pub enum Screen {
     Scout,
     /// A player's season card from the scouting index
     ScoutPlayer(u64),
+    /// League tables of the competitions
+    Table,
+    /// A club's season in one competition: summary, match log, aggregate boards
+    Team { league: String, team: String },
     Compare,
     Settings,
 }
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Table | Screen::Team { .. } | Screen::Compare)
     }
 }
 
@@ -62,6 +67,9 @@ pub struct Prefs {
     /// In-app text size in percent (100..=150); 0 follows the system font scale.
     #[serde(default)]
     pub text_scale: u32,
+    /// PPDA definition: "standard" (Trainor 2014, all opponent passes) or "hudl" (completed opponent passes only).
+    #[serde(default)]
+    pub ppda_variant: String,
     /// Where league data comes from: "download" (the data-catalog branch) or "mac" (fetch on this computer).
     #[serde(default)]
     pub data_mode: String,
@@ -128,6 +136,10 @@ pub struct CompareState {
     pub ran: bool,
     /// false = Teams (match-level side by side), true = Players (two players, any matches)
     pub players_mode: bool,
+    /// Teams tab, Season mode: two clubs' season profiles (competition slug, club) instead of one match
+    pub season_mode: bool,
+    pub s_left: Option<(String, String)>,
+    pub s_right: Option<(String, String)>,
     pub pl_left: Option<(usize, u64)>,
     pub pl_right: Option<(usize, u64)>,
 }
@@ -144,6 +156,9 @@ pub struct App {
     pub viewer: ViewerState,
     pub compare: CompareState,
     pub data: data::DataState,
+    pub crest_job: crest_fetch::Shared,
+    /// Compare boards recoloured to the series colours, by (scene file, slot)
+    pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
     /// window class of this frame: Compact (phone), Regular or Wide (computer)
     pub class: layout::Class,
     pub theme_text: String,
@@ -176,10 +191,16 @@ pub struct App {
 }
 
 impl App {
+    /// The PPDA definition shown on screen (Settings); numbers of every built match follow it at once.
+    pub fn ppda_variant(&self) -> matchhub::derive::metrics::PpdaVariant {
+        matchhub::derive::metrics::PpdaVariant::from_key(&self.prefs.ppda_variant)
+    }
+
     pub fn new(ctx: &egui::Context, root: PathBuf) -> App {
         style::install_fonts(ctx);
         let _ = std::fs::create_dir_all(&root);
         let prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        library::set_ppda_variant(matchhub::derive::metrics::PpdaVariant::from_key(&prefs.ppda_variant));
         let lib = Library::open(&root);
         let start = if prefs.onboarded { Screen::Home } else { Screen::Onboarding };
         if !root.join("theme_overrides.toml").exists() {
@@ -197,11 +218,13 @@ impl App {
             input: String::new(),
             toast: None,
             viewer: ViewerState::fresh(0.0),
-            compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false, players_mode: false, pl_left: None, pl_right: None },
+            compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false, players_mode: false, season_mode: false, s_left: None, s_right: None, pl_left: None, pl_right: None },
             data,
             class: layout::Class::Compact,
             theme_text,
             crest_tex: Default::default(),
+            crest_job: Default::default(),
+            series_scenes: Default::default(),
             last_dark: None,
             #[cfg(target_os = "android")]
             android: None,
@@ -376,6 +399,8 @@ impl App {
                 Screen::Player { m, id } => self.player(&mut child, m, id),
                 Screen::Scout => self.scout_screen(&mut child),
                 Screen::ScoutPlayer(id) => self.scout_player(&mut child, id),
+                Screen::Table => self.table_screen(&mut child),
+                Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),
             }

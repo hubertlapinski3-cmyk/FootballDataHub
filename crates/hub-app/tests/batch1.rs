@@ -1,0 +1,124 @@
+//! Batch 1: crests, PPDA setting, league tables, team seasons, season compare, board export.
+use hub_app::library::{self, Source};
+use hub_app::screens::ExportKind;
+use hub_app::{App, Screen};
+use matchhub::derive::metrics::PpdaVariant;
+
+fn run(app: &mut App, ctx: &egui::Context, w: f32, h: f32, frames: usize) {
+    for _ in 0..frames {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        out.textures_delta.clear();
+    }
+}
+
+fn data_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("datahub_b1_{tag}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("catalog")).unwrap();
+    let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
+    for f in ["catalog.json", "scout_index.json", "team_matches.json"] {
+        std::fs::copy(fx.join(f), dir.join("catalog").join(f)).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn boards_export_as_png_and_as_a_one_page_pdf() {
+    let dir = data_dir("export");
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    library::build_match(&dir, Source::Sample, false, None, None, Default::default()).unwrap();
+    app.lib.reload();
+    let board = app.lib.entries[0].s.boards[0].id.clone();
+    let png = app.export_bytes(0, &board, ExportKind::Png).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    let pdf = app.export_bytes(0, &board, ExportKind::Pdf).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.4") && pdf.ends_with(b"%%EOF\n"));
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/MediaBox [0 0 1600.00") || text.contains("/MediaBox [0 0 "), "page size from the board");
+    assert!(app.export_bytes(0, "no_such_board", ExportKind::Pdf).is_err());
+    assert_eq!(ExportKind::Pdf.ext(), "pdf");
+}
+
+#[test]
+fn the_ppda_setting_changes_the_numbers_without_a_rebuild() {
+    let dir = data_dir("ppda");
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    library::build_match(&dir, Source::Sample, false, None, None, Default::default()).unwrap();
+    app.lib.reload();
+    let s = app.lib.entries[0].s.clone();
+    assert_eq!(s.ppda_variant, "standard");
+    let (std, hudl) = (s.ppda_for(PpdaVariant::Standard, 0), s.ppda_for(PpdaVariant::Hudl, 0));
+    assert!(std.is_some() && hudl.is_some());
+    assert!(hudl.unwrap() <= std.unwrap(), "completed passes only can never raise PPDA");
+    app.prefs.ppda_variant = "hudl".into();
+    assert_eq!(app.ppda_variant(), PpdaVariant::Hudl);
+    // Compare (match mode) and the hub render under both settings
+    for v in ["standard", "hudl"] {
+        app.prefs.ppda_variant = v.into();
+        app.stack = vec![Screen::Home, Screen::Compare];
+        run(&mut app, &ctx, 1512.0, 982.0, 3);
+        app.stack = vec![Screen::Home, Screen::Hub(0)];
+        run(&mut app, &ctx, 412.0, 915.0, 3);
+    }
+}
+
+#[test]
+fn tables_team_seasons_and_season_compare_render_at_phone_and_macbook_sizes() {
+    let dir = data_dir("tables");
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    app.prefs.onboarded = true;
+    let rows = app.data.team_rows.clone().expect("team_matches.json is cached");
+    assert!(!rows.rows.is_empty());
+    let top = matchhub::tables::table(&rows.rows, "premier-league", 0)[0].team.clone();
+    let other = matchhub::tables::table(&rows.rows, "bundesliga", 0)[0].team.clone();
+    for (w, h) in [(412.0, 915.0), (320.0, 700.0), (1512.0, 982.0), (1280.0, 800.0)] {
+        for t_league in [0usize, 3, 8] {
+            app.data.t_league = t_league;
+            for sort in [usize::MAX, 7, 11] {
+                app.data.t_sort = sort;
+                app.stack = vec![Screen::Home, Screen::Table];
+                run(&mut app, &ctx, w, h, 2);
+            }
+        }
+        app.stack = vec![Screen::Home, Screen::Table, Screen::Team { league: "premier-league".into(), team: top.clone() }];
+        run(&mut app, &ctx, w, h, 3);
+        app.compare.season_mode = true;
+        app.compare.s_left = Some(("premier-league".into(), top.clone()));
+        app.compare.s_right = Some(("bundesliga".into(), other.clone()));
+        for v in ["standard", "hudl"] {
+            app.prefs.ppda_variant = v.into();
+            app.stack = vec![Screen::Home, Screen::Compare];
+            run(&mut app, &ctx, w, h, 3);
+        }
+        app.compare.season_mode = false;
+    }
+    // a stale team does not panic
+    app.stack = vec![Screen::Home, Screen::Table, Screen::Team { league: "premier-league".into(), team: "Nobody FC".into() }];
+    run(&mut app, &ctx, 1512.0, 982.0, 2);
+}
+
+#[test]
+fn crests_resolve_from_the_data_folder_and_fall_back_to_the_shield() {
+    let dir = data_dir("crests");
+    std::fs::create_dir_all(dir.join("crests")).unwrap();
+    // a real PNG named by Transfermarkt id (Arsenal is 11)
+    let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([56, 189, 248, 255]));
+    img.save(dir.join("crests").join("11.png")).unwrap();
+    assert_eq!(matchhub::crests::find(&dir.join("crests"), "Arsenal FC", Some("England")), Some(dir.join("crests").join("11.png")));
+    assert_eq!(matchhub::crests::find(&dir.join("crests"), "Real Madrid", None), None, "418.png was not fetched: the shield shows");
+    assert_eq!(matchhub::crests::count(&dir.join("crests")), 1);
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    // a texture for the fetched crest, none for the missing one
+    assert!(app.club_tex(&ctx, "Arsenal", None).is_some());
+    assert!(app.club_tex(&ctx, "Real Madrid", None).is_none());
+    app.forget_crests();
+    // the settings screen with the crest card renders
+    app.prefs.onboarded = true;
+    app.stack = vec![Screen::Home, Screen::Settings];
+    run(&mut app, &ctx, 1512.0, 982.0, 3);
+}

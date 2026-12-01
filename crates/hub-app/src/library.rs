@@ -55,6 +55,13 @@ pub struct PlayerExtra {
     pub key_passes: usize,
 }
 
+impl TeamCompare {
+    /// PPDA by definition; a summary built before the variants were stored answers for the one it was built with.
+    pub fn ppda_for(&self, v: matchhub::derive::metrics::PpdaVariant) -> Option<f64> {
+        self.ppda_v[v.idx()].or(if v == matchhub::derive::metrics::PpdaVariant::Standard && self.ppda_v == [None, None] { self.ppda } else { None })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TeamCompare {
     pub name: String,
@@ -72,6 +79,9 @@ pub struct TeamCompare {
     pub field_tilt: f64,
     pub possession: f64,
     pub ppda: Option<f64>,
+    /// PPDA by definition, `PpdaVariant::idx` order (Standard, Hudl): lets the setting change the numbers without a rebuild
+    #[serde(default)]
+    pub ppda_v: [Option<f64>; 2],
     pub tackles: usize,
     pub interceptions: usize,
     pub blocks: usize,
@@ -83,6 +93,13 @@ pub struct TeamCompare {
     pub aerials: (usize, usize),
     pub transitions: usize,
     pub counterpress: (usize, usize),
+}
+
+impl Summary {
+    /// PPDA of a side under a definition (0 home, 1 away); an older summary answers for the one it was built with.
+    pub fn ppda_for(&self, v: matchhub::derive::metrics::PpdaVariant, side: usize) -> Option<f64> {
+        self.ppda_v[v.idx()][side].or(if self.ppda_v == [[None; 2]; 2] && (self.ppda_variant.is_empty() || self.ppda_variant == v.key()) { self.ppda[side] } else { None })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +120,12 @@ pub struct Summary {
     pub headline: String,
     pub npxg: [f64; 2],
     pub ppda: [Option<f64>; 2],
+    /// [variant][side]
+    #[serde(default)]
+    pub ppda_v: [[Option<f64>; 2]; 2],
+    /// the PPDA definition the boards of this match were built with (`PpdaVariant::key`)
+    #[serde(default)]
+    pub ppda_variant: String,
     pub xpts: [f64; 2],
     pub momentum: [Vec<f32>; 2],
     pub goals: Vec<(usize, f32, String)>,
@@ -125,7 +148,7 @@ pub struct Entry {
 /// Bump when board colours change: boards are built once and cached, so they keep the colours they were
 /// built with. A new stamp moves the built matches aside (`matches.old-palette`, not deleted) so they
 /// are built again with the current theme constants.
-pub const PALETTE_STAMP: &str = "steel-sky-1";
+pub const PALETTE_STAMP: &str = "steel-sky-2";
 
 pub fn migrate_palette(root: &Path) {
     let stamp = root.join("palette.stamp");
@@ -199,6 +222,7 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
         field_tilt: t.field_tilt,
         possession: t.possession_pct,
         ppda: t.ppda,
+        ppda_v: t.ppda_variants,
         tackles: t.tackles,
         interceptions: t.interceptions,
         blocks: t.blocks,
@@ -253,6 +277,17 @@ static SCOUT: std::sync::OnceLock<Mutex<Option<Arc<matchhub::catalog::ScoutIndex
 /// The season scouting index every build ranks its player cards against (None until one is cached).
 pub fn set_scout(ix: Option<Arc<matchhub::catalog::ScoutIndex>>) {
     *SCOUT.get_or_init(Default::default).lock().unwrap() = ix;
+}
+
+static PPDA_VARIANT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The PPDA definition new builds use (the Settings choice); set by the app.
+pub fn set_ppda_variant(v: matchhub::derive::metrics::PpdaVariant) {
+    PPDA_VARIANT.store(v.idx() as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn current_ppda() -> matchhub::derive::metrics::PpdaVariant {
+    matchhub::derive::metrics::PpdaVariant::ALL[(PPDA_VARIANT.load(std::sync::atomic::Ordering::Relaxed) as usize).min(1)]
 }
 
 fn current_scout() -> Option<Arc<matchhub::catalog::ScoutIndex>> {
@@ -316,6 +351,8 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         relay,
         browser,
         scout: current_scout(),
+        board_colors: matchhub::theme::BoardColorMode::MatchTeamColors,
+        ppda_variant: current_ppda(),
     };
     let st = state.clone();
     let mut progress = move |step: &str, f: f32| {
@@ -400,6 +437,8 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         headline: headline(&o),
         npxg: [o.a.t(Side::Home).npxg, o.a.t(Side::Away).npxg],
         ppda: [o.a.t(Side::Home).ppda, o.a.t(Side::Away).ppda],
+        ppda_v: [[o.a.t(Side::Home).ppda_variants[0], o.a.t(Side::Away).ppda_variants[0]], [o.a.t(Side::Home).ppda_variants[1], o.a.t(Side::Away).ppda_variants[1]]],
+        ppda_variant: o.a.ppda_variant.key().to_string(),
         xpts: [o.a.win.xpts_home, o.a.win.xpts_away],
         momentum: [o.a.momentum.home.iter().map(|v| *v as f32).collect(), o.a.momentum.away.iter().map(|v| *v as f32).collect()],
         goals,

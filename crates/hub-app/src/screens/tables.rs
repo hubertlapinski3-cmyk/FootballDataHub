@@ -1,0 +1,432 @@
+//! League tables, team season pages and the season mode of Compare, from the stored team rows.
+
+use super::browse::{dual_radar, pill_bars, series_dot};
+use super::*;
+use crate::layout::{self, Class};
+use egui::{Rect, ScrollArea};
+use matchhub::catalog::{League, TeamMatchRow};
+use matchhub::tables::{self, TableRow};
+
+const RANK_W: f32 = 36.0;
+const CLUB_W: f32 = 232.0;
+const COL_W: f32 = 56.0;
+const ROW_H: f32 = 44.0;
+
+fn hex_of(c: Color32) -> String {
+    format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
+}
+
+fn competition_name(slug: &str) -> &str {
+    League::from_slug(slug).map(|l| l.name()).unwrap_or(slug)
+}
+
+/// Competition slugs in app order (seven leagues, then the three UEFA competitions).
+fn slugs() -> Vec<&'static str> {
+    League::COMPETITIONS.iter().map(|l| l.slug()).collect()
+}
+
+/// Per-game figures of a club for the season comparison: label, text, bar value (bigger bar = better), definition key.
+fn season_rows(a: &TableRow, b: &TableRow) -> Vec<(&'static str, String, String, f64, f64, Option<&'static str>)> {
+    let g = |t: &TableRow, v: f64| t.per_game(v);
+    let inv = |x: f64| 1.0 / x.max(0.05);
+    let shift = |x: f64, y: f64| (x - x.min(y) + 0.3, y - x.min(y) + 0.3);
+    let (xa, xb) = (g(a, a.xgd()), g(b, b.xgd()));
+    let (sa, sb) = shift(xa, xb);
+    let pp = |t: &TableRow| t.ppda.map(|p| format!("{p:.1}")).unwrap_or_else(|| "–".into());
+    vec![
+        ("Points per game", format!("{:.2}", g(a, a.pts as f64)), format!("{:.2}", g(b, b.pts as f64)), g(a, a.pts as f64) + 0.01, g(b, b.pts as f64) + 0.01, None),
+        ("Goals per game", format!("{:.2}", g(a, a.gf as f64)), format!("{:.2}", g(b, b.gf as f64)), g(a, a.gf as f64) + 0.01, g(b, b.gf as f64) + 0.01, None),
+        ("Goals against per game", format!("{:.2}", g(a, a.ga as f64)), format!("{:.2}", g(b, b.ga as f64)), inv(g(a, a.ga as f64)), inv(g(b, b.ga as f64)), None),
+        ("xG per game", format!("{:.2}", g(a, a.xg)), format!("{:.2}", g(b, b.xg)), g(a, a.xg) + 0.01, g(b, b.xg) + 0.01, Some("xG")),
+        ("xG against per game", format!("{:.2}", g(a, a.xga)), format!("{:.2}", g(b, b.xga)), inv(g(a, a.xga)), inv(g(b, b.xga)), Some("xG")),
+        ("xG difference per game", format!("{:+.2}", xa), format!("{:+.2}", xb), sa, sb, Some("xG")),
+        ("PPDA", pp(a), pp(b), inv(a.ppda.unwrap_or(99.0)), inv(b.ppda.unwrap_or(99.0)), Some("PPDA")),
+        ("Field tilt %", format!("{:.0}", a.tilt * 100.0), format!("{:.0}", b.tilt * 100.0), a.tilt + 0.01, b.tilt + 0.01, Some("Field tilt %")),
+    ]
+}
+
+/// A club's eight radar fractions: its rank among every club with rows, each axis oriented so that bigger is better.
+fn radar_axes(t: &TableRow) -> [f64; 8] {
+    [t.per_game(t.xg), -t.per_game(t.xga), t.per_game(t.gf as f64), -t.per_game(t.ga as f64), t.per_game(t.pts as f64), -t.ppda.unwrap_or(30.0), t.tilt, t.per_game(t.xgd())]
+}
+
+const RADAR_LABELS: [&str; 8] = ["xG", "xG against", "Goals", "Conceded", "Points", "Pressing", "Tilt", "xG diff."];
+
+impl App {
+    fn team_data(&self) -> Option<std::sync::Arc<matchhub::catalog::TeamMatches>> {
+        self.data.team_rows.clone().filter(|t| !t.rows.is_empty())
+    }
+
+    fn no_team_data(&mut self, ui: &mut Ui) {
+        ui.add_space(24.0);
+        card(true).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("No team data yet").font(head(22.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("League tables and team seasons are built from the season files. Download them again in Settings > League data: the nightly job now publishes team_matches.json next to the catalog.").font(body(13.0)).color(TEXT_SECONDARY));
+            if ghost(ui, "Open Settings", true) {
+                self.tab(Screen::Settings);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ league table
+
+    pub fn table_screen(&mut self, ui: &mut Ui) {
+        self.in_column(ui, 1280.0, |s, ui| s.table_inner(ui));
+    }
+
+    fn table_inner(&mut self, ui: &mut Ui) {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+            if top_bar(ui, "League tables", true) {
+                self.back();
+            }
+            let Some(t) = self.team_data() else {
+                return self.no_team_data(ui);
+            };
+            ScrollArea::vertical().id_salt("league_table").show(ui, |ui| {
+                ui.set_max_width(ui.available_width());
+                ui.add_space(8.0);
+                // competition pills: one row that scrolls sideways
+                ScrollArea::horizontal().id_salt("table_pills").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (i, l) in League::COMPETITIONS.iter().enumerate() {
+                            if chip(ui, l.pill(), self.data.t_league == i, true) {
+                                self.data.t_league = i;
+                                self.data.t_sort = usize::MAX;
+                            }
+                        }
+                    });
+                });
+                let slug = League::COMPETITIONS[self.data.t_league.min(League::COMPETITIONS.len() - 1)].slug();
+                let pv = self.ppda_variant();
+                let mut rows = tables::table(&t.rows, slug, pv.idx());
+                let rank: std::collections::HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.team.clone(), i + 1)).collect();
+                if self.data.t_sort != usize::MAX {
+                    tables::sort(&mut rows, self.data.t_sort, self.data.t_desc);
+                }
+                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw · PPDA and tilt are match means ({})", competition_name(slug), t.season, rows.len(), pv.name())).font(body(12.0)).color(TEXT_SECONDARY));
+                ui.add_space(6.0);
+                if rows.is_empty() {
+                    ui.label(RichText::new("No matches of this competition in the team data yet").font(body(14.0)).color(TEXT_SECONDARY));
+                    return;
+                }
+                let total_w = RANK_W + CLUB_W + COL_W * tables::COLUMNS.len() as f32;
+                let mut open: Option<String> = None;
+                ScrollArea::horizontal().id_salt("table_x").auto_shrink([false, true]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    // header: sortable columns
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(RANK_W + CLUB_W, 40.0), Sense::hover());
+                        ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, "Club", semi(12.0), TEXT_SECONDARY);
+                        for (k, name) in tables::COLUMNS.iter().enumerate() {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(COL_W, 40.0), Sense::click());
+                            let on = self.data.t_sort == k;
+                            let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
+                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{name}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
+                            if resp.clicked() {
+                                if on {
+                                    self.data.t_desc = !self.data.t_desc;
+                                } else {
+                                    self.data.t_sort = k;
+                                    // PPDA is best when low; everything else when high
+                                    self.data.t_desc = k != 11;
+                                }
+                            }
+                        }
+                    });
+                    let (hr, _) = ui.allocate_exact_size(Vec2::new(total_w, 1.0), Sense::hover());
+                    ui.painter().rect_filled(hr, 0.0, BORDER_SUBTLE);
+                    for (i, row) in rows.iter().enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(total_w, ROW_H), Sense::click());
+                        zebra(ui, r, i);
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, 0.0, BG_HOVER);
+                        }
+                        let p = ui.painter().clone();
+                        p.text(egui::pos2(r.left() + RANK_W - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, rank.get(&row.team).copied().unwrap_or(0).to_string(), body(13.0), TEXT_SECONDARY);
+                        let crest_r = Rect::from_min_size(egui::pos2(r.left() + RANK_W + 4.0, r.center().y - 12.0), Vec2::splat(24.0));
+                        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
+                        self.club_crest_in(&mut cui, &row.team, matchhub::crests::country_of_slug(slug), 24.0);
+                        let g = super::one_line(ui, &row.team, semi(14.5), TEXT_PRIMARY, CLUB_W - 44.0);
+                        p.galley(egui::pos2(r.left() + RANK_W + 36.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                        for k in 0..tables::COLUMNS.len() {
+                            let x = r.left() + RANK_W + CLUB_W + COL_W * (k as f32 + 1.0) - 8.0;
+                            let (txt, col) = match k {
+                                7 => (row.text(k), TEXT_PRIMARY),
+                                6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
+                                _ => (row.text(k), TEXT_PRIMARY),
+                            };
+                            p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(16.0) } else { body(14.0) }, col);
+                        }
+                        if resp.clicked() {
+                            open = Some(row.team.clone());
+                        }
+                    }
+                });
+                if let Some(team) = open {
+                    self.push(Screen::Team { league: slug.to_string(), team });
+                }
+                ui.add_space(20.0);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ team season
+
+    fn stat_cards(&mut self, ui: &mut Ui, cards: &[(String, String, String)]) {
+        let w = ui.available_width();
+        let cols = layout::columns(w, 150.0, 10.0);
+        let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+        for chunk in cards.chunks(cols.max(1)) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for (label, value, sub) in chunk {
+                    ui.allocate_ui_with_layout(Vec2::new(cw, 0.0), Layout::top_down(Align::Min), |ui| {
+                        card(true).show(ui, |ui| {
+                            ui.set_width(cw - 34.0);
+                            ui.label(RichText::new(label).font(semi(11.5)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new(value).font(head(26.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new(sub).font(body(11.5)).color(TEXT_SECONDARY));
+                        });
+                    });
+                }
+            });
+            ui.add_space(10.0);
+        }
+    }
+
+    pub fn team_screen(&mut self, ui: &mut Ui, league: &str, team: &str) {
+        let (league, team) = (league.to_string(), team.to_string());
+        self.in_column(ui, 1360.0, |s, ui| s.team_inner(ui, &league, &team));
+    }
+
+    fn team_inner(&mut self, ui: &mut Ui, league: &str, team: &str) {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+            if top_bar(ui, team, true) {
+                self.back();
+            }
+            let Some(t) = self.team_data() else {
+                return self.no_team_data(ui);
+            };
+            let pv = self.ppda_variant();
+            let Some(p) = tables::profile(&t.rows, league, team, pv.idx()) else {
+                return self.no_team_data(ui);
+            };
+            let log: Vec<TeamMatchRow> = tables::match_log(&t.rows, league, team).into_iter().cloned().collect();
+            let table = tables::table(&t.rows, league, pv.idx());
+            let place = table.iter().position(|r| r.team == team).map(|i| i + 1).unwrap_or(0);
+            ScrollArea::vertical().id_salt(("team_season", team.to_string())).show(ui, |ui| {
+                ui.set_max_width(ui.available_width());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    self.club_crest_in(ui, team, matchhub::crests::country_of_slug(league), 56.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(team).font(head(26.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(format!("{} · season {} · {} of {}", competition_name(league), t.season, if place > 0 { format!("{place}{}", ordinal(place)) } else { "–".into() }, table.len())).font(body(13.0)).color(TEXT_SECONDARY));
+                    });
+                });
+                ui.add_space(12.0);
+                let w = ui.available_width();
+                let wide = self.class != Class::Compact && w >= 1000.0;
+                let boards_w = 640.0_f32.min(w * 0.46).max(420.0);
+                let left_w = if wide { w - boards_w - 28.0 } else { w };
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 28.0;
+                    ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(left_w);
+                        self.team_summary(ui, &p, &log);
+                        if !wide {
+                            ui.add_space(16.0);
+                            self.team_boards_view(ui, league, team, accent());
+                        }
+                    });
+                    if wide {
+                        ui.allocate_ui_with_layout(Vec2::new(boards_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                            ui.set_width(boards_w);
+                            self.team_boards_view(ui, league, team, accent());
+                        });
+                    }
+                });
+                ui.add_space(24.0);
+            });
+        });
+    }
+
+    fn team_summary(&mut self, ui: &mut Ui, p: &TableRow, log: &[TeamMatchRow]) {
+        let pv = self.ppda_variant();
+        let cards = vec![
+            ("Points".to_string(), p.pts.to_string(), format!("{:.2} per game · {} played", p.per_game(p.pts as f64), p.mp)),
+            ("Record".to_string(), format!("{}-{}-{}", p.w, p.d, p.l), "won, drawn, lost".to_string()),
+            ("Goals".to_string(), format!("{}-{}", p.gf, p.ga), format!("goal difference {:+}", p.gd())),
+            ("xG difference".to_string(), format!("{:+.1}", p.xgd()), format!("{:.1} for, {:.1} against", p.xg, p.xga)),
+            ("PPDA".to_string(), p.ppda.map(|v| format!("{v:.1}")).unwrap_or_else(|| "–".into()), pv.name().to_string()),
+            ("Field tilt".to_string(), format!("{:.0}%", p.tilt * 100.0), "share of final-third passes".to_string()),
+        ];
+        self.stat_cards(ui, &cards);
+        ui.add_space(6.0);
+        section_title(ui, "Match log", true);
+        // zebra rows: date, result, opponent, venue, score, xG for and against
+        let w = ui.available_width();
+        let cols = [("Date", 104.0), ("", 40.0), ("Opponent", (w - 104.0 - 40.0 - 36.0 - 64.0 - 118.0).max(120.0)), ("", 36.0), ("Score", 64.0), ("xG", 118.0)];
+        let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
+        let mut x = hr.left();
+        for (name, cw) in cols {
+            ui.painter().text(egui::pos2(x + 8.0, hr.center().y), egui::Align2::LEFT_CENTER, name, semi(12.0), TEXT_SECONDARY);
+            x += cw;
+        }
+        for (i, r) in log.iter().enumerate() {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+            zebra(ui, rect, i);
+            let pt = ui.painter().clone();
+            let mut x = rect.left();
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, &r.date, body(13.0), TEXT_SECONDARY);
+            x += cols[0].1;
+            let badge = Rect::from_min_size(egui::pos2(x + 6.0, rect.center().y - 11.0), Vec2::new(28.0, 22.0));
+            let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(badge));
+            result_badge(&mut bui, r.gf, r.ga);
+            x += cols[1].1;
+            let crest_r = Rect::from_min_size(egui::pos2(x + 6.0, rect.center().y - 10.0), Vec2::splat(20.0));
+            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
+            self.club_crest(&mut cui, &r.opp, 20.0);
+            let g = super::one_line(ui, &r.opp, semi(14.0), TEXT_PRIMARY, cols[2].1 - 40.0);
+            pt.galley(egui::pos2(x + 32.0, rect.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+            x += cols[2].1;
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.home { "H" } else { "A" }, semi(12.0), TEXT_SECONDARY);
+            x += cols[3].1;
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}-{}", r.gf, r.ga), head(15.0), TEXT_PRIMARY);
+            x += cols[4].1;
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{:.1}-{:.1}", r.xg, r.xga), body(13.0), TEXT_SECONDARY);
+        }
+    }
+
+    fn team_boards_view(&mut self, ui: &mut Ui, league: &str, team: &str, col: Color32) {
+        let Some(sc) = self.data.team_boards(league, team, &hex_of(col)) else { return };
+        let w = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
+        let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
+        ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+    }
+
+    // ------------------------------------------------------------------ season compare
+
+    /// Compare, Season mode: two clubs' season profiles side by side, with the same pill bars, radar and boards.
+    pub fn compare_season(&mut self, ui: &mut Ui) {
+        let Some(t) = self.team_data() else {
+            return self.no_team_data(ui);
+        };
+        let clubs = tables::clubs(&t.rows, &slugs());
+        if clubs.len() < 2 {
+            return self.no_team_data(ui);
+        }
+        if self.compare.s_left.is_none() || !clubs.contains(self.compare.s_left.as_ref().unwrap()) {
+            self.compare.s_left = Some(clubs[0].clone());
+        }
+        if self.compare.s_right.is_none() || !clubs.contains(self.compare.s_right.as_ref().unwrap()) {
+            self.compare.s_right = Some(clubs[1].clone());
+        }
+        let pv = self.ppda_variant();
+        let wide = self.class != Class::Compact;
+        let (left_w, gap) = (320.0, 28.0);
+        let label = |c: &(String, String)| format!("{} · {}", c.1, competition_name(&c.0));
+        let pick = |me: &mut App, ui: &mut Ui, k: usize| {
+            ui.label(RichText::new(if k == 0 { "Left club" } else { "Right club" }).font(bold(12.0)).color(TEXT_SECONDARY));
+            ui.horizontal(|ui| {
+                series_dot(ui, if k == 0 { series_a() } else { series_b() });
+                let cur = if k == 0 { me.compare.s_left.clone() } else { me.compare.s_right.clone() }.unwrap();
+                egui::ComboBox::from_id_salt(("cmp_season", k)).selected_text(RichText::new(label(&cur)).color(TEXT_PRIMARY)).width(ui.available_width()).height(360.0).show_ui(ui, |ui| {
+                    for c in &clubs {
+                        if ui.selectable_label(*c == cur, label(c)).clicked() {
+                            if k == 0 { me.compare.s_left = Some(c.clone()) } else { me.compare.s_right = Some(c.clone()) }
+                        }
+                    }
+                });
+            });
+        };
+        let season_body = |me: &mut App, ui: &mut Ui| {
+            let (l, r) = (me.compare.s_left.clone().unwrap(), me.compare.s_right.clone().unwrap());
+            let (Some(a), Some(b)) = (tables::profile(&t.rows, &l.0, &l.1, pv.idx()), tables::profile(&t.rows, &r.0, &r.1, pv.idx())) else { return };
+            ui.add_space(8.0);
+            ui.set_max_width(ui.available_width() - 6.0);
+            me.versus_header(ui, &l.1, &r.1, 22.0, Some((&l.1, &r.1)));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{} played · {} pts", a.mp, a.pts)).font(body(12.0)).color(TEXT_SECONDARY));
+                ui.add_space((ui.available_width() - 200.0).max(0.0));
+                ui.label(RichText::new(format!("{} played · {} pts", b.mp, b.pts)).font(body(12.0)).color(TEXT_SECONDARY));
+            });
+            for (label, ta, tb, fa, fb, key) in season_rows(&a, &b) {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
+                let p = ui.painter();
+                let mid = rect.center().x;
+                p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &ta, head(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &tb, head(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
+                pill_bars(p, rect, rect.top() + 22.0, fa, fb);
+                if let Some(k) = key {
+                    if let Some(tip) = matchhub::definitions::tooltip(k, pv) {
+                        resp.on_hover_text(tip);
+                    }
+                    if k == "PPDA" || k == "Field tilt %" {
+                        if let Some(d) = matchhub::definitions::line(k, pv) {
+                            definition_chip(ui, &d, true);
+                        }
+                    }
+                }
+            }
+            // radar: rank among every club with rows, per axis
+            let every: Vec<[f64; 8]> = clubs.iter().filter_map(|c| tables::profile(&t.rows, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();
+            let frac = |t: &TableRow| -> [f64; 8] {
+                let me = radar_axes(t);
+                std::array::from_fn(|i| tables::percentile(me[i], &every.iter().map(|e| e[i]).collect::<Vec<f64>>(), true) / 100.0)
+            };
+            section_title(ui, "Season profile against every club", true);
+            dual_radar(ui, RADAR_LABELS, [&l.1, &r.1], frac(&a), frac(&b), series_a(), series_b());
+            // aggregate boards, one per club, in its series colour
+            section_title(ui, "Season boards", true);
+            let w = (ui.available_width() - 10.0) / 2.0;
+            let scenes: Vec<_> = [(&l, series_a()), (&r, series_b())].into_iter().map(|(c, col)| me.data.team_boards(&c.0, &c.1, &hex_of(col))).collect();
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for sc in scenes.into_iter().flatten() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
+                    let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
+                    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                }
+            });
+            ui.add_space(20.0);
+        };
+        if wide {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(left_w);
+                    pick(self, ui, 0);
+                    pick(self, ui, 1);
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Season figures per game, from every match of the club in the competition. Bars grow toward the better side; PPDA and goals against count lower as better.").font(body(12.0)).color(TEXT_SECONDARY));
+                });
+                let right_w = ui.available_width() - gap;
+                ui.allocate_ui_with_layout(Vec2::new(right_w.max(300.0), 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(right_w.max(300.0));
+                    season_body(self, ui);
+                });
+            });
+        } else {
+            pick(self, ui, 0);
+            pick(self, ui, 1);
+            season_body(self, ui);
+        }
+    }
+}
+
+fn ordinal(n: usize) -> &'static str {
+    match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    }
+}

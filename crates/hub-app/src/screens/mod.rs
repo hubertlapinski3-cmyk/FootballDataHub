@@ -2,9 +2,12 @@
 
 pub mod browse;
 mod scout;
+mod tables;
 pub use scout::SCOUT_KEY;
 mod viewer;
+pub use viewer::{reveal_command, ExportKind};
 
+use std::sync::Arc;
 use crate::library::{self, Entry};
 use crate::style::{self, *};
 use crate::{App, Screen};
@@ -45,6 +48,10 @@ impl App {
                 }
             }
             out[side] = self.crest_tex.get(&key).map(|t| t.id());
+            if out[side].is_none() {
+                let name = if side == 0 { self.lib.entries[m].s.home.clone() } else { self.lib.entries[m].s.away.clone() };
+                out[side] = self.club_tex(ctx, &name, None).map(|t| t.id());
+            }
         }
         out
     }
@@ -55,7 +62,24 @@ impl App {
 
     /// Draw a board natively (vector) at `width`; returns the click response.
     pub fn draw_board(&mut self, ui: &mut Ui, m: usize, board: &str, width: f32, thumb: bool, animate: bool) -> egui::Response {
-        let sc = self.scenes.get(&self.scene_path(m, board));
+        self.draw_board_mode(ui, m, board, width, thumb, animate, None)
+    }
+
+    /// `series`: `Some((side, slot))` draws the board in `BoardColorMode::CompareSeries`: the colour that `side` was
+    /// built with becomes the series colour of `slot` (0 left = A, 1 right = B). `None` keeps the match's own colours.
+    pub fn draw_board_mode(&mut self, ui: &mut Ui, m: usize, board: &str, width: f32, thumb: bool, animate: bool, series: Option<(usize, usize)>) -> egui::Response {
+        let path = self.scene_path(m, board);
+        let sc = match (self.scenes.get(&path), series) {
+            (Some(sc), Some((side, slot))) => {
+                let k = (path.clone(), slot);
+                if !self.series_scenes.contains_key(&k) {
+                    let from = self.lib.entries[m].s.colours[side].clone();
+                    self.series_scenes.insert(k.clone(), Arc::new(sc.recoloured(&from, matchhub::theme::BoardColorMode::series(slot))));
+                }
+                self.series_scenes.get(&k).cloned()
+            }
+            (sc, _) => sc,
+        };
         let aspect = sc.as_ref().map(|s| s.h / s.w).unwrap_or(1130.0 / 1600.0);
         // tall portrait boards are cropped to a tile in thumbnails; the viewer shows them whole
         let tile_h = if thumb && aspect > 1.1 { width * 0.95 } else { width * aspect };
@@ -110,10 +134,11 @@ impl App {
             Screen::Home | Screen::Onboarding => 0,
             Screen::Matches | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
             Screen::Scout | Screen::ScoutPlayer(_) => 2,
-            Screen::Compare => 3,
-            Screen::Settings => 4,
+            Screen::Table | Screen::Team { .. } => 3,
+            Screen::Compare => 4,
+            Screen::Settings => 5,
         };
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         let mut y = rect.top() + 96.0;
         for (i, (label, icon, target)) in items.iter().enumerate() {
             let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 48.0));
@@ -175,7 +200,7 @@ impl App {
         let (fill, line) = if dark { (BG_SURFACE, BORDER_SUBTLE) } else { (LIGHT_SURFACE, LIGHT_BORDER) };
         p.rect_filled(pill, pill.height() / 2.0, fill);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         let w = pill.width() / items.len() as f32;
         for (i, (label, icon, target)) in items.iter().enumerate() {
             let r = egui::Rect::from_min_size(egui::pos2(pill.left() + i as f32 * w, pill.top()), Vec2::new(w, pill.height()));
@@ -290,38 +315,42 @@ impl App {
         }
     }
 
-    /// Club crest from `<data>/crests` (Transfermarkt files from scripts/fetch_crests.py, PNG or SVG),
-    /// or a shield with the club's initials when none was fetched.
+    /// Club crest: `<data>/crests/<tm id>.png` (fetched by scripts/fetch_crests.py; the id comes from the club
+    /// name through the embedded Reep table), or the slate shield with a sky stroke when there is none.
     pub fn club_crest(&mut self, ui: &mut Ui, club: &str, size: f32) {
-        let k = format!("club:{}", matchhub::crests::key(club));
+        self.club_crest_in(ui, club, None, size);
+    }
+
+    /// Texture of a club's fetched crest, loaded once.
+    pub fn club_tex(&mut self, ctx: &egui::Context, club: &str, country: Option<&str>) -> Option<egui::TextureHandle> {
+        let id = matchhub::crests::tm_id(club, country)?;
+        let k = format!("club:{id}");
         if !self.crest_tex.contains_key(&k) {
-            if let Some(p) = matchhub::crests::find(&self.root.join("crests"), club) {
-                let img = if p.extension().map(|e| e == "svg").unwrap_or(false) {
-                    std::fs::read_to_string(&p).ok().and_then(|s| matchhub::render::rasterize(&s, 2.0).ok()).map(|(w, h, d)| egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &d))
-                } else {
-                    image::open(&p).ok().map(|i| {
-                        let i = i.to_rgba8();
-                        egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i)
-                    })
-                };
-                if let Some(ci) = img {
-                    let t = ui.ctx().load_texture(&k, ci, egui::TextureOptions::LINEAR);
-                    self.crest_tex.insert(k.clone(), t);
-                }
-            }
+            let img = image::open(matchhub::crests::path(&self.root.join("crests"), id)).ok()?;
+            let i = img.to_rgba8();
+            let ci = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i);
+            self.crest_tex.insert(k.clone(), ctx.load_texture(&k, ci, egui::TextureOptions::LINEAR));
         }
-        match self.crest_tex.get(&k) {
+        self.crest_tex.get(&k).cloned()
+    }
+
+    pub fn club_crest_in(&mut self, ui: &mut Ui, club: &str, country: Option<&str>, size: f32) {
+        match self.club_tex(&ui.ctx().clone(), club, country) {
             Some(t) => {
-                ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(size)));
+                ui.add(egui::Image::new(&t).fit_to_exact_size(Vec2::splat(size)));
             }
             None => shield(ui, club, size),
         }
     }
 
+    /// Drop cached crest textures (after the crest folder changed).
+    pub fn forget_crests(&mut self) {
+        self.crest_tex.retain(|k, _| !k.starts_with("club:"));
+    }
+
     pub fn crest(&mut self, ui: &mut Ui, m: usize, side: usize, size: f32) {
         let e = &self.lib.entries[m];
         let name = if side == 0 { e.s.home.clone() } else { e.s.away.clone() };
-        let col = hex(&e.s.colours[side]);
         let key = format!("{}#{}", e.s.id, side);
         if !self.crest_tex.contains_key(&key) {
             if let Some(f) = &e.s.crest_files[side] {
@@ -337,7 +366,7 @@ impl App {
             Some(t) => {
                 ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(size)));
             }
-            None => monogram(ui, &name, col, size),
+            None => self.club_crest(ui, &name, size),
         }
     }
 
@@ -472,8 +501,9 @@ impl App {
             });
             ui.label(RichText::new(format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date)).font(body(12.0)).color(sub()));
             // two chips per row on compact widths or large text, three otherwise: never clipped
+            let pv = self.ppda_variant();
             let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
-            let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("PPDA", format!("{}–{}", f(e.s.ppda[0]), f(e.s.ppda[1]))), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1]))];
+            let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("PPDA", format!("{}–{}", f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1)))), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1]))];
             let chip_w = 150.0 * style::text_scale_pct() as f32 / 100.0;
             let per_row = ((width / chip_w).floor() as usize).clamp(1, 3);
             for row in chips.chunks(per_row) {

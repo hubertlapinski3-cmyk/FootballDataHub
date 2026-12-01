@@ -476,6 +476,62 @@ pub struct PlayerMatchRow {
     pub avg_y: f64,
 }
 
+/// One team in one match: what the nightly job keeps so league tables, team seasons and season comparisons can be
+/// built without re-analysing any match (`team_matches.json`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TeamMatchRow {
+    pub match_id: String,
+    /// competition slug (`League::slug`)
+    pub league: String,
+    pub date: String,
+    pub team: String,
+    pub opp: String,
+    pub home: bool,
+    /// goals for and against, own goals credited to the side they favour
+    pub gf: u32,
+    pub ga: u32,
+    pub xg: f64,
+    pub xga: f64,
+    /// PPDA by definition, `PpdaVariant::idx` order (Standard, Hudl)
+    #[serde(default)]
+    pub ppda: [Option<f64>; 2],
+    /// field tilt: the team's share (0..1) of both teams' final-third passes
+    #[serde(default)]
+    pub tilt: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TeamMatches {
+    pub version: u32,
+    pub season: String,
+    pub generated_at: String,
+    pub rows: Vec<TeamMatchRow>,
+}
+
+/// The two team rows of an analysed match.
+pub fn team_rows(m: &Match, a: &Analysis, league: League) -> Vec<TeamMatchRow> {
+    Side::both()
+        .iter()
+        .map(|&s| {
+            let (t, o) = (a.t(s), a.t(s.other()));
+            TeamMatchRow {
+                match_id: m.id.clone(),
+                league: league.slug().to_string(),
+                date: m.date.clone(),
+                team: m.team(s).name.clone(),
+                opp: m.team(s.other()).name.clone(),
+                home: s == Side::Home,
+                gf: (t.goals + t.own_goals_for) as u32,
+                ga: (o.goals + o.own_goals_for) as u32,
+                xg: t.xg,
+                xga: o.xg,
+                ppda: t.ppda_variants,
+                tilt: t.field_tilt,
+            }
+        })
+        .collect()
+}
+
 /// Wedges of the season percentile ring, by role: a forward is measured on attacking output only.
 pub fn ring_labels(role: ScoutRole) -> [&'static str; 8] {
     match role {
@@ -727,6 +783,17 @@ impl CatalogStore {
     fn scout_path(&self) -> PathBuf {
         self.dir.join("scout_index.json")
     }
+    fn team_matches_path(&self) -> PathBuf {
+        self.dir.join("team_matches.json")
+    }
+    pub fn load_team_matches(&self) -> Option<TeamMatches> {
+        serde_json::from_slice(&std::fs::read(self.team_matches_path()).ok()?).ok()
+    }
+    pub fn save_team_matches(&self, t: &TeamMatches) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        std::fs::write(self.team_matches_path(), serde_json::to_vec(t)?)?;
+        Ok(())
+    }
     fn competition_path(&self, l: League) -> PathBuf {
         self.dir.join(format!("scout_index_{}.json", l.slug()))
     }
@@ -766,6 +833,10 @@ impl CatalogStore {
         let s = remote.fetch("scout_index.json", 60).ok().and_then(|b| serde_json::from_slice::<ScoutIndex>(&b).ok());
         if let Some(s) = &s {
             self.save_scout(s)?;
+        }
+        // team rows for league tables are optional too: an older data branch has none
+        if let Some(t) = remote.fetch("team_matches.json", 60).ok().and_then(|b| serde_json::from_slice::<TeamMatches>(&b).ok()) {
+            self.save_team_matches(&t)?;
         }
         // the UEFA competition indexes are optional: a repository that has none yet is not an error
         for l in League::EUROPEAN {

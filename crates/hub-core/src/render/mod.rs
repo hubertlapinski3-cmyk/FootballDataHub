@@ -2,8 +2,10 @@ pub mod boards1;
 pub mod boards2;
 pub mod boards3;
 pub mod frame;
+pub mod pdf;
 pub mod pitch;
 pub mod scout;
+pub mod team;
 pub mod portrait;
 pub mod svg;
 

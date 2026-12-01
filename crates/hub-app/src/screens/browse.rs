@@ -404,7 +404,8 @@ impl App {
                 self.momentum_strip(ui, m, 70.0);
                 // chips are frames, which wrapped layouts cannot measure ahead: chunk rows by width instead
                 let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
-                let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])), ("PPDA", format!("{}–{}", f(e.s.ppda[0]), f(e.s.ppda[1])))];
+                let pv = self.ppda_variant();
+                let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])), ("PPDA", format!("{}–{}", f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1))))];
                 let per_row = ((ui.available_width() / (150.0 * text_scale_pct() as f32 / 100.0)).floor() as usize).clamp(1, 3);
                 for row in chips.chunks(per_row) {
                     ui.horizontal(|ui| {
@@ -466,8 +467,9 @@ impl App {
                         super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
                         ui.add_space(4.0);
                         self.momentum_strip(ui, m, 90.0);
+                        let pv = self.ppda_variant();
                         let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
-                        let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])), ("PPDA", format!("{}–{}", f(e.s.ppda[0]), f(e.s.ppda[1])))];
+                        let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])), ("PPDA", format!("{}–{}", f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1))))];
                         for row in chips.chunks(2) {
                             ui.horizontal(|ui| {
                                 for (k, v) in row {
@@ -545,7 +547,7 @@ impl App {
                                         self.push(Screen::Players(m));
                                     }
                                 } else {
-                                    let badge = board_badge(&e, id);
+                                    let badge = board_badge(&e, id, self.ppda_variant());
                                     if self.board_card(ui, m, id, tw, title, &badge).clicked() {
                                         open_board = Some(id.clone());
                                     }
@@ -748,7 +750,7 @@ impl App {
             if top_bar(ui, "Compare", true) {
                 self.back();
             }
-            if teams.len() < 2 {
+            if teams.len() < 2 && !self.compare.season_mode {
                 ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Nothing to compare yet").font(head(26.0)).color(TEXT_PRIMARY));
@@ -757,17 +759,31 @@ impl App {
                     if cta(ui, "Go to Home", true) {
                         self.go_home();
                     }
+                    if ghost(ui, "Compare seasons instead", true) {
+                        self.compare.season_mode = true;
+                    }
                 });
                 return;
             }
-            if self.compare.left.is_none() {
+            if self.compare.left.is_none() && teams.len() >= 2 {
                 self.compare.left = Some((teams[0].0, teams[0].1));
                 self.compare.right = Some((teams[1].0, teams[1].1));
             }
             ScrollArea::vertical().id_salt("compare_screen").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-                if let Some(i) = tab_row(ui, &["Teams", "Players"], self.compare.players_mode as usize) {
-                    self.compare.players_mode = i == 1;
+                let active = if self.compare.players_mode { 2 } else if self.compare.season_mode { 1 } else { 0 };
+                if let Some(i) = tab_row(ui, &["Match", "Season", "Players"], active) {
+                    self.compare.players_mode = i == 2;
+                    self.compare.season_mode = i == 1;
+                }
+                if self.compare.season_mode && !self.compare.players_mode {
+                    self.compare_season(ui);
+                    return;
+                }
+                if teams.len() < 2 && !self.compare.players_mode {
+                    ui.add_space(24.0);
+                    ui.label(RichText::new("Match mode needs one built match: it lines up its two teams side by side").font(body(14.0)).color(TEXT_SECONDARY));
+                    return;
                 }
                 if self.compare.players_mode {
                     if self.class == crate::layout::Class::Compact {
@@ -835,6 +851,32 @@ impl App {
     }
 
     /// Teams compare: the two team pickers and the metric group chips.
+    /// Names of the two sides of a comparison: text-primary, an 8px series dot (A left, B right) as the only
+    /// colour beside the name, and the club crest when the sides are clubs. Team colours never colour text.
+    pub(crate) fn versus_header(&mut self, ui: &mut Ui, left: &str, right: &str, size: f32, crests: Option<(&str, &str)>) {
+        let w = ui.available_width() - 28.0;
+        let cs = if crests.is_some() { size * 1.3 } else { 0.0 };
+        let extra = if crests.is_some() { cs + 6.0 } else { 0.0 };
+        let width = |ui: &Ui, t: &str, k: f32| ui.painter().layout_no_wrap(t.to_string(), head(size * k), TEXT_PRIMARY).size().x;
+        let total = width(ui, left, 1.0) + width(ui, right, 1.0) + 16.0 + 40.0 + 2.0 * extra;
+        let k = if total > w { (w / total).clamp(0.55, 1.0) } else { 1.0 };
+        let h = ui.painter().layout_no_wrap("Ag".to_string(), head(size * k), TEXT_PRIMARY).size().y.max(cs);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h + 4.0), Sense::hover());
+        let cy = rect.top() + h / 2.0;
+        let p = ui.painter().clone();
+        p.circle_filled(egui::pos2(rect.left() + 4.0, cy), 4.0, series_a());
+        p.circle_filled(egui::pos2(rect.right() - 4.0, cy), 4.0, series_b());
+        let ty = cy - p.layout_no_wrap("Ag".to_string(), head(size * k), TEXT_PRIMARY).size().y / 2.0;
+        p.text(egui::pos2(rect.left() + 16.0 + extra, ty), egui::Align2::LEFT_TOP, left, head(size * k), TEXT_PRIMARY);
+        p.text(egui::pos2(rect.right() - 16.0 - extra, ty), egui::Align2::RIGHT_TOP, right, head(size * k), TEXT_PRIMARY);
+        if let Some((cl, cr)) = crests {
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(rect.left() + 14.0, cy - cs / 2.0), Vec2::splat(cs))));
+            self.club_crest(&mut c, cl, cs);
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(rect.right() - 14.0 - cs, cy - cs / 2.0), Vec2::splat(cs))));
+            self.club_crest(&mut c, cr, cs);
+        }
+    }
+
     fn compare_team_pickers(&mut self, ui: &mut Ui, teams: &[(usize, usize, String)]) {
                 for (k, label) in [(0, "Left team"), (1, "Right team")] {
                     let cur = if k == 0 { self.compare.left } else { self.compare.right };
@@ -874,12 +916,13 @@ impl App {
                 let (tl, tr) = (&el.s.teams[l.1], &er.s.teams[r.1]);
                 ui.add_space(8.0);
                 ui.set_max_width(ui.available_width() - 26.0);
-                versus_header(ui, &tl.name, &tr.name, 22.0);
+                self.versus_header(ui, &tl.name, &tr.name, 22.0, Some((&el.s.teams[l.1].name, &er.s.teams[r.1].name)));
                 ui.horizontal(|ui| {
                     result_badge(ui, tl.goals as u32, tr.goals as u32);
                     ui.add_space((ui.available_width() - 28.0 - 26.0).max(0.0));
                     result_badge(ui, tr.goals as u32, tl.goals as u32);
                 });
+                let pv = self.ppda_variant();
                 let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);
                 let mut rows: Vec<(&str, String, String, f64, f64, Option<&str>)> = vec![];
                 if self.compare.groups[0] {
@@ -903,7 +946,7 @@ impl App {
                 if self.compare.groups[2] {
                     let f = |v: Option<f64>| v.map(|x| format!("{x:.2}")).unwrap_or("–".into());
                     rows.extend([
-                        ("PPDA", f(tl.ppda), f(tr.ppda), 1.0 / tl.ppda.unwrap_or(99.0), 1.0 / tr.ppda.unwrap_or(99.0), None),
+                        ("PPDA", f(tl.ppda_for(pv)), f(tr.ppda_for(pv)), 1.0 / tl.ppda_for(pv).unwrap_or(99.0), 1.0 / tr.ppda_for(pv).unwrap_or(99.0), None),
                         ("High regains", tl.high_regains.to_string(), tr.high_regains.to_string(), tl.high_regains as f64, tr.high_regains as f64, Some("open-play win in the attacking 40%")),
                         ("Counterpress", ratio(tl.counterpress), ratio(tr.counterpress), tl.counterpress.0 as f64, tr.counterpress.0 as f64, Some("regain within 5 s of losing the ball")),
                         ("Transitions", tl.transitions.to_string(), tr.transitions.to_string(), tl.transitions as f64, tr.transitions as f64, Some("open-play regain, ≥20 m / final third / shot within 12 s")),
@@ -920,15 +963,20 @@ impl App {
                     ]);
                 }
                 for (label, a, b, fa, fb, def) in rows {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
                     let p = ui.painter();
                     let mid = rect.center().x;
                     p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, head(19.0), TEXT_PRIMARY);
                     p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, head(19.0), TEXT_PRIMARY);
                     p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
                     pill_bars(p, rect, rect.top() + 22.0, fa, fb);
-                    if let Some(d) = def {
-                        definition_chip(ui, d, true);
+                    // the definition under the row: the vendored one (PPDA names the active variant), else the row's own note
+                    let shown = matchhub::definitions::line(label, pv).filter(|_| DEFINED_ROWS.contains(&label)).or_else(|| def.map(|d| d.to_string()));
+                    if let Some(t) = matchhub::definitions::tooltip(label, pv) {
+                        resp.on_hover_text(t);
+                    }
+                    if let Some(d) = shown {
+                        definition_chip(ui, &d, true);
                     }
                 }
                 if self.compare.groups[2] {
@@ -939,16 +987,17 @@ impl App {
                         None => "No data",
                     };
                     ui.columns(2, |c| {
-                        c[0].label(RichText::new(band(tl.ppda)).font(bold(12.0)).color(TEXT_SECONDARY));
-                        c[1].with_layout(Layout::right_to_left(Align::Min), |ui| ui.label(RichText::new(band(tr.ppda)).font(bold(12.0)).color(TEXT_SECONDARY)));
+                        c[0].label(RichText::new(band(tl.ppda_for(pv))).font(bold(12.0)).color(TEXT_SECONDARY));
+                        c[1].with_layout(Layout::right_to_left(Align::Min), |ui| ui.label(RichText::new(band(tr.ppda_for(pv))).font(bold(12.0)).color(TEXT_SECONDARY)));
                     });
                 }
                 section_title(ui, "Shot maps side by side", true);
                 let w = (ui.available_width() - 10.0) / 2.0;
                 ui.horizontal(|ui| {
-                    for (mi, si) in [l, r] {
+                    for (slot, (mi, si)) in [l, r].into_iter().enumerate() {
                         let id = format!("07_shot_map_{}", if si == 0 { "home" } else { "away" });
-                        if self.draw_board(ui, mi, &id, w, true, false).clicked() {
+                        // Compare boards use the series colours: A for the left club, B for the right
+                        if self.draw_board_mode(ui, mi, &id, w, true, false, Some((si, slot))).clicked() {
                             self.push(Screen::Viewer { m: mi, board: id });
                         }
                     }
@@ -1037,7 +1086,7 @@ impl App {
         let (cl, cr) = (series_a(), series_b());
         let (pl, pr) = (CmpP::new(&l), CmpP::new(&r));
         ui.add_space(8.0);
-        versus_header(ui, &pl.short, &pr.short, 20.0);
+        self.versus_header(ui, &pl.short, &pr.short, 20.0, None);
         // radar: role percentiles of the season pool when there is a scouting index, else per 90 on a shared scale
         let (fa, fb, pct_mode) = match &ix {
             Some(ixr) => (pl.fractions(ixr), pr.fractions(ixr), true),
@@ -1049,7 +1098,7 @@ impl App {
             }
         };
         section_title(ui, if pct_mode { "Role percentile per 90" } else { "Profile per 90 minutes" }, true);
-        dual_radar(ui, [&format!("{} · {}", pl.short, pl.role_text), &format!("{} · {}", pr.short, pr.role_text)], fa, fb, cl, cr);
+        dual_radar(ui, std::array::from_fn(|i| RADAR[i].0), [&format!("{} · {}", pl.short, pl.role_text), &format!("{} · {}", pr.short, pr.role_text)], fa, fb, cl, cr);
         Some(CmpPair { l, r, pl, pr })
     }
 
@@ -1068,7 +1117,10 @@ impl App {
                 _ => group_rows_per90(&pl.vals, &pr.vals, g),
             };
             for (label, a, b, fa, fb) in rows {
-                let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 68.0), Sense::hover());
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 68.0), Sense::hover());
+                if let Some(t) = matchhub::definitions::tooltip(label, self.ppda_variant()) {
+                    resp.on_hover_text(t);
+                }
                 let p = ui.painter();
                 let mid = rect.center().x;
                 // label on its own line so long names never meet the figures
@@ -1164,6 +1216,8 @@ impl App {
                 });
                 section_title(ui, "League data", lt());
                 self.league_data_card(ui);
+                self.crest_card(ui);
+                self.ppda_card(ui);
                 section_title(ui, "Theme", lt());
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1372,32 +1426,15 @@ pub fn draw_icon_col(ui: &Ui, r: egui::Rect, kind: &str, colr: Color32) {
 /// One-line scope / metric badge for a hub card: who and what the board covers.
 /// Two names facing each other across the row: left-aligned and right-aligned inside the content width
 /// less the scrollbar gutter, shrunk together when they would meet.
-/// Names of the two sides of a comparison: text-primary, with the series dot of the side (A left, B right)
-/// as the only colour. Team colours never colour text.
-fn versus_header(ui: &mut Ui, left: &str, right: &str, size: f32) {
-    let w = ui.available_width() - 28.0;
-    let width = |ui: &Ui, t: &str, k: f32| ui.painter().layout_no_wrap(t.to_string(), head(size * k), TEXT_PRIMARY).size().x;
-    let total = width(ui, left, 1.0) + width(ui, right, 1.0) + 16.0 + 40.0;
-    let k = if total > w { (w / total).clamp(0.55, 1.0) } else { 1.0 };
-    let h = ui.painter().layout_no_wrap("Ag".to_string(), head(size * k), TEXT_PRIMARY).size().y;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h + 4.0), Sense::hover());
-    let p = ui.painter();
-    let cy = rect.top() + h / 2.0;
-    p.circle_filled(egui::pos2(rect.left() + 4.0, cy), 4.0, series_a());
-    p.text(egui::pos2(rect.left() + 16.0, rect.top()), egui::Align2::LEFT_TOP, left, head(size * k), TEXT_PRIMARY);
-    p.circle_filled(egui::pos2(rect.right() - 4.0, cy), 4.0, series_b());
-    p.text(egui::pos2(rect.right() - 16.0, rect.top()), egui::Align2::RIGHT_TOP, right, head(size * k), TEXT_PRIMARY);
-}
-
 /// An 8px solid dot in a series colour, placed inline.
-fn series_dot(ui: &mut Ui, col: Color32) {
+pub(crate) fn series_dot(ui: &mut Ui, col: Color32) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 48.0), Sense::hover());
     ui.painter().circle_filled(egui::pos2(r.center().x, r.top() + 24.0), 4.0, col);
 }
 
 /// One comparison bar: a 6px surface pill track around the midpoint, series A growing left and series B
 /// right, the leader filling its half, a 2px canvas gap at the centre.
-fn pill_bars(p: &egui::Painter, rect: egui::Rect, y: f32, fa: f64, fb: f64) {
+pub(crate) fn pill_bars(p: &egui::Painter, rect: egui::Rect, y: f32, fa: f64, fb: f64) {
     let (track_fill, gap) = if is_dark() { (BG_SURFACE, BG_BASE) } else { (LIGHT_SURFACE, LIGHT_BASE) };
     let track_w = rect.width() * 0.56;
     let half = track_w / 2.0;
@@ -1413,6 +1450,9 @@ fn pill_bars(p: &egui::Painter, rect: egui::Rect, y: f32, fa: f64, fb: f64) {
     }
     p.rect_filled(egui::Rect::from_min_max(egui::pos2(mid - 1.0, y - 1.0), egui::pos2(mid + 1.0, y + 7.0)), 0.0, gap);
 }
+
+/// Compare rows that show their definition under the figures (the others only on hover).
+const DEFINED_ROWS: [&str; 5] = ["PPDA", "Field tilt %", "xGOT", "Progressive passes", "High regains"];
 
 /// Both sides of a players comparison, ready for the bars.
 struct CmpPair {
@@ -1501,7 +1541,7 @@ impl CmpP {
     }
 }
 
-fn dual_radar(ui: &mut Ui, names: [&str; 2], fa: [f64; 8], fb: [f64; 8], ca: Color32, cb: Color32) {
+pub(crate) fn dual_radar(ui: &mut Ui, labels: [&str; 8], names: [&str; 2], fa: [f64; 8], fb: [f64; 8], ca: Color32, cb: Color32) {
     use std::f32::consts::{FRAC_PI_2, TAU};
     let w = ui.available_width();
     let r = ((w * 0.5) - 84.0).clamp(60.0, 110.0);
@@ -1526,7 +1566,7 @@ fn dual_radar(ui: &mut Ui, names: [&str; 2], fa: [f64; 8], fb: [f64; 8], ca: Col
     }
     // axis labels last, on a backing, so no spoke or polygon edge runs through them
     for i in 0..8 {
-        let g = p.layout_no_wrap(RADAR[i].0.to_string(), semi(11.0), TEXT_SECONDARY);
+        let g = p.layout_no_wrap(labels[i].to_string(), semi(11.0), TEXT_SECONDARY);
         let lr = egui::Align2::CENTER_CENTER.anchor_size(point(r + 26.0, i), g.size());
         p.rect_filled(lr.expand(2.0), 4.0, BG_BASE);
         p.galley(lr.min, g, TEXT_SECONDARY);
@@ -1592,13 +1632,13 @@ fn group_rows(a: &library::PlayerMeta, b: &library::PlayerMeta, g: usize) -> Vec
     }
 }
 
-fn board_badge(e: &library::Entry, id: &str) -> String {
+fn board_badge(e: &library::Entry, id: &str, pv: matchhub::derive::metrics::PpdaVariant) -> String {
     let s = &e.s;
     let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
     match id {
         "01_xg_flow" => format!("npxG {:.2}–{:.2}", s.npxg[0], s.npxg[1]),
         "03_win_odds" => format!("xPts {:.1}–{:.1}", s.xpts[0], s.xpts[1]),
-        "14_ppda_timeline" => format!("PPDA {}–{}", f(s.ppda[0]), f(s.ppda[1])),
+        "14_ppda_timeline" => format!("PPDA {}–{}", f(s.ppda_for(pv, 0)), f(s.ppda_for(pv, 1))),
         _ => {
             let team = if id.contains("_home") { Some(&s.home_short) } else if id.contains("_away") { Some(&s.away_short) } else { None };
             let half = if id.ends_with("_h1") { " · 1st half" } else if id.ends_with("_h2") { " · 2nd half" } else { "" };

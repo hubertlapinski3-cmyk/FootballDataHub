@@ -45,6 +45,12 @@ pub struct DataState {
     pub index: Option<Arc<ScoutIndex>>,
     /// scouting index of each UEFA competition, kept apart from the league one
     pub euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
+    /// team rows of the season: league tables, team seasons, season comparison (`team_matches.json`)
+    pub team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
+    /// League table: competition (index into `League::COMPETITIONS`), sort column (`tables::COLUMNS`, `usize::MAX` = league order) and direction
+    pub t_league: usize,
+    pub t_sort: usize,
+    pub t_desc: bool,
     pub task: SharedTask,
     pub refresh_started: bool,
     /// Matches filter: 0 Saved, 1 All 7, then `League::COMPETITIONS` (seven leagues, then the UEFA competitions)
@@ -67,6 +73,7 @@ pub struct DataState {
     /// today, overridable so the weekly rule can be tested and screenshotted
     pub today: Option<NaiveDate>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
+    team_scenes: std::collections::HashMap<(String, String, String), Arc<matchhub::render::svg::Scene>>,
 }
 
 pub const MINUTES: [f32; 3] = [270.0, 450.0, 900.0];
@@ -86,7 +93,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, t_league: 0, t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default(), team_scenes: Default::default() };
         d.reload();
         d
     }
@@ -95,7 +102,9 @@ impl DataState {
         self.catalog = self.store.load_catalog().map(Arc::new);
         self.index = self.store.load_scout().map(Arc::new);
         self.euro_index = League::EUROPEAN.iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
+        self.team_rows = self.store.load_team_matches().map(Arc::new);
         self.scenes.clear();
+        self.team_scenes.clear();
         crate::library::set_scout(self.index.clone());
     }
     pub fn switch_mode(&mut self, mode: &str) {
@@ -111,6 +120,23 @@ impl DataState {
     /// The season card of a player as a drawable scene, built once per player and index.
     pub fn scout_scene(&mut self, comp: Option<League>, ix: &ScoutIndex, row: &ScoutPlayerRow, accent: &str) -> Arc<matchhub::render::svg::Scene> {
         self.scenes.entry((comp, row.id)).or_insert_with(|| Arc::new(matchhub::render::scout::scout_scene(row, ix, accent))).clone()
+    }
+    /// The aggregate boards of a club's season (xG for and against, average positions), built once per club and colour.
+    pub fn team_boards(&mut self, league: &str, team: &str, colour: &str) -> Option<Arc<matchhub::render::svg::Scene>> {
+        let rows = self.team_rows.clone()?;
+        let key = (league.to_string(), team.to_string(), colour.to_string());
+        if let Some(sc) = self.team_scenes.get(&key) {
+            return Some(sc.clone());
+        }
+        let log = matchhub::tables::match_log(&rows.rows, league, team);
+        if log.is_empty() {
+            return None;
+        }
+        let ix = self.index.clone();
+        let players: Vec<&ScoutPlayerRow> = ix.as_ref().map(|i| i.players.iter().filter(|p| p.team == team).collect()).unwrap_or_default();
+        let sc = Arc::new(matchhub::render::team::team_boards(team, &log, &players, colour));
+        self.team_scenes.insert(key, sc.clone());
+        Some(sc)
     }
     pub fn league_filter(&self) -> Option<LeagueFilter> {
         match self.league {

@@ -47,6 +47,31 @@ pub struct Scene {
     pub regions: Vec<[f32; 4]>,
 }
 
+impl Scene {
+    /// A copy with every colour equal to `from` (case-insensitive) replaced by `to`: how a Compare board shows its
+    /// side in the series colour of its position instead of the club colour it was built with.
+    pub fn recoloured(&self, from: &str, to: &str) -> Scene {
+        let swap = |c: &mut String| {
+            if c.eq_ignore_ascii_case(from) {
+                *c = to.to_string();
+            }
+        };
+        let mut out = self.clone();
+        for p in &mut out.prims {
+            match p {
+                Prim::R { f, s, .. } | Prim::C { f, s, .. } | Prim::P { f, s, .. } => {
+                    swap(f);
+                    swap(s);
+                }
+                Prim::L { s, .. } => swap(s),
+                Prim::T { runs, .. } => runs.iter_mut().for_each(|r| swap(&mut r.1)),
+                Prim::I { .. } => {}
+            }
+        }
+        out
+    }
+}
+
 fn attr_f(extra: &str, key: &str) -> Option<f32> {
     let i = extra.find(&format!("{key}=\""))? + key.len() + 2;
     let j = extra[i..].find('"')? + i;

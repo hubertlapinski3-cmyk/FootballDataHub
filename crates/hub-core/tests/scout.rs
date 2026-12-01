@@ -177,6 +177,32 @@ fn regenerate_fixture() {
     let now = "2026-11-26T00:00:00+00:00";
     let cat = build_catalog("2026-27", &entries, now);
     let idx = build_index(&rows, "2026-27", now, 270.0);
+    // team rows for the league tables: results from the catalog, synthetic xG, PPDA and field tilt (own generator, so
+    // the player rows above keep their numbers)
+    let mut trng = Rng(0x7ea1_0001_5eed_0002);
+    let mut team_rows = vec![];
+    for (l, e) in &entries {
+        let tilt = 0.35 + 0.3 * trng.next();
+        let xg = [0.35 + 0.5 * e.score[0] as f64 + 0.9 * trng.next(), 0.35 + 0.5 * e.score[1] as f64 + 0.9 * trng.next()];
+        let ppda = [[7.0 + 8.0 * trng.next(), 7.0 + 8.0 * trng.next()], [5.5 + 6.0 * trng.next(), 5.5 + 6.0 * trng.next()]];
+        for (i, (team, opp)) in [(&e.home, &e.away), (&e.away, &e.home)].into_iter().enumerate() {
+            team_rows.push(TeamMatchRow {
+                match_id: e.id.clone(),
+                league: l.slug().into(),
+                date: e.date.clone(),
+                team: team.clone(),
+                opp: opp.clone(),
+                home: i == 0,
+                gf: e.score[i],
+                ga: e.score[1 - i],
+                xg: xg[i],
+                xga: xg[1 - i],
+                ppda: [Some(ppda[0][i]), Some(ppda[1][i])],
+                tilt: if i == 0 { tilt } else { 1.0 - tilt },
+            });
+        }
+    }
+    std::fs::write(fixture("team_matches.json"), serde_json::to_vec(&TeamMatches { version: 1, season: "2026-27".into(), generated_at: now.into(), rows: team_rows }).unwrap()).unwrap();
     std::fs::write(fixture("catalog.json"), serde_json::to_vec(&cat).unwrap()).unwrap();
     std::fs::write(fixture("scout_index.json"), serde_json::to_vec(&idx).unwrap()).unwrap();
     for l in League::EUROPEAN {
@@ -522,4 +548,41 @@ fn bulk_download_fetches_only_what_is_missing_reports_failures_and_can_be_cancel
     std::fs::create_dir_all(local.dir.join("matches/premier-league")).unwrap();
     std::fs::write(local.dir.join("matches/premier-league/1.json.gz"), &packet).unwrap();
     assert!(local.cached_packet(&ms[0]).is_some() && local.cached_packet(&ms[1]).is_none());
+}
+
+#[test]
+fn fixture_team_rows_make_consistent_league_tables() {
+    let t: TeamMatches = serde_json::from_slice(&std::fs::read(fixture("team_matches.json")).unwrap()).unwrap();
+    assert!(!t.rows.is_empty());
+    for l in League::ALL {
+        let table = matchhub::tables::table(&t.rows, l.slug(), 0);
+        assert_eq!(table.len(), 6, "{}: six clubs", l.slug());
+        // every win is somebody's loss, every goal for is a goal against, points are 3 per win and 1 per draw
+        assert_eq!(table.iter().map(|r| r.w).sum::<u32>(), table.iter().map(|r| r.l).sum::<u32>());
+        assert_eq!(table.iter().map(|r| r.gf).sum::<u32>(), table.iter().map(|r| r.ga).sum::<u32>());
+        assert!(table.iter().all(|r| r.pts == 3 * r.w + r.d && r.mp == r.w + r.d + r.l));
+        assert!(table.windows(2).all(|w| w[0].pts >= w[1].pts), "ordered by points");
+        assert!(table.iter().all(|r| r.ppda.is_some() && r.tilt > 0.2 && r.tilt < 0.8));
+    }
+    // both rows of a match mirror each other
+    let a = &t.rows[0];
+    let b = t.rows.iter().find(|r| r.match_id == a.match_id && r.team == a.opp).unwrap();
+    assert_eq!((a.gf, a.ga, a.xg, a.xga), (b.ga, b.gf, b.xga, b.xg));
+    assert!((a.tilt + b.tilt - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn team_rows_of_the_sample_match_mirror_its_score_and_xg() {
+    let m = matchhub::sources::statsbomb::load(&sample_root("teamrows"), 3943043).unwrap();
+    let mut an = m.clone();
+    let values = matchhub::embedded_models().apply(&mut an);
+    let a = matchhub::derive::metrics::analyse(&an, values, matchhub::sim::simulate(&an, 50), matchhub::sim::live_curve(&an, 5.0));
+    let rows = team_rows(&an, &a, League::from_slug("premier-league").unwrap());
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].gf, rows[0].ga), (m.teams[0].score, m.teams[1].score));
+    assert_eq!((rows[1].gf, rows[1].ga), (m.teams[1].score, m.teams[0].score));
+    assert!((rows[0].xg - rows[1].xga).abs() < 1e-9);
+    assert!(rows[0].ppda[0].is_some() && rows[0].ppda[1].is_some());
+    assert!((rows[0].tilt + rows[1].tilt - 1.0).abs() < 1e-9);
+    assert!(rows[0].home && !rows[1].home);
 }

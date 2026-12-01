@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 pub struct RowFile {
     pub entry: CatalogMatch,
     pub rows: Vec<PlayerMatchRow>,
+    /// one row per team (older row files have none)
+    #[serde(default)]
+    pub teams: Vec<TeamMatchRow>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,7 +68,7 @@ pub fn ingest_match(mut m: Match, league: League, out: &Path, cache: &Path, onli
     let models = crate::embedded_models();
     let values = models.apply(&mut an);
     let a = crate::derive::metrics::analyse(&an, values, crate::sim::simulate(&an, 2000), crate::sim::live_curve(&an, 5.0));
-    let rf = RowFile { entry, rows: match_rows(&an, &a, league) };
+    let rf = RowFile { entry, rows: match_rows(&an, &a, league), teams: team_rows(&an, &a, league) };
     let rp = rows_path(out, league, &m.id);
     std::fs::create_dir_all(rp.parent().unwrap())?;
     std::fs::write(&rp, serde_json::to_vec(&rf)?)?;
@@ -114,6 +117,7 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
 pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog, ScoutIndex)> {
     let mut entries: Vec<(League, CatalogMatch)> = vec![];
     let mut rows: Vec<PlayerMatchRow> = vec![];
+    let mut team_rows: Vec<TeamMatchRow> = vec![];
     for l in League::COMPETITIONS {
         let dir = out.join("rows").join(l.slug());
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
@@ -123,6 +127,7 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
             let rf: RowFile = serde_json::from_slice(&std::fs::read(&f)?).with_context(|| format!("read {}", f.display()))?;
             entries.push((l, rf.entry));
             rows.extend(rf.rows);
+            team_rows.extend(rf.teams);
         }
     }
     let now = chrono::Utc::now().to_rfc3339();
@@ -130,6 +135,7 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     let idx = build_index(&rows, season, &now, pool_minutes);
     std::fs::write(out.join("catalog.json"), serde_json::to_vec(&cat)?)?;
     std::fs::write(out.join("scout_index.json"), serde_json::to_vec(&idx)?)?;
+    std::fs::write(out.join("team_matches.json"), serde_json::to_vec(&TeamMatches { version: CATALOG_VERSION, season: season.into(), generated_at: now.clone(), rows: team_rows })?)?;
     // each UEFA competition is scouted on its own, with a lower minutes floor (fewer matches)
     for l in League::EUROPEAN {
         let ix = build_competition_index(&rows, l, season, &now, (pool_minutes / 3.0).max(90.0));

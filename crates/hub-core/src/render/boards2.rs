@@ -279,7 +279,7 @@ pub fn ppda_timeline(c: &Ctx) -> Board {
     let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
     s.t(x0, y0 + h + 70.0, &format!("{}: PPDA {} (1st half {}, 2nd half {})   ·   {}: PPDA {} (1st half {}, 2nd half {})", c.name(Side::Home), f(h1.ppda), f(h1.ppda_h1), f(h1.ppda_h2), c.name(Side::Away), f(h2.ppda), f(h2.ppda_h1), f(h2.ppda_h2)), 14.0, 500, theme::TEXT, Anchor::Start);
     s.t(x0, y0 + h + 96.0, "Bins with no defensive actions are left out; values above 30 are drawn at 30.", 12.0, 400, theme::GREY, Anchor::Start);
-    footer(&mut s, c, "Read the stated event, time window and denominator before comparing the teams. Extra-time bins (90–105, 105–120+) appear only when extra time was played.");
+    footer(&mut s, c, &format!("PPDA variant: {}. Read the stated event, time window and denominator before comparing the teams. Extra-time bins (90–105, 105–120+) appear only when extra time was played.", c.a.ppda_variant.label()));
     Board::new("14_ppda_timeline", "PPDA timeline", s)
 }
 
@@ -770,9 +770,10 @@ pub fn match_stats(c: &Ctx) -> Board {
     }
     panel(&mut s, 780.0, 620.0, 780.0, 380.0);
     s.t(800.0, 652.0, "READING THIS PAGE", 13.0, 800, theme::TEXT, Anchor::Start);
+    let ppda_note = format!("Lower PPDA = more aggressive press. Under 8 is an elite press, 8–12 a medium block, above 12 a low block. Variant: {}.", c.a.ppda_variant.label());
     let cols = [
         ("ATTACK & PASSING", "Shots and key passes show how often each side created looks at goal. xGOT rates shots on target once placement is known, so it can exceed xG for a clinical finisher."),
-        ("PRESSING (PPDA)", "Lower PPDA = more aggressive press. Under 8 is an elite press, 8–12 a medium block, above 12 a low block."),
+        ("PRESSING (PPDA)", ppda_note.as_str()),
         ("DEFENSIVE ACTIONS", "Tackles and interceptions describe ground duels. Blocks stop shots with a body. Recoveries and clearances show how pressure was escaped."),
     ];
     // one row per explanation, full panel width: the rows stack, so no two lines can share a band

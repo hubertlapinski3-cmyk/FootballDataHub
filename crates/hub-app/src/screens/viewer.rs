@@ -368,12 +368,28 @@ impl App {
         Ok(out.into_inner())
     }
 
-    fn export_name(&self, m: usize, board: &str) -> String {
-        format!("{}_{board}.png", self.lib.entries[m].s.id)
+    fn export_name(&self, m: usize, board: &str, kind: ExportKind) -> String {
+        format!("{}_{board}.{}", self.lib.entries[m].s.id, kind.ext())
     }
 
-    /// Writes the PNG next to the app's data (desktop, and Android older than 10).
-    fn export_to_folder(&mut self, ctx: &egui::Context, m: usize, board: &str) {
+    /// The bytes of an export: the board as PNG (2x) or as a one-page PDF.
+    pub fn export_bytes(&self, m: usize, board: &str, kind: ExportKind) -> Result<Vec<u8>, String> {
+        match kind {
+            ExportKind::Png => self.board_png(m, board),
+            ExportKind::Pdf => self.board_pdf(m, board),
+        }
+    }
+
+    /// A one-page PDF of the board: the 2x raster on a page of the board's own size.
+    fn board_pdf(&self, m: usize, board: &str) -> Result<Vec<u8>, String> {
+        let png = self.board_png(m, board)?;
+        let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgb8();
+        let title = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.title.clone()).unwrap_or_else(|| board.to_string());
+        Ok(matchhub::render::pdf::image_pdf(img.as_raw(), img.width(), img.height(), 2.0, &title))
+    }
+
+    /// Writes the file next to the app's data (desktop, and Android older than 10); `reveal` shows it in Finder.
+    fn export_to_folder(&mut self, ctx: &egui::Context, m: usize, board: &str, kind: ExportKind, reveal: bool) {
         #[allow(unused_mut)]
         let mut dir = self.root.join("exports");
         #[cfg(target_os = "android")]
@@ -381,16 +397,22 @@ impl App {
             dir = p.join("exports");
         }
         let _ = std::fs::create_dir_all(&dir);
-        let out = dir.join(self.export_name(m, board));
-        match self.board_png(m, board).and_then(|b| std::fs::write(&out, b).map_err(|e| e.to_string())) {
-            Ok(()) => self.toast(ctx, &format!("Saved to {}", out.display())),
+        let out = dir.join(self.export_name(m, board, kind));
+        match self.export_bytes(m, board, kind).and_then(|b| std::fs::write(&out, b).map_err(|e| e.to_string())) {
+            Ok(()) => {
+                let shown = reveal && reveal_in_file_manager(&out);
+                self.toast(ctx, &format!("Saved to {}{}", out.display(), if shown { " and shown in the file manager" } else { "" }));
+            }
             Err(e) => self.toast(ctx, &format!("Export failed: {e}")),
         }
     }
 
-    /// Bottom sheet: save to Pictures (Android MediaStore) or the export folder, share, cancel.
+    /// Bottom sheet: save as PNG or PDF (and show in Finder), Android gallery and share, cancel.
     fn export_sheet(&mut self, ui: &mut Ui, m: usize, board: &str, full: Rect) {
-        let sheet_h = 4.0 * 56.0 + 64.0;
+        let android = cfg!(target_os = "android");
+        let reveal_label = reveal_label();
+        let rows = if android { 4.0 } else { 3.0 + reveal_label.is_some() as u32 as f32 };
+        let sheet_h = rows * 56.0 + 64.0;
         let sheet = Rect::from_min_max(egui::pos2(full.left(), (full.bottom() - sheet_h).max(full.top())), full.max);
         // scrim: tapping outside closes the sheet
         let scrim = Rect::from_min_max(full.min, egui::pos2(full.right(), sheet.top()));
@@ -409,26 +431,35 @@ impl App {
             r.clicked()
         };
         let ctx = ui.ctx().clone();
-        let android = cfg!(target_os = "android");
-        if row(&mut su, if android { "Save to Pictures" } else { "Save to exports folder" }, if android { "Pictures/DataHub, shows up in your gallery" } else { "PNG at 2x" }) {
+        if row(&mut su, if android { "Save to Pictures" } else { "Save as PNG" }, if android { "Pictures/DataHub, shows up in your gallery" } else { "PNG at 2x, in the exports folder" }) {
             self.viewer.show_export = false;
             #[cfg(target_os = "android")]
             {
-                let name = self.export_name(m, board);
+                let name = self.export_name(m, board, ExportKind::Png);
                 let saved = self.board_png(m, board).ok().and_then(|png| self.android.as_ref().and_then(|a| crate::android_bridge::save_png_to_pictures(a, &name, &png)));
                 match saved {
                     Some(_) => self.toast(&ctx, "Saved to Pictures/DataHub"),
-                    None => self.export_to_folder(&ctx, m, board),
+                    None => self.export_to_folder(&ctx, m, board, ExportKind::Png, false),
                 }
             }
             #[cfg(not(target_os = "android"))]
-            self.export_to_folder(&ctx, m, board);
+            self.export_to_folder(&ctx, m, board, ExportKind::Png, false);
+        }
+        if row(&mut su, "Save as PDF", "One page the size of the board, in the exports folder") {
+            self.viewer.show_export = false;
+            self.export_to_folder(&ctx, m, board, ExportKind::Pdf, false);
+        }
+        if let Some((label, hint)) = &reveal_label {
+            if row(&mut su, label, hint) {
+                self.viewer.show_export = false;
+                self.export_to_folder(&ctx, m, board, ExportKind::Png, true);
+            }
         }
         if android && row(&mut su, "Share…", "Send it to Drive, Files, a chat or any other app") {
             self.viewer.show_export = false;
             #[cfg(target_os = "android")]
             {
-                let name = self.export_name(m, board);
+                let name = self.export_name(m, board, ExportKind::Png);
                 let ok = self.board_png(m, board).ok().and_then(|png| self.android.as_ref().and_then(|a| crate::android_bridge::save_png_to_pictures(a, &name, &png).and_then(|uri| crate::android_bridge::share_png(a, &uri))));
                 if ok.is_none() {
                     self.toast(&ctx, "Could not open the share sheet");
@@ -438,6 +469,63 @@ impl App {
         if row(&mut su, "Cancel", "") {
             self.viewer.show_export = false;
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum ExportKind {
+    Png,
+    Pdf,
+}
+
+impl ExportKind {
+    pub fn ext(self) -> &'static str {
+        match self {
+            ExportKind::Png => "png",
+            ExportKind::Pdf => "pdf",
+        }
+    }
+}
+
+/// The command that shows a file in the system's file manager: Finder on macOS, Explorer on Windows, none elsewhere.
+pub fn reveal_command(os: &str, path: &std::path::Path) -> Option<(&'static str, Vec<String>)> {
+    match os {
+        "macos" => Some(("open", vec!["-R".into(), path.display().to_string()])),
+        "windows" => Some(("explorer", vec![format!("/select,{}", path.display())])),
+        _ => None,
+    }
+}
+
+/// Shows `path` in Finder (macOS) or Explorer (Windows); false where there is no such command or it failed to start.
+pub fn reveal_in_file_manager(path: &std::path::Path) -> bool {
+    match reveal_command(std::env::consts::OS, path) {
+        Some((cmd, args)) => std::process::Command::new(cmd).args(args).spawn().is_ok(),
+        None => false,
+    }
+}
+
+/// The sheet row that saves and then shows the file, where the system has a file manager command.
+fn reveal_label() -> Option<(String, String)> {
+    match std::env::consts::OS {
+        "macos" => Some(("Save PNG and show in Finder".into(), "Saves, then reveals the file in Finder".into())),
+        "windows" => Some(("Save PNG and show in Explorer".into(), "Saves, then reveals the file in Explorer".into())),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+    #[test]
+    fn finder_and_explorer_commands() {
+        let p = std::path::Path::new("/Users/me/Data Hub/exports/a b.png");
+        let (cmd, args) = reveal_command("macos", p).unwrap();
+        assert_eq!((cmd, args.as_slice()), ("open", &["-R".to_string(), p.display().to_string()][..]));
+        let (cmd, args) = reveal_command("windows", p).unwrap();
+        assert_eq!(cmd, "explorer");
+        assert!(args[0].starts_with("/select,"));
+        assert!(reveal_command("linux", p).is_none());
+        assert_eq!(ExportKind::Pdf.ext(), "pdf");
     }
 }
 

@@ -230,11 +230,10 @@ fn qnames(e: &Value) -> Vec<(String, String)> {
         .as_array()
         .map(|a| {
             a.iter()
-                .map(|q| {
-                    (
-                        q["type"]["displayName"].as_str().unwrap_or("").to_string(),
-                        q["value"].as_str().map(|s| s.to_string()).unwrap_or_default(),
-                    )
+                .flat_map(|q| {
+                    // the value is text in the feed, but a number in some exports
+                    let val = q["value"].as_str().map(|s| s.to_string()).or_else(|| q["value"].as_f64().map(|n| n.to_string())).unwrap_or_default();
+                    super::opta_ids::qualifier_names(q).into_iter().map(move |n| (n, val.clone()))
                 })
                 .collect()
         })
@@ -325,7 +324,8 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
 
     let mut events = vec![];
     for e in v["events"].as_array().cloned().unwrap_or_default() {
-        let tname = e["type"]["displayName"].as_str().unwrap_or("");
+        let tname_owned = super::opta_ids::event_name(&e);
+        let tname = tname_owned.as_str();
         let tid = e["teamId"].as_i64().unwrap_or(-1);
         let side = if tid == team_ids[0] { Side::Home } else if tid == team_ids[1] { Side::Away } else { continue };
         let period = e["period"]["value"].as_u64().unwrap_or(1) as u8;
@@ -340,6 +340,8 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
         let end_x = e["endX"].as_f64().map(|v| v * PITCH_L / 100.0).or(qval(&q, "PassEndX").map(|v| v * PITCH_L / 100.0));
         let end_y = e["endY"].as_f64().map(|v| v * PITCH_W / 100.0).or(qval(&q, "PassEndY").map(|v| v * PITCH_W / 100.0));
         let is_gk = player.map(|p| gk_ids.contains(&p)).unwrap_or(false);
+        // shots are types 13 to 16; the feed's own flag is an extra, never required (a penalty awarded is a foul, not a shot)
+        let is_shot = matches!(tname, "Goal" | "SavedShot" | "MissedShots" | "ShotOnPost") || e["isShot"].as_bool().unwrap_or(false);
         let restart = if has(&q, "CornerTaken") {
             Some(Restart::Corner)
         } else if has(&q, "FreekickTaken") || has(&q, "IndirectFreekickTaken") {
@@ -350,9 +352,9 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
             Some(Restart::GoalKick)
         } else if has(&q, "KickOff") {
             Some(Restart::KickOff)
-        } else if has(&q, "Penalty") && e["isShot"].as_bool().unwrap_or(false) {
+        } else if has(&q, "Penalty") && is_shot {
             Some(Restart::Penalty)
-        } else if has(&q, "DirectFreekick") && e["isShot"].as_bool().unwrap_or(false) {
+        } else if has(&q, "DirectFreekick") && is_shot {
             Some(Restart::FreeKick)
         } else {
             None
@@ -429,7 +431,7 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
                 let pi = PassInfo {
                     cross: has(&q, "Cross"),
                     through: has(&q, "Throughball") || has(&q, "ThroughBall"),
-                    key_pass: has(&q, "KeyPass") || has(&q, "IntentionalAssist") || has(&q, "ShotAssist"),
+                    key_pass: has(&q, "KeyPass") || has(&q, "Assist") || has(&q, "IntentionalAssist") || has(&q, "ShotAssist"),
                     assist: has(&q, "IntentionalGoalAssist"),
                     long: has(&q, "Longball"),
                     launch: has(&q, "Launch"),
