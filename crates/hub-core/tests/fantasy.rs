@@ -779,3 +779,24 @@ fn an_unpriced_player_costs_the_fallback_in_the_solver() {
     let c = candidates(&ps, &pr, &prices, 1);
     assert_eq!((c[0].price, c[1].price), (10.0, 7.5));
 }
+
+/// Timing of a full-size pool (18 clubs, 30 players each); run with `-- --ignored --nocapture` in release.
+#[test]
+#[ignore]
+fn solver_time_on_a_full_pool() {
+    let mut c = vec![];
+    let mut id = 1u64;
+    for club in 0..18 {
+        for (pos, k) in [(Pos::GK, 3), (Pos::DEF, 9), (Pos::MID, 11), (Pos::FOR, 7)] {
+            for _ in 0..k {
+                let h = (id * 2654435761) % 1000;
+                c.push(Candidate { id, pos, club: format!("c{club}"), price: 4.0 + (h % 90) as f64 / 8.0, e: 5.0 + (h % 70) as f64 });
+                id += 1;
+            }
+        }
+    }
+    let t = std::time::Instant::now();
+    let pruned = prune(&c).len();
+    let s = solve_squad(&c, 150.0).unwrap();
+    eprintln!("{} candidates, {} after pruning, solved in {:?}, total {:.1}", c.len(), pruned, t.elapsed(), s.total);
+}

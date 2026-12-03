@@ -182,7 +182,8 @@ impl App {
         out
     }
 
-    fn fantasy_refresh(&mut self) {
+    /// `busy`: a pointer is down (a slider or a price being dragged); the squad solve for the saved snapshot waits for the release.
+    fn fantasy_refresh(&mut self, busy: bool) {
         let (version, players, st, played) = {
             let l = self.fantasy.load.lock().unwrap();
             (l.version, l.players.clone(), l.strengths.clone(), l.played.clone())
@@ -222,7 +223,7 @@ impl App {
         fx::apply_projections(&mut self.fantasy.rated, &self.fantasy.proj);
         // the pre-kickoff snapshot of the coming matchday, whenever the table changes
         let snap_stamp = format!("{:?}|{:?}|{:?}|{}", self.fantasy.stamp, keep.start, keep.prices, keep.budget_m);
-        if snap_stamp != self.fantasy.snap_stamp {
+        if snap_stamp != self.fantasy.snap_stamp && !busy {
             self.fantasy.snap_stamp = snap_stamp;
             let cands: Vec<fx::Candidate> = fx::candidates(&self.fantasy.rated, &self.fantasy.proj, &keep.prices, 1);
             let sol = fx::solve_squad(&cands, keep.budget_m as f64);
@@ -292,7 +293,7 @@ impl App {
             self.fantasy.keep_loaded = true;
         }
         self.fantasy_start(&ctx);
-        self.fantasy_refresh();
+        self.fantasy_refresh(ui.ctx().input(|i| i.pointer.any_down()));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
             if top_bar(ui, "Fantasy", true) {
                 self.back();
@@ -364,39 +365,66 @@ impl App {
             v.sort_by(|a, b| a.1.cmp(&b.1));
             v
         };
-        ui.horizontal_wrapped(|ui| {
-            for (i, l) in ["ALL", "GK", "DEF", "MID", "FOR"].iter().enumerate() {
-                if chip(ui, l, self.fantasy.pos == i, true) {
-                    self.fantasy.pos = i;
-                }
-            }
-            ui.add_space(8.0);
-            let cur = self.fantasy.club.as_ref().and_then(|k| clubs.iter().find(|c| &c.0 == k)).map(|c| c.1.clone()).unwrap_or_else(|| "All clubs".into());
-            egui::ComboBox::from_id_salt("fantasy_club").selected_text(cur).width(170.0).show_ui(ui, |ui| {
-                if ui.selectable_label(self.fantasy.club.is_none(), "All clubs").clicked() {
-                    self.fantasy.club = None;
+        let compact = self.class == Class::Compact;
+        let club_combo = |s: &mut App, ui: &mut Ui, w: f32| {
+            let cur = s.fantasy.club.as_ref().and_then(|k| clubs.iter().find(|c| &c.0 == k)).map(|c| c.1.clone()).unwrap_or_else(|| "All clubs".into());
+            egui::ComboBox::from_id_salt("fantasy_club").selected_text(cur).width(w).show_ui(ui, |ui| {
+                if ui.selectable_label(s.fantasy.club.is_none(), "All clubs").clicked() {
+                    s.fantasy.club = None;
                 }
                 for (k, name) in &clubs {
-                    if ui.selectable_label(self.fantasy.club.as_ref() == Some(k), name).clicked() {
-                        self.fantasy.club = Some(k.clone());
+                    if ui.selectable_label(s.fantasy.club.as_ref() == Some(k), name).clicked() {
+                        s.fantasy.club = Some(k.clone());
                     }
                 }
             });
-            ui.add_space(8.0);
-            ui.label(RichText::new("Min minutes").font(body(12.0)).color(sub()));
-            ui.spacing_mut().slider_width = 120.0;
-            ui.add(egui::Slider::new(&mut self.fantasy.min_minutes, 0.0..=2000.0).step_by(30.0).fixed_decimals(0));
-            ui.add_space(8.0);
-            ui.label(RichText::new("Sort").font(body(12.0)).color(sub()));
-            egui::ComboBox::from_id_salt("fantasy_sort").selected_text(SORTS[self.fantasy.sort.min(5)]).width(130.0).show_ui(ui, |ui| {
+        };
+        let sort_combo = |s: &mut App, ui: &mut Ui, w: f32| {
+            egui::ComboBox::from_id_salt("fantasy_sort").selected_text(SORTS[s.fantasy.sort.min(5)]).width(w).show_ui(ui, |ui| {
                 for (i, l) in SORTS.iter().enumerate() {
-                    if ui.selectable_label(self.fantasy.sort == i, *l).clicked() {
-                        self.fantasy.sort = i;
-                        self.fantasy.desc = true;
+                    if ui.selectable_label(s.fantasy.sort == i, *l).clicked() {
+                        s.fantasy.sort = i;
+                        s.fantasy.desc = true;
                     }
                 }
             });
-        });
+        };
+        let chips = |s: &mut App, ui: &mut Ui| {
+            for (i, l) in ["ALL", "GK", "DEF", "MID", "FOR"].iter().enumerate() {
+                if chip(ui, l, s.fantasy.pos == i, true) {
+                    s.fantasy.pos = i;
+                }
+            }
+        };
+        if compact {
+            // a phone: no wrapped row of widgets (egui cannot measure it and the screen would widen); one row each
+            ScrollArea::horizontal().id_salt("fantasy_pos").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                ui.horizontal(|ui| chips(self, ui));
+            });
+            let half = ((ui.available_width() - 8.0) / 2.0 - 30.0).max(90.0);
+            ui.horizontal(|ui| {
+                club_combo(self, ui, half);
+                sort_combo(self, ui, half);
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Min minutes").font(body(12.0)).color(sub()));
+                ui.spacing_mut().slider_width = (ui.available_width() - 130.0).clamp(60.0, 200.0);
+                ui.add(egui::Slider::new(&mut self.fantasy.min_minutes, 0.0..=2000.0).step_by(30.0).fixed_decimals(0));
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                chips(self, ui);
+                ui.add_space(8.0);
+                club_combo(self, ui, 170.0);
+                ui.add_space(8.0);
+                ui.label(RichText::new("Min minutes").font(body(12.0)).color(sub()));
+                ui.spacing_mut().slider_width = 120.0;
+                ui.add(egui::Slider::new(&mut self.fantasy.min_minutes, 0.0..=2000.0).step_by(30.0).fixed_decimals(0));
+                ui.add_space(8.0);
+                ui.label(RichText::new("Sort").font(body(12.0)).color(sub()));
+                sort_combo(self, ui, 130.0);
+            });
+        }
     }
 
     fn fantasy_stars(&mut self, ui: &mut Ui) {
@@ -465,7 +493,7 @@ impl App {
         ui.add_space(6.0);
         // column widths: player, next 3, pts, floor, ceiling, price, buy score, shortlist
         let cols: Vec<(&str, f32, Option<usize>)> = if compact {
-            vec![("Player", (width - 70.0 - 56.0 - 66.0 - 56.0).max(130.0), None), ("Pts / 90", 70.0, Some(1)), ("Buy", 56.0, Some(0)), ("Start", 66.0, None), ("", 56.0, None)]
+            vec![("Player", (width - 58.0 - 46.0 - 60.0 - 44.0).max(120.0), None), ("Pts / 90", 58.0, Some(1)), ("Buy", 46.0, Some(0)), ("Start", 60.0, None), ("", 44.0, None)]
         } else {
             let fixed = 140.0 + 3.0 * 58.0 + 82.0 + 52.0 + 72.0 + 96.0;
             vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Floor", 58.0, Some(2)), ("Ceiling", 58.0, Some(3)), ("€M", 82.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
@@ -510,13 +538,21 @@ impl App {
                 }
                 let pt = ui.painter().clone();
                 let mut x = r.left();
-                // player: position pill, crest, name
-                let mut pill = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 9.0), Vec2::new(38.0, 18.0))));
-                pos_pill(&mut pill, p.pos);
-                let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 52.0, r.center().y - 11.0), Vec2::splat(22.0))));
-                self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 22.0);
-                let g = one_line(ui, &p.name, semi(14.0), TEXT_PRIMARY, cols[0].1 - 84.0);
-                pt.galley(egui::pos2(x + 80.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                // player: position pill, crest, name (a phone: crest, then the position over the short name)
+                if compact {
+                    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 10.0), Vec2::splat(20.0))));
+                    self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 20.0);
+                    pt.text(egui::pos2(x + 32.0, r.center().y - 9.0), egui::Align2::LEFT_CENTER, p.pos.label(), semi(10.0), accent());
+                    let g = one_line(ui, &p.short, semi(13.5), TEXT_PRIMARY, cols[0].1 - 38.0);
+                    pt.galley(egui::pos2(x + 32.0, r.center().y + 1.0), g, TEXT_PRIMARY);
+                } else {
+                    let mut pill = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 9.0), Vec2::new(38.0, 18.0))));
+                    pos_pill(&mut pill, p.pos);
+                    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 52.0, r.center().y - 11.0), Vec2::splat(22.0))));
+                    self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 22.0);
+                    let g = one_line(ui, &p.name, semi(14.0), TEXT_PRIMARY, cols[0].1 - 84.0);
+                    pt.galley(egui::pos2(x + 80.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                }
                 x += cols[0].1;
                 let mut ci = 1;
                 if !compact {
@@ -865,7 +901,13 @@ impl App {
         }
         let mut rows: Vec<&PlayerSeason> = squad.iter().collect();
         rows.sort_by(|a, b| a.pos.cmp(&b.pos).then(self.fantasy.proj.total(b.id).partial_cmp(&self.fantasy.proj.total(a.id)).unwrap()));
-        let cols = [("Player", (width - 3.0 * 112.0 - 74.0).max(160.0)), ("MD+1", 112.0), ("MD+2", 112.0), ("MD+3", 112.0), ("3-MD", 74.0)];
+        // a phone gets narrow columns: the opponent code over the points, no crest
+        let compact = width < 560.0;
+        let cols = if compact {
+            [("Player", (width - 3.0 * 62.0 - 50.0).max(90.0)), ("MD+1", 62.0), ("MD+2", 62.0), ("MD+3", 62.0), ("3-MD", 50.0)]
+        } else {
+            [("Player", (width - 3.0 * 112.0 - 74.0).max(160.0)), ("MD+1", 112.0), ("MD+2", 112.0), ("MD+3", 112.0), ("3-MD", 74.0)]
+        };
         let total: f32 = cols.iter().map(|c| c.1).sum();
         ScrollArea::horizontal().id_salt("fantasy_plan_x").auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -878,15 +920,21 @@ impl App {
             }
             ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             for (i, p) in rows.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(total, 42.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(Vec2::new(total, if compact { 48.0 } else { 42.0 }), Sense::hover());
                 zebra(ui, r, i);
                 let pt = ui.painter().clone();
-                let mut pill = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(r.left() + 8.0, r.center().y - 9.0), Vec2::new(38.0, 18.0))));
-                pos_pill(&mut pill, p.pos);
-                let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(r.left() + 52.0, r.center().y - 10.0), Vec2::splat(20.0))));
-                self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 20.0);
-                let g = one_line(ui, &p.name, semi(13.5), TEXT_PRIMARY, cols[0].1 - 84.0);
-                pt.galley(egui::pos2(r.left() + 78.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                if compact {
+                    pt.text(egui::pos2(r.left() + 8.0, r.center().y - 8.0), egui::Align2::LEFT_CENTER, p.pos.label(), semi(10.0), accent());
+                    let g = one_line(ui, &p.short, semi(13.0), TEXT_PRIMARY, cols[0].1 - 12.0);
+                    pt.galley(egui::pos2(r.left() + 8.0, r.center().y + 1.0), g, TEXT_PRIMARY);
+                } else {
+                    let mut pill = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(r.left() + 8.0, r.center().y - 9.0), Vec2::new(38.0, 18.0))));
+                    pos_pill(&mut pill, p.pos);
+                    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(r.left() + 52.0, r.center().y - 10.0), Vec2::splat(20.0))));
+                    self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 20.0);
+                    let g = one_line(ui, &p.name, semi(13.5), TEXT_PRIMARY, cols[0].1 - 84.0);
+                    pt.galley(egui::pos2(r.left() + 78.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                }
                 let mut x = r.left() + cols[0].1;
                 let mut sum = 0.0;
                 for md in 1..=3u8 {
@@ -895,11 +943,17 @@ impl App {
                     match cell {
                         Some(pr) => {
                             sum += pr.expected_pts;
-                            let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
-                            self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
-                            pt.text(egui::pos2(x + 26.0, r.center().y), egui::Align2::LEFT_CENTER, format!("{}{code}", if pr.estimated { "~" } else { "" }), body(11.0), TEXT_SECONDARY);
-                            pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(14.5), TEXT_PRIMARY);
+                            let code = format!("{}{code}", if pr.estimated { "~" } else { "" });
+                            if compact {
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(14.0), TEXT_PRIMARY);
+                            } else {
+                                let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
+                                self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
+                                pt.text(egui::pos2(x + 26.0, r.center().y), egui::Align2::LEFT_CENTER, code, body(11.0), TEXT_SECONDARY);
+                                pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(14.5), TEXT_PRIMARY);
+                            }
                         }
                         None => {
                             pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, "—", body(13.0), TEXT_SECONDARY);

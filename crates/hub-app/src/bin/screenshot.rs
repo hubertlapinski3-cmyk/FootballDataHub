@@ -430,6 +430,7 @@ fn main() {
         h.app.fantasy.keep.squad = best.iter().take(9).map(|b| b.1).collect();
         h.app.fantasy.keep.stars = best.iter().take(2).map(|b| b.1).collect();
         h.shot(&o("28_fantasy_best_buys.png"), 0.0);
+        h.shot(&o("28b_fantasy_table.png"), 1500.0);
         // the planner: the optimal squad, a queued transfer and the scorecard
         h.app.fantasy.keep.squad.clear();
         h.app.fantasy.keep.stars.clear();
@@ -444,6 +445,7 @@ fn main() {
         }
         h.app.fantasy.tab = 1;
         h.shot(&o("29_fantasy_planner_scorecard.png"), 0.0);
+        h.shot(&o("29b_fantasy_planner_scorecard_lower.png"), 1500.0);
         h.app.fantasy.tab = 0;
         h.app.fantasy.swaps.clear();
         h.app.stack = vec![Screen::Home];
