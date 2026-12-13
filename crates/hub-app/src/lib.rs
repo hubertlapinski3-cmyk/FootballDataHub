@@ -109,6 +109,8 @@ pub struct ViewerState {
     pub zoom: f32,
     pub pan: egui::Vec2,
     pub show_manifest: bool,
+    /// docked inspector on a computer: closed by default, the Info icon opens it
+    pub show_inspector: bool,
     /// export bottom sheet (save / share) is open
     pub show_export: bool,
     pub hidden: std::collections::HashSet<i32>,
@@ -129,7 +131,7 @@ pub struct ViewerState {
 
 impl ViewerState {
     pub fn fresh(now: f64) -> ViewerState {
-        ViewerState { zoom: 1.0, pan: egui::Vec2::ZERO, show_manifest: false, show_export: false, hidden: Default::default(), selected: None, opened_at: now, at_top: true, pan_vel: egui::Vec2::ZERO, target_zoom: None, target_pan: egui::Vec2::ZERO, scrubbing: false, press_t0: None, press_pos: egui::Pos2::ZERO }
+        ViewerState { zoom: 1.0, pan: egui::Vec2::ZERO, show_manifest: false, show_inspector: false, show_export: false, hidden: Default::default(), selected: None, opened_at: now, at_top: true, pan_vel: egui::Vec2::ZERO, target_zoom: None, target_pan: egui::Vec2::ZERO, scrubbing: false, press_t0: None, press_pos: egui::Pos2::ZERO }
     }
 }
 

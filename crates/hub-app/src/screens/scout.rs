@@ -28,19 +28,28 @@ fn role_label(r: Option<ScoutRole>) -> &'static str {
 impl App {
     // ------------------------------------------------------------------ league browser
 
-    /// Pill strip: Saved, All 7 and the seven leagues. One row that scrolls sideways.
+    /// Pill strip: Saved, All 7 and the seven leagues. It wraps onto a second row on a desktop
+    /// window, so no league is ever half visible; a phone keeps one row that scrolls sideways.
     pub fn league_strip(&mut self, ui: &mut Ui, id: &str) {
         let mut labels: Vec<&str> = vec!["Saved", "All 7"];
         labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
-        ScrollArea::horizontal().id_salt(("leagues", id)).auto_shrink([false, true]).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (i, l) in labels.iter().enumerate() {
-                    if chip(ui, l, self.data.league == i, lt()) {
-                        self.data.league = i;
-                    }
+        let mut hit = None;
+        let mut pills = |ui: &mut Ui| {
+            for (i, l) in labels.iter().enumerate() {
+                if chip(ui, l, self.data.league == i, lt()) {
+                    hit = Some(i);
                 }
-            });
-        });
+            }
+        };
+        if self.class == crate::layout::Class::Compact {
+            ScrollArea::horizontal().id_salt(("leagues", id)).auto_shrink([false, true]).show(ui, |ui| ui.horizontal(|ui| pills(ui)));
+        } else {
+            ui.horizontal_wrapped(|ui| pills(ui));
+        }
+        drop(pills);
+        if let Some(i) = hit {
+            self.data.league = i;
+        }
     }
 
     /// `dark`: the screen is always Darkroom (Players, Scout); the Matches screen follows the theme.
@@ -102,8 +111,9 @@ impl App {
         let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width);
             let title = format!("{}  {}–{}  {}", if m.home_short.is_empty() { &m.home } else { &m.home_short }, m.score[0], m.score[1], if m.away_short.is_empty() { &m.away } else { &m.away_short });
-            ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate());
-            ui.add(egui::Label::new(RichText::new(format!("{} v {}", m.home, m.away)).font(body(12.0)).color(sub())).truncate());
+            // the short names carry the card; the long ones only correct them in the tooltip
+            let full = format!("{} v {}", m.home, m.away);
+            ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate()).on_hover_text(&full);
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
             let (txt, col) = if saved { ("On device".to_string(), accent()) } else { ("Download".to_string(), sub()) };
             let st = self.build.lock().unwrap().clone();
@@ -151,7 +161,7 @@ impl App {
             ui.label(RichText::new(e.chars().take(160).collect::<String>()).font(body(12.0)).color(sub()));
         }
         let mut open: Option<CatalogMatch> = None;
-        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 360.0, 16.0) };
+        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 280.0, 16.0) };
         let w = crate::layout::column_w(ui.available_width(), cols, 16.0) - 34.0;
         let list: Vec<_> = rows.iter().take(shown).collect();
         for row in list.chunks(cols) {

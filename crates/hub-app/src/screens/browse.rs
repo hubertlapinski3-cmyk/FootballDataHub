@@ -134,14 +134,16 @@ impl App {
     }
 
     /// Latest built matches, then the league strip with catalog matches: the right half of a wide Home.
-    fn home_matches_panel(&mut self, ui: &mut Ui, grid: bool) {
+    /// The matches already built: the newest four as cards.
+    fn home_latest(&mut self, ui: &mut Ui) {
         section_title(ui, "Latest built matches", lt());
         if self.lib.entries.is_empty() {
-            ui.label(RichText::new("No matches yet. Build one on the left or try the sample.").color(sub()));
+            ui.label(RichText::new("No matches yet. Build one on the left or try the sample.").font(body(13.0)).color(sub()));
+            return;
         }
         let mut open = None;
-        let cols = if grid { crate::layout::columns(ui.available_width(), 340.0, 16.0) } else { 1 };
-        let shown = self.lib.entries.len().min(if grid { 4 } else { 3 });
+        let cols = crate::layout::columns(ui.available_width(), 320.0, 16.0);
+        let shown = self.lib.entries.len().min(4);
         let tw = crate::layout::column_w(ui.available_width(), cols, 16.0) - 32.0;
         let idx: Vec<usize> = (0..shown).collect();
         for row in idx.chunks(cols) {
@@ -158,25 +160,39 @@ impl App {
         if let Some(i) = open {
             self.push(Screen::Hub(i));
         }
+    }
+
+    /// The league browser on Home: the strips and the fixture grid take the full page width, so the
+    /// last league fits on one row and the grid runs to four cards.
+    fn home_leagues(&mut self, ui: &mut Ui) {
         section_title(ui, "Leagues", lt());
         self.league_controls(ui, "home", false);
         if self.data.league != 0 {
             ui.add_space(8.0);
-            self.remote_list(ui, Some(if grid { 6 } else { 3 }));
+            self.remote_list(ui, Some(12));
             if ghost(ui, "All matches", lt()) {
+                self.push(Screen::Matches);
+            }
+        } else {
+            // "Saved" has nothing to list here: say what the strip is for and point at the full list
+            ui.add_space(8.0);
+            let n = self.lib.entries.len();
+            ui.label(RichText::new(if n == 0 { "No saved matches yet. Build one above, or pick a league to browse its fixtures.".to_string() } else { format!("{n} saved {} on this device. Pick a league to browse its fixtures.", if n == 1 { "match" } else { "matches" }) }).font(body(13.0)).color(sub()));
+            if n > 0 && ghost(ui, "All matches", lt()) {
                 self.push(Screen::Matches);
             }
         }
     }
 
-    /// Home on a computer: the build panel and the weekly update on the left, matches and leagues on the right.
+    /// Home on a computer: start a match and the weekly update on the left, built matches beside it,
+    /// then the league browser across the whole page.
     fn home_wide(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().id_salt("home_wide").show(ui, |ui| {
             ui.set_max_width(ui.available_width());
             ui.add_space(8.0);
             let gap = 32.0;
-            let left_w = (ui.available_width() * 0.38).clamp(340.0, 520.0);
-            let right_w = ui.available_width() - left_w - gap;
+            let left_w = 380.0;
+            let right_w = (ui.available_width() - left_w - gap).max(320.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
@@ -187,9 +203,11 @@ impl App {
                 });
                 ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(right_w);
-                    self.home_matches_panel(ui, true);
+                    self.home_latest(ui);
                 });
             });
+            ui.add_space(8.0);
+            self.home_leagues(ui);
             ui.add_space(24.0);
         });
     }
@@ -331,7 +349,7 @@ impl App {
             ScrollArea::vertical().id_salt("matches").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
                 let n = self.lib.entries.len();
-                let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 380.0, 16.0) };
+                let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 300.0, 16.0) };
                 let col_w = crate::layout::column_w(ui.available_width(), cols, 16.0);
                 let idx: Vec<usize> = (0..n).collect();
                 for row in idx.chunks(cols) {
@@ -544,20 +562,30 @@ impl App {
                             });
                         }
                         ui.add_space(12.0);
-                        for (label, which) in [("Open the match report", 0), ("Players of this match", 1), ("Compare the two teams", 2)] {
-                            if ghost(ui, label, true) {
-                                match which {
-                                    0 => self.push(Screen::Report(m)),
-                                    1 => self.push(Screen::Players(m)),
-                                    _ => {
-                                        self.compare.left = Some((m, 0));
-                                        self.compare.right = Some((m, 1));
-                                        self.compare.players_mode = false;
-                                        self.push(Screen::Compare);
-                                    }
-                                }
-                            }
+                        // one action, then quiet links: three identical pills read as a menu, not a hub
+                        if cta(ui, "Open the match report", true) {
+                            self.push(Screen::Report(m));
                         }
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let link = |ui: &mut Ui, label: &str| -> bool {
+                                let r = ui.add(egui::Label::new(RichText::new(label).font(body(13.0)).color(TEXT_SECONDARY)).sense(Sense::click()));
+                                if r.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                r.clicked()
+                            };
+                            if link(ui, "Players of this match") {
+                                self.push(Screen::Players(m));
+                            }
+                            ui.label(RichText::new("·").font(body(13.0)).color(TEXT_MUTED));
+                            if link(ui, "Compare the two teams") {
+                                self.compare.left = Some((m, 0));
+                                self.compare.right = Some((m, 1));
+                                self.compare.players_mode = false;
+                                self.push(Screen::Compare);
+                            }
+                        });
                         if !e.s.fallbacks.is_empty() {
                             let n = e.s.fallbacks.len();
                             ui.add_space(8.0);
@@ -666,15 +694,36 @@ impl App {
                     for p in &sec.paragraphs {
                         rich_paragraph(ui, p, &e.s.home, &e.s.away, hc, ac, if guide { 13.0 } else { 15.0 });
                     }
-                    if !sec.boards.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            for b in &sec.boards {
-                                let title = e.s.boards.iter().find(|x| &x.id == b).map(|x| x.title.clone()).unwrap_or(b.clone());
-                                if ghost(ui, &format!("Open board · {title}"), lt()) {
-                                    self.push(Screen::Viewer { m, board: b.clone() });
-                                }
+                    // one action per section, the other boards are quiet links: a report is prose with
+                    // pointers, not a wall of identical pills
+                    let mut listed: Vec<(String, String)> = Vec::new();
+                    for b in &sec.boards {
+                        if listed.iter().any(|(id, _)| id == b) {
+                            continue;
+                        }
+                        let title = e.s.boards.iter().find(|x| &x.id == b).map(|x| x.title.clone()).unwrap_or(b.clone());
+                        listed.push((b.clone(), title));
+                    }
+                    let mut open: Option<String> = None;
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some((id, title)) = listed.first() {
+                            if ghost(ui, &format!("Open board · {title}"), lt()) {
+                                open = Some(id.clone());
                             }
-                        });
+                        }
+                        for (id, title) in listed.iter().skip(1) {
+                            ui.label(RichText::new("·").font(body(13.0)).color(TEXT_MUTED));
+                            let r = ui.add(egui::Label::new(RichText::new(title).font(body(13.0)).color(TEXT_SECONDARY)).sense(Sense::click()));
+                            if r.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if r.clicked() {
+                                open = Some(id.clone());
+                            }
+                        }
+                    });
+                    if let Some(b) = open {
+                        self.push(Screen::Viewer { m, board: b });
                     }
                 }
                 ui.add_space(32.0);

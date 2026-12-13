@@ -436,21 +436,28 @@ impl App {
         let w = ui.available_width();
         let cols = crate::layout::columns(w, 250.0, 12.0).min(3);
         let cw = crate::layout::column_w(w, cols, 12.0);
+        let mut rank = 0usize;
         for chunk in picks.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 for p in chunk {
+                    let lead = rank == 0;
                     let next = self.fantasy_next_of(&p.club);
                     let (card_rect, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 150.0), Sense::click());
                     ui.painter().rect_filled(card_rect, CornerRadius::same(BUTTON_RADIUS), BG_SURFACE);
                     ui.painter().rect_stroke(card_rect, CornerRadius::same(BUTTON_RADIUS), Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                    if lead {
+                        // the first pick carries the mark: the others are quieter, so the row reads as a ranking
+                        ui.painter().rect_filled(egui::Rect::from_min_size(card_rect.min + Vec2::new(12.0, 0.0), Vec2::new(24.0, 2.0)), 1.0, accent());
+                    }
                     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(card_rect.shrink(12.0)).layout(Layout::top_down(Align::Min)));
                     let ui = &mut ui;
                     ui.spacing_mut().interact_size.y = 20.0;
                     ui.spacing_mut().item_spacing.y = 4.0;
                     {
                         ui.set_max_width(cw - 24.0);
-                        ui.label(RichText::new(format!("Star player 1.5x · {}", p.pos.label())).font(bold(12.0)).color(accent()));
+                        let tag = if lead { format!("Star pick 1 · 1.5x · {}", p.pos.label()) } else { format!("Star pick {} · {}", rank + 1, p.pos.label()) };
+                        ui.label(RichText::new(tag).font(bold(12.0)).color(if lead { accent() } else { TEXT_SECONDARY }));
                         ui.horizontal(|ui| {
                             self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 36.0);
                             ui.vertical(|ui| {
@@ -459,7 +466,7 @@ impl App {
                             });
                         });
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(head(26.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(head(if lead { 26.0 } else { 19.0 })).color(if lead { TEXT_PRIMARY } else { TEXT_SECONDARY }));
                             ui.add(egui::Label::new(RichText::new("projected points").font(body(12.0)).color(TEXT_SECONDARY)).truncate());
                         });
                         if let Some(n) = next.first() {
@@ -470,6 +477,7 @@ impl App {
                     if card_resp.clicked() {
                         self.fantasy.selected = Some(p.id);
                     }
+                    rank += 1;
                 }
             });
             ui.add_space(12.0);

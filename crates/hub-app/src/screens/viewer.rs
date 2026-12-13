@@ -12,9 +12,9 @@ fn canvas_h_hint(window_h: f32) -> f32 {
 }
 
 impl App {
-    /// The viewer: full window on a phone; on a computer the board on the left and a docked inspector on the right.
+    /// The viewer: the board fills the window; the inspector is a docked panel the Info icon opens.
     pub fn board_viewer(&mut self, ui: &mut Ui, m: usize, board: &str) {
-        if self.class == crate::layout::Class::Compact || m >= self.lib.entries.len() {
+        if self.class == crate::layout::Class::Compact || m >= self.lib.entries.len() || !self.viewer.show_inspector {
             return self.board_viewer_inner(ui, m, board);
         }
         let full = ui.max_rect();
@@ -83,18 +83,24 @@ impl App {
                         self.viewer.target_pan = Vec2::ZERO;
                         self.viewer.pan_vel = Vec2::ZERO;
                     }
-                    let icon_btn = |ui: &mut Ui, kind: &str, id: &str| -> bool {
+                    let icon_btn = |ui: &mut Ui, kind: &str, on: bool| -> bool {
                         let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
-                        let c = if resp.is_pointer_button_down_on() { TEXT_PRIMARY } else { accent() };
+                        let c = if resp.is_pointer_button_down_on() { TEXT_PRIMARY } else if on { accent() } else { TEXT_SECONDARY };
                         crate::screens::browse::draw_icon_col(ui, Rect::from_center_size(r.center(), Vec2::splat(24.0)), kind, c);
-                        let _ = id;
                         resp.clicked()
                     };
-                    if icon_btn(ui, "info", "info") {
-                        self.viewer.show_manifest = !self.viewer.show_manifest;
+                    // the panel is off until asked for: on a computer Info docks the inspector, on a phone it
+                    // opens the sheet over the board
+                    let info_on = if docked { self.viewer.show_inspector } else { self.viewer.show_manifest };
+                    if icon_btn(ui, "info", info_on) {
+                        if docked {
+                            self.viewer.show_inspector = !self.viewer.show_inspector;
+                        } else {
+                            self.viewer.show_manifest = !self.viewer.show_manifest;
+                        }
                     }
                     ui.add_space(8.0);
-                    if icon_btn(ui, "share", "export") {
+                    if icon_btn(ui, "share", false) {
                         self.viewer.show_export = true;
                     }
                 });
@@ -133,8 +139,9 @@ impl App {
         let resp = ui.interact(canvas, ui.scope_id().with("canvas"), Sense::click_and_drag());
         self.exclusion = Some(canvas);
         let aspect = (meta.height / meta.width) as f32;
-        // portrait boards fit the width and scroll; landscape boards fit whole
-        let fit_w = if aspect > 1.1 { canvas.width().min(if docked { 760.0 } else { f32::MAX }) } else { canvas.width().min(canvas.height() / aspect) };
+        // portrait boards fit the width and scroll; landscape boards fit whole. The canvas is the whole
+        // window unless the inspector is docked, so a portrait board uses the width it is given.
+        let fit_w = if aspect > 1.1 { canvas.width() } else { canvas.width().min(canvas.height() / aspect) };
         let dt = ui.input(|i| i.stable_dt).clamp(0.001, 0.05);
         let ctx = ui.ctx().clone();
         let fits_whole = aspect <= 1.1;
