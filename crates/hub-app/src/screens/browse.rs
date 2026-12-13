@@ -594,7 +594,7 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&sec).font(semi(15.0)).color(TEXT_SECONDARY));
                         // editorial index marker
-                        ui.label(RichText::new(format!("No. {sec_no:02}")).font(body(12.0)).color(accent()));
+                        ui.label(RichText::new(format!("No. {sec_no:02}")).font(body(12.0)).color(TEXT_MUTED));
                     });
                     // titles stay plain: the card badge carries the team, half and scope
                     let label = |b: &library::BoardMeta| b.title.clone();
@@ -660,8 +660,10 @@ impl App {
                 for sec in &rep.sections {
                     ui.add_space(8.0);
                     ui.label(RichText::new(&sec.title).font(head(24.0)).color(fg()));
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(48.0, 3.0), Sense::hover());
-                    ui.painter().rect_filled(r, 1.0, accent());
+                    // section rule: the signature tick, line paint on a chalk hairline
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+                    ui.painter().line_segment([egui::pos2(r.left(), r.center().y), egui::pos2(r.right(), r.center().y)], Stroke::new(1.0, BORDER_SUBTLE));
+                    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left(), r.center().y - 1.0), Vec2::new(16.0, 2.0)), 1.0, accent());
                     let guide = sec.title == "Complete visual guide";
                     for p in &sec.paragraphs {
                         rich_paragraph(ui, p, &e.s.home, &e.s.away, hc, ac, if guide { 13.0 } else { 15.0 });
@@ -1404,7 +1406,7 @@ pub fn rich_paragraph(ui: &mut Ui, text: &str, home: &str, away: &str, hc: Color
     job.wrap.max_width = ui.available_width();
     // body prose follows the theme (Print ink on paper, Paper on Darkroom); numbers use the emerald accent
     let base = TextFormat { font_id: body(size), color: fg(), line_height: Some(size * 1.5), ..Default::default() };
-    let num_col = accent();
+    let num_col = fg();
     let mut rest = text;
     while !rest.is_empty() {
         let hit = [(home, hc), (away, ac)].iter().filter(|(n, _)| !n.is_empty()).filter_map(|(n, c)| rest.find(*n).map(|i| (i, *n, *c))).min_by_key(|x| x.0);

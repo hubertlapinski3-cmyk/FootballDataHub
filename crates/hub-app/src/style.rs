@@ -21,7 +21,7 @@ pub const BG_SIDEBAR: Color32 = rgb(0x162032); // navigation panel, windows and 
 pub const BG_SURFACE: Color32 = rgb(0x1E293B); // cards, combo boxes, dropdowns, top bar
 pub const BG_HOVER: Color32 = rgb(0x334155); // hover fills
 pub const BG_SELECTED: Color32 = blend(ACCENT, BG_SURFACE, 13); // computed: accent at 13% over surface
-pub const BORDER_SUBTLE: Color32 = rgb(0x334155); // every 1px stroke, divider, bar track edge
+pub const BORDER_SUBTLE: Color32 = blend(TEXT_PRIMARY, BG_BASE, 10); // every 1px stroke and divider
 // dark text
 pub const TEXT_PRIMARY: Color32 = rgb(0xF1F5F9);
 pub const TEXT_SECONDARY: Color32 = rgb(0x94A3B8);
@@ -48,7 +48,7 @@ pub const LIGHT_BASE: Color32 = rgb(0xF8FAFC);
 pub const LIGHT_SIDEBAR: Color32 = rgb(0xF1F5F9);
 pub const LIGHT_SURFACE: Color32 = rgb(0xE2E8F0);
 pub const LIGHT_HOVER: Color32 = rgb(0xCBD5E1);
-pub const LIGHT_BORDER: Color32 = rgb(0xCBD5E1);
+pub const LIGHT_BORDER: Color32 = blend(LIGHT_TEXT, LIGHT_BASE, 12);
 pub const LIGHT_TEXT: Color32 = rgb(0x0F172A);
 pub const LIGHT_TEXT2: Color32 = rgb(0x475569);
 pub const LIGHT_MUTED: Color32 = rgb(0x64748B);
@@ -425,7 +425,7 @@ pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
 /// accent fill with bold dark text and no border.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let (fill, text, stroke, font) = if active {
-        (accent(), if dark { ON_ACCENT } else { LIGHT_BASE }, Stroke::NONE, bold(12.5))
+        (selected(), if dark { TEXT_PRIMARY } else { LIGHT_TEXT }, Stroke::new(1.0, accent()), semi(12.5))
     } else if dark {
         (BG_SURFACE, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE), semi(12.5))
     } else {

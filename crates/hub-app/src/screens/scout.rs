@@ -554,16 +554,19 @@ impl App {
                             if resp.clicked() {
                                 open = Some(p.id);
                             }
-                            for (head_label, metric) in COLUMNS.iter() {
-                                let _ = head_label;
+                            for (k2, (_head_label, metric)) in COLUMNS.iter().enumerate() {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, row_h), Sense::click());
                                 let pt = ui.painter();
                                 pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(16.0), TEXT_PRIMARY);
-                                // role percentile badge: strong ones in the accent, the rest muted
+                                // one percentile badge leads (the first metric); the rest are quiet meta text
                                 let pc = p.percentile_of(metric);
-                                let br = egui::Rect::from_min_size(egui::pos2(r.right() - 8.0 - 36.0 * k, r.top() + row_h * 0.62), Vec2::new(36.0 * k, 16.0 * k));
-                                pt.rect_filled(br, 8.0 * k, alpha(rating_col(pc), 38));
-                                pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
+                                if k2 == 0 {
+                                    let br = egui::Rect::from_min_size(egui::pos2(r.right() - 8.0 - 32.0 * k, r.top() + row_h * 0.62), Vec2::new(32.0 * k, 16.0 * k));
+                                    pt.rect_filled(br, crate::style::TAG_RADIUS as f32 * k, alpha(rating_col(pc), 38));
+                                    pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
+                                } else {
+                                    pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.76), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(10.5), TEXT_MUTED);
+                                }
                                 if resp.clicked() {
                                     open = Some(p.id);
                                 }
@@ -718,11 +721,17 @@ impl App {
                     for (j, (_, metric)) in cols.iter().enumerate() {
                         let w = widths[4 + j];
                         let pc = p.percentile_of(metric);
-                        // value, with its role-percentile badge on the right
-                        let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
-                        pt.rect_filled(br, 9.0, alpha(rating_col(pc), 38));
-                        pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
-                        pt.text(egui::pos2(br.left() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
+                        // the first metric leads with its percentile badge; the others are quiet numbers
+                        let right = if j == 0 {
+                            let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
+                            pt.rect_filled(br, crate::style::TAG_RADIUS as f32, alpha(rating_col(pc), 38));
+                            pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
+                            br.left() - 8.0
+                        } else {
+                            pt.text(egui::pos2(x + w - 8.0, r.center().y + 7.0), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(10.5), TEXT_MUTED);
+                            x + w - 8.0
+                        };
+                        pt.text(egui::pos2(right, r.center().y - 6.0), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
                         x += w;
                     }
                     if resp.clicked() {

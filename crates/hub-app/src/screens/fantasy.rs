@@ -619,7 +619,7 @@ impl App {
                 let label = if compact { if on { "-" } else { "+" } } else if on { "Listed" } else { "+ Shortlist" };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(sb));
                 c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
-                let resp = c.add_sized(sb.size(), egui::Button::new(RichText::new(label).font(semi(11.5)).color(if on { ON_ACCENT } else { fg() })).wrap_mode(egui::TextWrapMode::Extend).fill(if on { accent() } else { BG_SURFACE }).stroke(Stroke::new(1.0, if on { accent() } else { BORDER_SUBTLE })).corner_radius(CornerRadius::same(BUTTON_RADIUS)));
+                let resp = c.add_sized(sb.size(), egui::Button::new(RichText::new(label).font(semi(11.5)).color(if on { accent() } else { TEXT_SECONDARY })).wrap_mode(egui::TextWrapMode::Extend).fill(if on { selected() } else { Color32::TRANSPARENT }).stroke(Stroke::new(1.0, if on { accent() } else { BORDER_SUBTLE })).corner_radius(CornerRadius::same(BUTTON_RADIUS)));
                 if resp.clicked() {
                     toggle = Some(p.id);
                 }
@@ -709,7 +709,7 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("Point sources").font(bold(12.5)).color(accent()));
+            ui.label(RichText::new("Point sources").font(bold(12.5)).color(TEXT_SECONDARY));
             let b = fx::breakdown(&p.tally, p.pos);
             let max = b.iter().map(|x| x.1.abs()).max().unwrap_or(1).max(1) as f32;
             for (panel, v) in b {
@@ -721,7 +721,7 @@ impl App {
                     let track = Rect::from_center_size(tr.center(), Vec2::new(tr.width(), 6.0));
                     ui.painter().rect_filled(track, CornerRadius::same(3), BG_SURFACE);
                     let w = track.width() * v.abs() as f32 / max;
-                    ui.painter().rect_filled(Rect::from_min_size(track.min, Vec2::new(w, 6.0)), CornerRadius::same(3), if panel == Panel::Deductions { RATING_LOW } else { accent() });
+                    ui.painter().rect_filled(Rect::from_min_size(track.min, Vec2::new(w, 6.0)), CornerRadius::same(3), if panel == Panel::Deductions { RATING_LOW } else { TEXT_SECONDARY });
                     let (vr, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
                     ui.painter().text(vr.right_center(), egui::Align2::RIGHT_CENTER, format!("{v:+}"), semi(12.5), fg());
                 });
