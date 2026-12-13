@@ -65,7 +65,31 @@ pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
 pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(9, 14, 25, 240);
 pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
-pub const BUTTON_RADIUS: u8 = 6;
+/// Control radius: rows, inputs and buttons. Cards and panels are one step softer (see CARD_RADIUS and
+/// PANEL_RADIUS), so a nested box always reads as inside its parent.
+pub const CONTROL_RADIUS: u8 = 8;
+pub const CARD_RADIUS: u8 = 12;
+pub const PANEL_RADIUS: u8 = 16;
+/// Small tags and keycaps.
+pub const TAG_RADIUS: u8 = 4;
+pub const BUTTON_RADIUS: u8 = CONTROL_RADIUS;
+
+/// True when the window is a desktop one (Regular or Wide). Controls are 36 to 40 tall there and keep the
+/// 48dp touch target only in the Compact phone layout. Everything that sets a height asks this, so the app
+/// has one rhythm per class instead of one size everywhere.
+pub fn dense(ui: &Ui) -> bool {
+    crate::layout::class_of(ui.ctx().viewport_rect().width()) != crate::layout::Class::Compact
+}
+
+/// Control height for a primary or secondary button: 40 on a desktop window, 48 on a phone.
+pub fn control_h(ui: &Ui) -> f32 {
+    if dense(ui) { 40.0 } else { 48.0 }
+}
+
+/// Chip and tag height: 32 on a desktop window, 44 on a phone.
+pub fn chip_h(ui: &Ui) -> f32 {
+    if dense(ui) { 32.0 } else { 44.0 }
+}
 
 static THEME_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// True while the dark theme is the one applied (set by `apply_visuals`).
@@ -334,15 +358,24 @@ pub fn visuals(dark: bool) -> egui::Visuals {
     v
 }
 
+/// Window class of a whole context, for the global style.
+fn dense_ctx(ctx: &egui::Context) -> bool {
+    crate::layout::class_of(ctx.viewport_rect().width()) != crate::layout::Class::Compact
+}
+
 pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     THEME_DARK.store(dark, std::sync::atomic::Ordering::Relaxed);
     ctx.set_visuals_of(egui::Theme::Dark, visuals(true));
     ctx.set_visuals_of(egui::Theme::Light, visuals(false));
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    // read the window width before taking the style lock: ctx.input() locks the context, so asking
+    // inside all_styles_mut would wait on itself
+    let dense = dense_ctx(ctx);
     ctx.all_styles_mut(|s| {
-        s.spacing.interact_size.y = 48.0; // Android minimum touch target (48dp)
-        s.spacing.button_padding = Vec2::new(16.0, 10.0);
-        s.spacing.item_spacing = Vec2::new(10.0, 10.0);
+        // 48dp touch target on a phone, 36 on a desktop window; the gap is one step of 4 either way
+        s.spacing.interact_size.y = if dense { 36.0 } else { 48.0 };
+        s.spacing.button_padding = Vec2::new(16.0, 8.0);
+        s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.text_styles.insert(egui::TextStyle::Body, body(15.0));
         s.text_styles.insert(egui::TextStyle::Button, semi(15.0));
         s.text_styles.insert(egui::TextStyle::Small, body(12.0));
@@ -353,15 +386,15 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
 pub fn card(dark: bool) -> Frame {
     Frame::new()
         .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
+        .corner_radius(CornerRadius::same(CARD_RADIUS))
+        .inner_margin(Margin::same(20))
         .shadow(Shadow::NONE)
         .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
 }
 
 /// Card on the applied theme: flat fill, 1px border (no translucency, no shadow).
 pub fn glass() -> Frame {
-    card(is_dark()).inner_margin(Margin::same(12))
+    card(is_dark()).inner_margin(Margin::same(16))
 }
 
 /// Pressed-state feedback for custom tappable surfaces (no layout shift).
@@ -377,14 +410,14 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let (fill, text) = if enabled { (accent(), if is_dark() { ON_ACCENT } else { LIGHT_BASE }) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
-    let btn = egui::Button::new(RichText::new(label).font(semi(16.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(semi(15.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     ui.add_enabled(enabled, btn).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
     let c = if dark { TEXT_PRIMARY } else { LIGHT_TEXT };
-    let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     ui.add(btn).clicked()
 }
 
@@ -398,7 +431,7 @@ pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     } else {
         (LIGHT_SURFACE, LIGHT_TEXT2, Stroke::new(1.0, LIGHT_BORDER), semi(12.5))
     };
-    let btn = egui::Button::new(RichText::new(label).font(font).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(BUTTON_RADIUS)).min_size(Vec2::new(0.0, 48.0));
+    let btn = egui::Button::new(RichText::new(label).font(font).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
     ui.add(btn).clicked()
 }
 
@@ -407,13 +440,13 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
     Frame::new()
         .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
         .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
-        .corner_radius(CornerRadius::same(BUTTON_RADIUS))
-        .inner_margin(Margin::symmetric(10, 6))
+        .corner_radius(CornerRadius::same(CONTROL_RADIUS))
+        .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(RichText::new(label).font(semi(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
-                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }).extra_letter_spacing(-0.3));
+                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }));
             });
         });
 }
@@ -421,7 +454,7 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
 /// Definition of a metric: plain secondary text, 11px, indented under the metric. No box.
 pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
     ui.horizontal(|ui| {
-        ui.add_space(12.0);
+        ui.add_space(16.0);
         ui.label(RichText::new(text).font(body(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
     });
 }
@@ -429,12 +462,12 @@ pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
 /// Top bar with a back arrow; returns true when back was pressed. Flat surface, 1px bottom border.
 pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
     let mut back = false;
-    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 52.0));
+    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 56.0));
     let (fill, line, c) = if dark { (BG_SURFACE, BORDER_SUBTLE, TEXT_PRIMARY) } else { (LIGHT_SURFACE, LIGHT_BORDER, LIGHT_TEXT) };
     ui.painter().rect_filled(band, 0.0, fill);
     ui.painter().line_segment([band.left_bottom(), band.right_bottom()], Stroke::new(1.0, line));
     ui.horizontal(|ui| {
-        ui.set_min_height(52.0);
+        ui.set_min_height(56.0);
         let r = back_button(ui, c);
         if r.clicked() {
             back = true;
@@ -451,7 +484,7 @@ pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
 
 /// Material-style Up arrow drawn as a vector icon (one icon style across the app), 48dp target.
 pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
     let k = r.center();
     let st = Stroke::new(2.4, c);
     let p = ui.painter();
@@ -506,14 +539,14 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
     let mut hit = None;
     // scrollable tab row: never wider than the screen at large text sizes
     egui::ScrollArea::horizontal().auto_shrink([false, true]).id_salt(("tabs", labels.len())).show(ui, |ui| ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 22.0;
+        ui.spacing_mut().item_spacing.x = 24.0;
         // at normal text size the tabs share the width evenly, so every label fits; larger text scrolls
         let even = text_scale_pct() <= 125;
-        let cell = if even { ((ui.available_width() - 22.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32).max(40.0) } else { 0.0 };
+        let cell = if even { ((ui.available_width() - 24.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32).max(40.0) } else { 0.0 };
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
             let col = if on { TEXT_PRIMARY } else { TEXT_SECONDARY };
-            let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(15.0)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, 48.0)));
+            let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(15.0)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, control_h(ui))));
             if on {
                 let y = r.rect.bottom() - 4.0;
                 ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, accent()));

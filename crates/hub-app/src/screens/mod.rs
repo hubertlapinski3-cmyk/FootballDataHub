@@ -131,9 +131,9 @@ impl App {
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
-        // brand: the halftone motif and the name
-        halftone(ui, egui::pos2(rect.left() + 38.0, rect.top() + 46.0), 22.0, accent(), 0.9);
-        ui.painter().text(egui::pos2(rect.left() + 70.0, rect.top() + 46.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
+        // brand: the halftone motif and the name, on the same 4 grid as the rows below it
+        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, accent(), 0.9);
+        ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
             Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
@@ -144,20 +144,22 @@ impl App {
             Screen::Settings => 6,
         };
         let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
-        let mut y = rect.top() + 96.0;
+        // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
+        let mut y = rect.top() + 88.0;
         for (i, (label, icon, target)) in items.iter().enumerate() {
-            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 48.0));
+            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 40.0));
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             let active = i == section;
             if active {
-                ui.painter().rect_filled(r, 6.0, selected());
-                ui.painter().rect_filled(egui::Rect::from_min_size(r.min, Vec2::new(2.0, r.height())), 0.0, accent());
+                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, selected());
+                // the signature tick: line paint marking what is current
+                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() + 6.0, r.top() + 8.0), Vec2::new(2.0, r.height() - 16.0)), 1.0, accent());
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, 6.0, if dark { BG_HOVER } else { LIGHT_HOVER });
+                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, if dark { BG_HOVER } else { LIGHT_HOVER });
             }
             let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
-            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 28.0, r.center().y), Vec2::splat(22.0)), icon, c);
-            ui.painter().text(egui::pos2(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(15.0) } else { body(15.0) }, ink);
+            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 26.0, r.center().y), Vec2::splat(20.0)), icon, c);
+            ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(14.0) } else { body(14.0) }, ink);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
                     self.go_home();
@@ -165,7 +167,7 @@ impl App {
                     self.tab(target.clone());
                 }
             }
-            y += 52.0;
+            y += 42.0;
         }
         // data status at the foot of the sidebar
         let foot = egui::Rect::from_min_max(egui::pos2(rect.left() + 16.0, rect.bottom() - 188.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 16.0));
