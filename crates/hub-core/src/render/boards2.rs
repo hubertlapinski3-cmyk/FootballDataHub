@@ -716,9 +716,11 @@ pub fn match_stats(c: &Ctx) -> Board {
     header(&mut s, c, "Match Statistics", "Attack, passing, pressing and defensive actions · every figure counted from the event stream", Scope::Full);
     let (h, a) = (c.a.t(Side::Home), c.a.t(Side::Away));
     let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);
+    // the xG row says whose xG it is whenever the packet's shots all come from one source
+    let xg_row = if h.xg_is_source() { "xG (source)" } else { "xG" };
     let attack: Vec<(&str, String, String, f64, f64)> = vec![
         ("Goals", h.goals.to_string(), a.goals.to_string(), h.goals as f64, a.goals as f64),
-        ("xG", format!("{:.2}", h.xg), format!("{:.2}", a.xg), h.xg, a.xg),
+        (xg_row, format!("{:.2}", h.xg_headline()), format!("{:.2}", a.xg_headline()), h.xg_headline(), a.xg_headline()),
         ("xGOT", format!("{:.2}", h.xgot), format!("{:.2}", a.xgot), h.xgot, a.xgot),
         ("Shots", h.shots.len().to_string(), a.shots.len().to_string(), h.shots.len() as f64, a.shots.len() as f64),
         ("Big chances", h.clear_chances.len().to_string(), a.clear_chances.len().to_string(), h.clear_chances.len() as f64, a.clear_chances.len() as f64),

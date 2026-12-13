@@ -9,6 +9,17 @@ use crate::sim::{LiveCurve, WinSim};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+/// A packet's event source as a caption would print it.
+fn source_label(s: &str) -> String {
+    match s {
+        "sofascore" => "SofaScore".into(),
+        "fotmob" => "FotMob".into(),
+        "statsbomb" => "StatsBomb".into(),
+        "" => "source".into(),
+        other => other.to_string(),
+    }
+}
+
 pub const HIGH_REGAIN_X: f64 = 63.0; // attacking 40%
 pub const HIGH_TURNOVER_X: f64 = 70.0; // x >= 66.7% of length
 pub const CLEAR_CHANCE_XG: f64 = 0.12;
@@ -187,6 +198,11 @@ pub struct TeamStats {
     pub own_goals_for: usize,
     pub npxg: f64,
     pub xg: f64,
+    /// Sum of the sources' own per-shot xG, present only when every shot carries one: a packet whose
+    /// shots all come from SofaScore has a source total boards can put first, with ours beside it.
+    pub xg_src: Option<f64>,
+    pub npxg_src: Option<f64>,
+    pub xg_src_name: Option<String>,
     pub xgot: f64,
     pub xg_on_target: f64,
     pub shots: Vec<usize>,
@@ -280,6 +296,30 @@ pub struct TeamStats {
     pub crosses: (usize, usize),
     pub carries: usize,
     pub xpts_turnover: f64,
+}
+
+impl TeamStats {
+    /// xG to show for this team: the source's own total when every shot carries one, else our model.
+    pub fn xg_headline(&self) -> f64 {
+        self.xg_src.unwrap_or(self.xg)
+    }
+
+    pub fn npxg_headline(&self) -> f64 {
+        self.npxg_src.unwrap_or(self.npxg)
+    }
+
+    /// True when the headline is the source's number, so a caption can say so.
+    pub fn xg_is_source(&self) -> bool {
+        self.xg_src.is_some()
+    }
+
+    /// Who the headline comes from: "SofaScore", or "our model" when it is ours.
+    pub fn xg_label(&self) -> &str {
+        match &self.xg_src_name {
+            Some(n) if self.xg_src.is_some() => n,
+            _ => "our model",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -528,6 +568,9 @@ pub fn analyse_with(m: &Match, values: Values, win: WinSim, live: LiveCurve, var
         let opp = s.other();
         // --- shots
         let mut frame: HashMap<String, usize> = HashMap::new();
+        // the source's own per-shot xG, kept beside ours: the headline is the sum of the values a reader
+        // sees on the shot map, so a shot the source left blank falls back to ours and is counted
+        let (mut src_xg, mut src_npxg, mut src_n, mut missing, mut src_name) = (0.0, 0.0, 0usize, 0usize, None::<String>);
         let sp_of: HashMap<usize, StartType> = poss.iter().filter(|p| p.side == s).flat_map(|p| p.shots.iter().map(move |&q| (q, p.start_type))).collect();
         for (i, e) in ev.iter().enumerate() {
             if e.side != s || e.kind != Kind::Shot || e.period > 4 {
@@ -540,6 +583,18 @@ pub fn analyse_with(m: &Match, values: Values, win: WinSim, live: LiveCurve, var
             let goal = sh.outcome == ShotOutcome::Goal;
             t.shots.push(i);
             t.xg += sh.xg;
+            src_xg += sh.xg_headline();
+            if !sh.penalty {
+                src_npxg += sh.xg_headline();
+            }
+            if sh.xg_from_source() {
+                src_n += 1;
+                if src_name.is_none() {
+                    src_name = Some(source_label(&e.source));
+                }
+            } else {
+                missing += 1;
+            }
             if goal {
                 t.goals += 1;
             }
@@ -593,6 +648,11 @@ pub fn analyse_with(m: &Match, values: Values, win: WinSim, live: LiveCurve, var
             }
         }
         t.own_goals_for = ev.iter().filter(|e| e.side == opp && e.shot.as_ref().map(|x| x.own_goal).unwrap_or(false)).count();
+        if !t.shots.is_empty() && src_n > 0 {
+            t.xg_src = Some(src_xg);
+            t.npxg_src = Some(src_npxg);
+            t.xg_src_name = src_name.map(|n| if missing == 0 { n } else { format!("{n} + our model for {missing}") });
+        }
         let mut fz: Vec<(String, usize)> = frame.into_iter().collect();
         fz.sort_by(|a, b| (a.0 == "Other zones").cmp(&(b.0 == "Other zones")).then(b.1.cmp(&a.1)));
         t.frame_zones = fz;

@@ -66,11 +66,23 @@ def stage_id_from_html(html: str):
     return m.group(1) if m else None
 
 
+FOLD = str.maketrans({
+    "á": "a", "à": "a", "â": "a", "ä": "a", "ã": "a", "å": "a", "ą": "a", "æ": "ae",
+    "é": "e", "è": "e", "ê": "e", "ë": "e", "ę": "e", "ě": "e",
+    "í": "i", "ì": "i", "î": "i", "ï": "i", "ı": "i",
+    "ó": "o", "ò": "o", "ô": "o", "ö": "o", "õ": "o", "ø": "o", "ő": "o", "œ": "oe",
+    "ú": "u", "ù": "u", "û": "u", "ü": "u", "ů": "u", "ű": "u",
+    "ñ": "n", "ń": "n", "ň": "n", "ç": "c", "ć": "c", "č": "c",
+    "ß": "ss", "ł": "l", "ż": "z", "ź": "z", "ś": "s", "š": "s", "ž": "z",
+    "ř": "r", "ý": "y", "ğ": "g", "ș": "s", "ț": "t", "đ": "d",
+})
+
+
 def name_sim(a: str, b: str) -> float:
     """Team-name similarity used to match a fixture across sources (same idea as hub-core's enrich)."""
     def norm(x: str) -> str:
-        keep = "abcdefghijklmnopqrstuvwxyz "
-        x = "".join(c for c in x.lower() if c.isalnum() or c == " ").replace("  ", " ")
+        # fold accents first: dropping "ó" would turn Górnik into Grnik and match nothing
+        x = "".join(c for c in x.lower().translate(FOLD) if c.isalnum() or c == " ").replace("  ", " ")
         stop = {"fc", "cf", "afc", "sc", "ac", "bv", "club", "de", "the", "calcio", "ssc", "as", "rc", "cd", "ud"}
         return " ".join(w for w in x.split() if w not in stop)
     a, b = norm(a), norm(b)
@@ -96,6 +108,63 @@ def _sofa_json(page, url: str):
     return json.loads(body)
 
 
+CACHE_VERSION = 2
+
+
+def sofa_shot_row(s: dict):
+    """One SofaScore shotmap entry as we cache it: coordinates, xG, and the fields the in-house xG model
+    reads (body part, situation, goal mouth). Coordinates stay in SofaScore's own frame — hub-core
+    mirrors them into the canonical frame, so one place owns the transform."""
+    pos = s.get("playerCoordinates") or {}
+    if "x" not in pos or "y" not in pos:
+        return None
+    gm = s.get("goalMouthCoordinates") or {}
+    return {
+        "side": 0 if s.get("isHome") else 1,
+        "minute": int(s.get("time") or 0),
+        "player": (s.get("player") or {}).get("name", ""),
+        "x": round(float(pos["x"]), 2),
+        "y": round(float(pos["y"]), 2),
+        "xg": s.get("xg"),
+        "xgot": s.get("xgot"),
+        "outcome": s.get("shotType") or s.get("incidentType") or "",
+        "body": s.get("bodyPart") or "",
+        "situation": s.get("situation") or "",
+        "goal_u": gm.get("y"),
+        "goal_z": gm.get("z"),
+    }
+
+
+def sofa_fixture(events: list, home: str, away: str):
+    """The one fixture of a feed page whose two names both match (same rule as hub-core's enrich)."""
+    for e in events:
+        names = (e.get("homeTeam", {}).get("name", ""), e.get("awayTeam", {}).get("name", ""))
+        if name_sim(names[0], home) + name_sim(names[1], away) >= 1.2:
+            return e
+    return None
+
+
+def sofa_team_events(page, out, tid, pages=2) -> list:
+    """A team's recent fixtures, paged and cached: page 0 reaches back about half a season, page 1 the
+    season before. SofaScore's date endpoint (scheduled-events) is gone, so this is the way in."""
+    evs = []
+    for p in range(pages):
+        f = out / f"team_{tid}_last_{p}.json"
+        if f.exists():
+            evs += json.loads(f.read_text()).get("events", [])
+            continue
+        try:
+            v = _sofa_json(page, f"https://www.sofascore.com/api/v1/team/{tid}/events/last/{p}")
+        except Exception:
+            break
+        f.write_text(json.dumps(v))
+        got = v.get("events", [])
+        evs += got
+        if not got:
+            break
+    return evs
+
+
 def fetch_sofascore_shots(page, match: dict, cache_dir) -> str:
     """SofaScore's shot map for a match the new shell ships no events for: x, y, xG and xGOT.
 
@@ -116,36 +185,17 @@ def fetch_sofascore_shots(page, match: dict, cache_dir) -> str:
         if not teams:
             continue
         tid = max(teams, key=lambda t: name_sim(t[1], name))[0]
-        evs = _sofa_json(page, f"https://www.sofascore.com/api/v1/team/{tid}/events/last/0").get("events", [])
-        for e in evs:
-            names = (e["homeTeam"]["name"], e["awayTeam"]["name"])
-            stamp = datetime.datetime.utcfromtimestamp(e.get("startTimestamp", 0)).date().isoformat()
-            if stamp == date and name_sim(names[0], home) + name_sim(names[1], away) >= 1.2:
-                hit = e
-                break
+        evs = [e for e in sofa_team_events(page, out, tid) if datetime.datetime.utcfromtimestamp(e.get("startTimestamp", 0)).date().isoformat() == date]
+        hit = sofa_fixture(evs, home, away)
         if hit:
             break
     if not hit:
         return "no SofaScore fixture"
     sm = _sofa_json(page, f"https://www.sofascore.com/api/v1/event/{hit['id']}/shotmap").get("shotmap", [])
-    shots = []
-    for s in sm:
-        pos = s.get("playerCoordinates") or {}
-        if "x" not in pos or "y" not in pos:
-            continue
-        shots.append({
-            "side": 0 if s.get("isHome") else 1,
-            "minute": int(s.get("time") or 0),
-            "player": (s.get("player") or {}).get("name", ""),
-            "x": round(100.0 - float(pos["x"]), 2),
-            "y": round(float(pos["y"]), 2),
-            "xg": s.get("xg"),
-            "xgot": s.get("xgot"),
-            "outcome": s.get("shotType") or s.get("incidentType") or "",
-        })
+    shots = [r for r in (sofa_shot_row(s) for s in sm) if r]
     if not shots:
         return "no SofaScore shots"
-    path.write_text(json.dumps({"source": "sofascore", "event": hit["id"], "shots": shots}))
+    path.write_text(json.dumps({"source": "sofascore", "version": CACHE_VERSION, "event": hit["id"], "shots": shots}))
     return f"{len(shots)} shots"
 
 
@@ -294,10 +344,12 @@ def matchcentre_from_scrappers(val, match_id: str, competition: str = "", season
         "dataLevel": "incidents",
         "competitionName": competition,
         "seasonName": season,
+        # the shell lists each side's XI and bench in its own block: [9] home XI, [10] away XI,
+        # [11] home bench, [12] away bench — pairing 9+10 would put both XIs on one side
         "home": {"teamId": home_id, "name": home, "scores": {"fulltime": hg},
-                 "players": _roster(lineups[9]) + _roster(lineups[10])},
+                 "players": _roster(lineups[9]) + _roster(lineups[11])},
         "away": {"teamId": away_id, "name": away, "scores": {"fulltime": ag},
-                 "players": _roster(lineups[11]) + _roster(lineups[12])},
+                 "players": _roster(lineups[10]) + _roster(lineups[12])},
         "events": events,
     }
 
@@ -483,8 +535,29 @@ def selftest() -> int:
     assert names.count("Goal") == 3 and names.count("Card") >= 8, names
     assert all("x" not in e for e in mc["events"]), "no invented coordinates"
     assert len(mc["home"]["players"]) >= 11 and len(mc["away"]["players"]) >= 11
+    # each side gets its own XI and its own bench: pairing the two XIs would leave a squad armless
+    hp = [p["name"] for p in mc["home"]["players"]]
+    ap = [p["name"] for p in mc["away"]["players"]]
+    assert "Ché Nunnely" in hp and "Jan Grzesik" in hp, "home XI and bench"
+    assert any("Mikulko" in x for x in ap) and any("Piaz" in x for x in ap), "away XI and bench"
+    assert not set(hp) & set(ap), "no player on both sides"
     assert extract_match(fixture, "1985052", None)["matchId"] == 1985052
     assert extract_match("<html>no match data</html>", "1", None) is None
+    # a SofaScore shot keeps the site's own frame and the fields the xG model reads: hub-core mirrors it
+    shot = {"isHome": False, "time": 57, "player": {"name": "P. Pu\u0161i\u0107"}, "shotType": "goal",
+            "bodyPart": "right-foot", "situation": "fast-break", "xg": 0.944, "xgot": 0.81,
+            "playerCoordinates": {"x": 1.5, "y": 47.4}, "goalMouthCoordinates": {"x": 0, "y": 52.9, "z": 5.1}}
+    row = sofa_shot_row(shot)
+    assert row["x"] == 1.5 and row["y"] == 47.4, "raw coordinates: the mirror lives in hub-core"
+    assert row["side"] == 1 and row["minute"] == 57 and row["body"] == "right-foot"
+    assert row["situation"] == "fast-break" and row["outcome"] == "goal"
+    assert (row["goal_u"], row["goal_z"]) == (52.9, 5.1) and row["xg"] == 0.944
+    assert sofa_shot_row({"playerCoordinates": {"x": 1.0}}) is None, "a shot without y is dropped"
+    # the day feed names the fixture once: home and away must both match, not either alone
+    day = [{"id": 1, "homeTeam": {"name": "Legia Warszawa"}, "awayTeam": {"name": "Lech Poznan"}},
+           {"id": 2, "homeTeam": {"name": "Radomiak Radom"}, "awayTeam": {"name": "Wieczysta Krakow"}}]
+    assert sofa_fixture(day, "Radomiak Radom", "Wieczysta Krakow")["id"] == 2
+    assert sofa_fixture(day, "Wisła Płock", "Gornik Zabrze") is None
     cfg = json.loads((HERE / "leagues.json").read_text())
     assert len(cfg["leagues"]) == 10 and len({l["slug"] for l in cfg["leagues"]}) == 10
     assert [l["slug"] for l in cfg["leagues"]][-3:] == ["champions-league", "europa-league", "conference-league"]

@@ -72,7 +72,14 @@ impl TeamCompare {
 pub struct TeamCompare {
     pub name: String,
     pub goals: usize,
+    /// Headline xG: the source's own total when every shot carries one, else our model.
     pub xg: f64,
+    /// Our model's total, always present, so a row can show it beside the headline.
+    #[serde(default)]
+    pub xg_model: f64,
+    /// "SofaScore" when the headline is a source's number, empty when it is ours.
+    #[serde(default)]
+    pub xg_from: String,
     pub npxg: f64,
     pub xgot: f64,
     pub shots: usize,
@@ -125,6 +132,9 @@ pub struct Summary {
     pub on_primary: [String; 2],
     pub headline: String,
     pub npxg: [f64; 2],
+    /// Whose xG the chips are: "SofaScore" when the shots come from a source with its own model.
+    #[serde(default)]
+    pub xg_from: String,
     pub ppda: [Option<f64>; 2],
     /// [variant][side]
     #[serde(default)]
@@ -218,8 +228,10 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
     TeamCompare {
         name: t.name.clone(),
         goals: t.goals + t.own_goals_for,
-        xg: t.xg,
-        npxg: t.npxg,
+        xg: t.xg_headline(),
+        xg_model: t.xg,
+        xg_from: if t.xg_is_source() { t.xg_label().to_string() } else { String::new() },
+        npxg: t.npxg_headline(),
         xgot: t.xgot,
         shots: t.shots.len(),
         big_chances: t.clear_chances.len(),
@@ -249,9 +261,14 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
 /// Data-driven one-line headline for the match hub.
 fn headline(o: &matchhub::BuildOutput) -> String {
     let a = &o.a;
-    let lead = if a.t(Side::Home).npxg >= a.t(Side::Away).npxg { Side::Home } else { Side::Away };
+    let lead = if a.t(Side::Home).npxg_headline() >= a.t(Side::Away).npxg_headline() { Side::Home } else { Side::Away };
     let t = a.t(lead);
     let shot_n = t.entries.iter().filter(|e| e.shot_followed).count();
+    // a page without a pass stream has no box entries to count: lead with the shots it does carry
+    if t.entries.is_empty() {
+        let goals = if t.goals == 1 { "1 goal".to_string() } else { format!("{} goals", t.goals) };
+        return format!("{} had {} shots, {} on target, {:.2} xG ({}), {goals}", t.name, t.shots.len(), t.on_target, t.xg_headline(), t.xg_label());
+    }
     format!("{} got into the box {} times, {} led to a shot", t.name, t.entries.len(), shot_n)
 }
 
@@ -499,7 +516,8 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         muted: [o.theme.home.muted.clone(), o.theme.away.muted.clone()],
         on_primary: [o.theme.home.on_primary.clone(), o.theme.away.on_primary.clone()],
         headline: headline(&o),
-        npxg: [o.a.t(Side::Home).npxg, o.a.t(Side::Away).npxg],
+        npxg: [o.a.t(Side::Home).npxg_headline(), o.a.t(Side::Away).npxg_headline()],
+        xg_from: if o.a.t(Side::Home).xg_is_source() { o.a.t(Side::Home).xg_label().to_string() } else { String::new() },
         ppda: [o.a.t(Side::Home).ppda, o.a.t(Side::Away).ppda],
         ppda_v: [[o.a.t(Side::Home).ppda_variants[0], o.a.t(Side::Away).ppda_variants[0]], [o.a.t(Side::Home).ppda_variants[1], o.a.t(Side::Away).ppda_variants[1]]],
         ppda_variant: o.a.ppda_variant.key().to_string(),

@@ -279,7 +279,7 @@ pub fn chance_vs_finishing(c: &Ctx) -> Board {
     let mut lx = 64.0;
     lx = legend_item(&mut s, lx, 252.0, "square", c.col(Side::Home), &c.name(Side::Home));
     legend_item(&mut s, lx, 252.0, "square", c.col(Side::Away), &c.name(Side::Away));
-    let groups = [("Chances created", h.npxg, a.npxg), ("Reached the frame", h.xg_on_target, a.xg_on_target), ("Value once struck", h.xgot, a.xgot), ("Goals", (h.goals - h.sp_pen.goals) as f64, (a.goals - a.sp_pen.goals) as f64)];
+    let groups = [("Chances created", h.npxg_headline(), a.npxg_headline()), ("Reached the frame", h.xg_on_target, a.xg_on_target), ("Value once struck", h.xgot, a.xgot), ("Goals", (h.goals - h.sp_pen.goals) as f64, (a.goals - a.sp_pen.goals) as f64)];
     let mx = groups.iter().map(|g| g.1.max(g.2)).fold(1.0, f64::max) * 1.15;
     let (x0, w) = (250.0, 430.0);
     for (i, (l, hv, av)) in groups.iter().enumerate() {
@@ -324,7 +324,7 @@ pub fn chance_vs_finishing(c: &Ctx) -> Board {
     let verdict = |t: &TeamStats| if t.xgot >= t.xg_on_target { "struck them better than the chances were worth" } else { "struck them worse than the chances were worth" };
     let mut y = right_bottom.max(836.0) + 48.0;
     for (sd, t) in [(Side::Home, h), (Side::Away, a)] {
-        let line = format!("{}: {:.2} xG created, {:.2} of it reached the frame, worth {:.2} once struck, {} scored · {}.", c.name(sd), t.npxg, t.xg_on_target, t.xgot, t.goals, verdict(t));
+        let line = format!("{}: {:.2} xG created{}, {:.2} of it reached the frame, worth {:.2} once struck, {} scored · {}.", c.name(sd), t.npxg_headline(), if t.xg_is_source() { format!(" ({})", t.xg_label()) } else { String::new() }, t.xg_on_target, t.xgot, t.goals, verdict(t));
         for l in wrap_text(&line, 16.0, 1400.0) {
             s.t(64.0, y, &l, 16.0, 600, theme::TEXT, Anchor::Start);
             y += 24.0;

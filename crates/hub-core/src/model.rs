@@ -153,6 +153,19 @@ pub struct ShotInfo {
     pub psxg: Option<f64>,
 }
 
+impl ShotInfo {
+    /// The xG a reader should see: the source's own value when the shot carries one (SofaScore, or
+    /// StatsBomb or FotMob), else the in-house model.
+    pub fn xg_headline(&self) -> f64 {
+        self.xg_ext.unwrap_or(self.xg)
+    }
+
+    /// True when the headline comes from the source rather than from our model, so labels can say which.
+    pub fn xg_from_source(&self) -> bool {
+        self.xg_ext.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CardKind {
     Yellow,

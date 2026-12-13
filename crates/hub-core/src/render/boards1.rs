@@ -16,6 +16,11 @@ pub fn shot_r(xg: f64) -> f64 {
     5.0 + 24.0 * xg.max(0.0).sqrt()
 }
 
+/// A shot's xG as boards plot it: the source's own value when the packet carries one, else our model.
+pub fn xg_of(e: &Event) -> f64 {
+    e.shot.as_ref().map(|s| s.xg_headline()).unwrap_or(0.0)
+}
+
 /// Tooltip text for a shot.
 pub fn shot_tip(c: &Ctx, e: &Event) -> String {
     let sh = e.shot.as_ref().unwrap();
@@ -33,7 +38,9 @@ pub fn shot_tip(c: &Ctx, e: &Event) -> String {
         Body::Other => "other",
     };
     let ps = sh.xgot_ext.or(sh.psxg).map(|v| format!(" · PSxG {v:.2}")).unwrap_or_default();
-    format!("{} {} · {} · {:.2} xG{} · {}{}", c.pname(e.side, e.player), e.label_minute(), outcome, sh.xg, ps, body, if sh.penalty { " · penalty" } else { "" })
+    // when the headline is a source's number, say whose it is and keep ours beside it
+    let ours = if sh.xg_from_source() { format!(" · our model {:.2}", sh.xg) } else { String::new() };
+    format!("{} {} · {} · {:.2} xG{}{} · {}{}", c.pname(e.side, e.player), e.label_minute(), outcome, sh.xg_headline(), ours, ps, body, if sh.penalty { " · penalty" } else { "" })
 }
 
 fn mins(t: f64) -> String {
@@ -44,16 +51,23 @@ fn mins(t: f64) -> String {
 pub fn xg_flow(c: &Ctx) -> Board {
     let mut s = Svg::new(W, H);
     let (h, a) = (c.a.t(Side::Home), c.a.t(Side::Away));
-    let lead = if h.npxg > a.npxg { Side::Home } else { Side::Away };
-    let title = if (h.npxg - a.npxg).abs() >= 0.5 {
-        format!("On chances {} deserved more: {:.2} xG to {:.2}", c.name(lead), c.a.t(lead).npxg, c.a.t(lead.other()).npxg)
+    let lead = if h.npxg_headline() > a.npxg_headline() { Side::Home } else { Side::Away };
+    let title = if (h.npxg_headline() - a.npxg_headline()).abs() >= 0.5 {
+        format!("On chances {} deserved more: {:.2} xG to {:.2}", c.name(lead), c.a.t(lead).npxg_headline(), c.a.t(lead.other()).npxg_headline())
     } else {
-        format!("Chances were close: {:.2} xG to {:.2}", h.npxg, a.npxg)
+        format!("Chances were close: {:.2} xG to {:.2}", h.npxg_headline(), a.npxg_headline())
     };
-    header(&mut s, c, &title, "Cumulative non-penalty xG by minute · each step is one shot, scaled by chance quality", Scope::Full);
+    // say whose xG the curve is, and keep our model's own figure beside it
+    let origin = if h.xg_is_source() && a.xg_is_source() {
+        format!(" · {} xG, our model {:.2}–{:.2}", h.xg_label(), h.npxg, a.npxg)
+    } else {
+        String::new()
+    };
+    let sub = format!("Cumulative non-penalty xG by minute · each step is one shot, scaled by chance quality{origin}");
+    header(&mut s, c, &title, &sub, Scope::Full);
     let (x0, y0, w, hh) = (110.0, 220.0, 1400.0, 680.0);
     let dur = c.a.duration_min.max(90.0);
-    let ymax = (h.xg.max(a.xg) * 1.15).max(1.0).ceil();
+    let ymax = (h.xg_headline().max(a.xg_headline()) * 1.15).max(1.0).ceil();
     let px = |m: f64| x0 + m / dur * w;
     let py = |v: f64| y0 + hh - v / ymax * hh;
     for i in 0..=(ymax as i32 * 2) {
@@ -75,10 +89,9 @@ pub fn xg_flow(c: &Ctx) -> Board {
         let mut cum = 0.0;
         for &q in &c.a.t(side).shots {
             let e = &c.m.events[q];
-            let sh = e.shot.as_ref().unwrap();
             let m = e.t / 60.0;
             pts.push((px(m), py(cum)));
-            cum += sh.xg;
+            cum += xg_of(e);
             pts.push((px(m), py(cum)));
         }
         pts.push((px(dur), py(cum)));
@@ -86,8 +99,8 @@ pub fn xg_flow(c: &Ctx) -> Board {
         for &q in &c.a.t(side).shots {
             let e = &c.m.events[q];
             let sh = e.shot.as_ref().unwrap();
-            let before: f64 = c.a.t(side).shots.iter().take_while(|&&k| k != q).map(|&k| c.m.events[k].shot.as_ref().unwrap().xg).sum();
-            let (gx, gy) = (px(e.t / 60.0), py(before + sh.xg));
+            let before: f64 = c.a.t(side).shots.iter().take_while(|&&k| k != q).map(|&k| xg_of(&c.m.events[k])).sum();
+            let (gx, gy) = (px(e.t / 60.0), py(before + xg_of(e)));
             s.tip = Some(shot_tip(c, e));
             s.circle(gx, gy, 3.5, &col, "none", 0.0, r#"opacity="0.9""#);
             if sh.outcome == ShotOutcome::Goal {
@@ -100,15 +113,14 @@ pub fn xg_flow(c: &Ctx) -> Board {
         s.t(px(dur) + 8.0, py(cum) + 5.0, &format!("{:.2}", cum), 15.0, 800, &col, Anchor::Start);
     }
     // drawarrow-style annotation on the single biggest chance
-    let best = Side::both().iter().flat_map(|&sd| c.a.t(sd).shots.iter().map(move |&q| (sd, q))).filter(|(_, q)| !c.m.events[*q].shot.as_ref().unwrap().penalty).max_by(|a, b| c.m.events[a.1].shot.as_ref().unwrap().xg.partial_cmp(&c.m.events[b.1].shot.as_ref().unwrap().xg).unwrap());
+    let best = Side::both().iter().flat_map(|&sd| c.a.t(sd).shots.iter().map(move |&q| (sd, q))).filter(|(_, q)| !c.m.events[*q].shot.as_ref().unwrap().penalty).max_by(|a, b| xg_of(&c.m.events[a.1]).partial_cmp(&xg_of(&c.m.events[b.1])).unwrap());
     if let Some((sd, q)) = best {
         let e = &c.m.events[q];
-        let sh = e.shot.as_ref().unwrap();
-        let before: f64 = c.a.t(sd).shots.iter().take_while(|&&k| k != q).map(|&k| c.m.events[k].shot.as_ref().unwrap().xg).sum();
-        let (gx, gy) = (px(e.t / 60.0), py(before + sh.xg));
+        let before: f64 = c.a.t(sd).shots.iter().take_while(|&&k| k != q).map(|&k| xg_of(&c.m.events[k])).sum();
+        let (gx, gy) = (px(e.t / 60.0), py(before + xg_of(e)));
         let (lx, ly) = (gx.clamp(x0 + 160.0, x0 + w - 160.0) - 120.0, (gy - 120.0).max(y0 + 30.0));
         s.curved_arrow(lx + 110.0, ly + 8.0, gx - 6.0, gy - 8.0, 0.25, crate::theme::TEXT, 1.6);
-        let runs = vec![("Biggest chance: ".to_string(), theme::MUTED.to_string()), (format!("{} {} · {:.2} xG", c.pname(sd, e.player), e.label_minute(), sh.xg), c.col(sd).to_string())];
+        let runs = vec![("Biggest chance: ".to_string(), theme::MUTED.to_string()), (format!("{} {} · {:.2} xG", c.pname(sd, e.player), e.label_minute(), xg_of(e)), c.col(sd).to_string())];
         s.text_runs(lx - 60.0, ly, &runs, 14.0, 700, Anchor::Start, BODY);
     }
     let mut lx = x0;
@@ -413,7 +425,8 @@ pub fn shot_anatomy(c: &Ctx) -> Board {
         let t = c.a.t(*sd);
         let col = c.col(*sd).to_string();
         let bx = 40.0 + k as f64 * 780.0;
-        s.t(bx + 370.0, 205.0, &format!("{}  ·  npxG {:.2}  ·  Box {} ({:.2} xG)", c.name(*sd), t.npxg, t.in_box.n, t.in_box.xg), 15.0, 800, &col, Anchor::Middle);
+        let src = if t.xg_is_source() { format!(" · {}", t.xg_label()) } else { String::new() };
+        s.t(bx + 370.0, 205.0, &format!("{}  ·  npxG {:.2}{src}  ·  Box {} ({:.2} xG)", c.name(*sd), t.npxg_headline(), t.in_box.n, t.in_box.xg), 15.0, 800, &col, Anchor::Middle);
         let p = Pitch::up(bx, 245.0, 740.0, 560.0, 60.0);
         p.zone(&mut s, 88.5, 105.0, 13.84, 54.16, crate::theme::LIVE, 0.12);
         p.zone(&mut s, 99.5, 105.0, 24.84, 43.16, crate::theme::TEXT, 0.12);
@@ -466,8 +479,13 @@ pub fn shot_anatomy(c: &Ctx) -> Board {
 pub fn shot_map(c: &Ctx, sd: Side) -> Board {
     let mut s = Svg::new(W, H);
     let t = c.a.t(sd);
-    let title = format!("{}: {} shot{} worth {:.2} xG, {} goal{}", c.name(sd), t.shots.len(), if t.shots.len() == 1 { "" } else { "s" }, t.xg, t.goals, if t.goals == 1 { "" } else { "s" });
-    header(&mut s, c, &title, "Shot map: location, outcome and chance quality · marker size = xG", Scope::Team(sd));
+    let title = format!("{}: {} shot{} worth {:.2} xG, {} goal{}", c.name(sd), t.shots.len(), if t.shots.len() == 1 { "" } else { "s" }, t.xg_headline(), t.goals, if t.goals == 1 { "" } else { "s" });
+    let sub = if t.xg_is_source() {
+        format!("Shot map: location, outcome and chance quality · marker size = {} xG · our model says {:.2}", t.xg_label(), t.xg)
+    } else {
+        "Shot map: location, outcome and chance quality · marker size = xG".to_string()
+    };
+    header(&mut s, c, &title, &sub, Scope::Team(sd));
     let sem = &c.th.semantic;
     let p = Pitch::up(80.0, 200.0, 760.0, 800.0, 0.0);
     p.label_attack(&mut s);
@@ -527,7 +545,8 @@ pub fn shot_map(c: &Ctx, sd: Side) -> Board {
     panel(&mut s, px0, py0, 580.0, 640.0);
     s.t(px0 + 28.0, py0 + 40.0, "SHOT OUTPUT", 14.0, 800, theme::TEXT, Anchor::Start);
     s.line(px0 + 28.0, py0 + 58.0, px0 + 552.0, py0 + 58.0, theme::LINE, 1.0, "");
-    let rows = [("SHOTS", t.shots.len().to_string()), ("XG", format!("{:.2}", t.xg)), ("XG / SHOT", format!("{:.3}", t.xg / t.shots.len().max(1) as f64)), ("ON TARGET", t.on_target.to_string())];
+    let (xg_show, xg_lab) = (t.xg_headline(), if t.xg_is_source() { format!(" XG · {}", t.xg_label()) } else { "XG".to_string() });
+    let rows = [("SHOTS", t.shots.len().to_string()), (xg_lab.as_str(), format!("{xg_show:.2}")), ("XG / SHOT", format!("{:.3}", xg_show / t.shots.len().max(1) as f64)), ("ON TARGET", t.on_target.to_string())];
     for (i, (l, v)) in rows.iter().enumerate() {
         let yy = py0 + 100.0 + i as f64 * 82.0;
         s.t(px0 + 28.0, yy, l, 12.0, 700, theme::MUTED, Anchor::Start);

@@ -992,9 +992,16 @@ impl App {
                 let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);
                 let mut rows: Vec<(&str, String, String, f64, f64, Option<&str>)> = vec![];
                 if self.compare.groups[0] {
+                    rows.push(("Goals", tl.goals.to_string(), tr.goals.to_string(), tl.goals as f64, tr.goals as f64, None));
+                    // the headline xG, and beside it our own model's figure when they differ in origin
+                    let src = if !tl.xg_from.is_empty() { tl.xg_from.as_str() } else { tr.xg_from.as_str() };
+                    if src.is_empty() {
+                        rows.push(("xG", format!("{:.2}", tl.xg), format!("{:.2}", tr.xg), tl.xg, tr.xg, None));
+                    } else {
+                        rows.push((if src.contains("Sofa") { "xG · SofaScore" } else { "xG · source" }, format!("{:.2}", tl.xg), format!("{:.2}", tr.xg), tl.xg, tr.xg, Some("the source's own xG, as published")));
+                        rows.push(("xG · our model", format!("{:.2}", tl.xg_model), format!("{:.2}", tr.xg_model), tl.xg_model, tr.xg_model, Some("in-house logistic model trained on StatsBomb Open Data")));
+                    }
                     rows.extend([
-                        ("Goals", tl.goals.to_string(), tr.goals.to_string(), tl.goals as f64, tr.goals as f64, None),
-                        ("xG", format!("{:.2}", tl.xg), format!("{:.2}", tr.xg), tl.xg, tr.xg, None),
                         ("xGOT", format!("{:.2}", tl.xgot), format!("{:.2}", tr.xgot), tl.xgot, tr.xgot, None),
                         ("Shots", tl.shots.to_string(), tr.shots.to_string(), tl.shots as f64, tr.shots as f64, None),
                         ("Big chances", tl.big_chances.to_string(), tr.big_chances.to_string(), tl.big_chances as f64, tr.big_chances as f64, Some("big chance = Opta big chance or npxG ≥ 0.12")),
@@ -1708,7 +1715,7 @@ fn board_badge(e: &library::Entry, id: &str, pv: matchhub::derive::metrics::Ppda
     let s = &e.s;
     let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
     match id {
-        "01_xg_flow" => format!("npxG {:.2}–{:.2}", s.npxg[0], s.npxg[1]),
+        "01_xg_flow" => format!("npxG {:.2}–{:.2}{}", s.npxg[0], s.npxg[1], if s.xg_from.is_empty() { String::new() } else { format!(" · {}", s.xg_from) }),
         "03_win_probability" => format!("xPts {:.1}–{:.1}", s.xpts[0], s.xpts[1]),
         "14_ppda_timeline" => format!("PPDA {}–{}", f(s.ppda_for(pv, 0)), f(s.ppda_for(pv, 1))),
         _ => {
