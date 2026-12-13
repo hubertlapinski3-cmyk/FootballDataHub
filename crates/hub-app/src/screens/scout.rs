@@ -105,7 +105,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} v {}", m.home, m.away)).font(body(12.0)).color(sub())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
-            let (txt, col) = if saved { ("On device".to_string(), accent()) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
+            let (txt, col) = if saved { ("On device".to_string(), accent()) } else { ("Download".to_string(), sub()) };
             let st = self.build.lock().unwrap().clone();
             if st.running && st.target.as_deref() == Some(m.id.as_str()) {
                 // this row started the build: its progress shows here, not just on the Opening screen
@@ -464,7 +464,7 @@ impl App {
         let rows = self.data.leaderboard();
         let total = rows.len();
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{total} players · {} · per 90", ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(8.0);
         if rows.is_empty() {
             ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));
@@ -648,7 +648,7 @@ impl App {
         let table_w = ui.available_width();
         let rows = self.data.leaderboard();
         let total = rows.len();
-        ui.label(RichText::new(format!("{total} players · season {} · all figures per 90 · badges are role percentiles", ix.season)).font(body(12.5)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{total} players · {} · per 90", ix.season)).font(body(12.5)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
         if rows.is_empty() {
             ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));

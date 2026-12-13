@@ -67,7 +67,7 @@ impl App {
     /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
     fn home_build_panel(&mut self, ui: &mut Ui) {
                 ui.label(RichText::new("Data Hub").font(head(34.0)).color(fg()));
-                ui.label(RichText::new("Paste a WhoScored match ID or URL").font(body(13.5)).color(sub()));
+                ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 let running = self.build.lock().unwrap().running;
                 ui.horizontal_wrapped(|ui| {
                     let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
@@ -107,7 +107,7 @@ impl App {
                         }
                     }
                 } else {
-                    ui.label(RichText::new(format!("Saved WhoScored pages (.html / .json / .gz) placed in {} appear here.", self.import_dir().display())).font(body(12.0)).color(sub()));
+                    ui.label(RichText::new("Saved pages in the import folder appear here").font(body(12.0)).color(sub())).on_hover_text(self.import_dir().display().to_string());
                 }
                 ui.add_space(8.0);
                 self.build_status(ui, lt());
@@ -457,7 +457,7 @@ impl App {
             return self.hub_wide(ui, m);
         }
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Match hub", true) {
+            if top_bar(ui, &format!("{} · {}", e.s.competition, e.s.date), true) {
                 self.back();
             }
             ScrollArea::vertical().id_salt("hub").show(ui, |ui| {
@@ -514,7 +514,7 @@ impl App {
     fn hub_wide(&mut self, ui: &mut Ui, m: usize) {
         let e = self.lib.entries[m].clone();
         egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
-            if top_bar(ui, "Match hub", true) {
+            if top_bar(ui, &format!("{} · {}", e.s.competition, e.s.date), true) {
                 self.back();
             }
             let h = ui.available_height();
@@ -561,10 +561,8 @@ impl App {
                         if !e.s.fallbacks.is_empty() {
                             let n = e.s.fallbacks.len();
                             ui.add_space(8.0);
-                            ui.label(RichText::new(if n == 1 { "Using one fallback source".to_string() } else { format!("Using {n} fallback sources") }).font(body(12.0)).color(TEXT_SECONDARY));
-                            for f in e.s.fallbacks.iter().take(6) {
-                                ui.label(RichText::new(format!("• {f}")).font(body(11.5)).color(TEXT_SECONDARY));
-                            }
+                            let line = if n == 1 { "One source substituted · Info".to_string() } else { format!("{n} sources substituted · Info") };
+                            ui.label(RichText::new(line).font(body(12.0)).color(TEXT_MUTED)).on_hover_text(e.s.fallbacks.join("\n"));
                         }
                     });
                 });
