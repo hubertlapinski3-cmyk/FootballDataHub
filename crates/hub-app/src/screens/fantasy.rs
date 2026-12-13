@@ -954,8 +954,8 @@ impl App {
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
                             let code = format!("{}{code}", if pr.estimated { "~" } else { "" });
                             if compact {
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(11.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(15.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(13.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
                                 self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
@@ -977,12 +977,14 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::new(total, 40.0), Sense::hover());
             ui.painter().line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, BORDER_SUBTLE));
             ui.painter().text(egui::pos2(r.left() + 8.0, r.center().y), egui::Align2::LEFT_CENTER, "Best XI with Stars", semi(13.0), TEXT_PRIMARY);
+            // three matchday totals in MD+1..MD+3, the sum in the last column: the sum used to be drawn one
+            // column past the table, which is what printed as "7108" outside the row
             let mut x = r.left() + cols[0].1;
             for (k, val) in v.iter().enumerate() {
                 x += cols[k + 1].1;
-                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), head(15.0), TEXT_PRIMARY);
+                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), head(if compact { 13.0 } else { 15.0 }), TEXT_PRIMARY);
             }
-            ui.painter().text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), head(15.0), accent());
+            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), head(if compact { 13.0 } else { 15.0 }), accent());
         });
     }
 

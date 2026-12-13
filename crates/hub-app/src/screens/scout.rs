@@ -117,10 +117,19 @@ impl App {
         let saved = self.lib.entries.iter().any(|e| e.s.id == m.id);
         let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width);
-            let title = format!("{}  {}–{}  {}", if m.home_short.is_empty() { &m.home } else { &m.home_short }, m.score[0], m.score[1], if m.away_short.is_empty() { &m.away } else { &m.away_short });
-            // the short names carry the card; the long ones only correct them in the tooltip
-            let full = format!("{} v {}", m.home, m.away);
-            ui.add(egui::Label::new(RichText::new(title).font(head(19.0)).color(fg())).truncate()).on_hover_text(&full);
+            // two lines: the home name with the score, then the away name. The full names fit, so a fixture is
+            // no longer cut to "Parma Calcio 1913 0-0 F…"; a single very long name still ellipsises.
+            let name_w = (width - 56.0).max(80.0);
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(Vec2::new(name_w, 25.0), Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_max_width(name_w);
+                    ui.add(egui::Label::new(RichText::new(&m.home).font(head(18.0)).color(fg())).truncate());
+                });
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{}–{}", m.score[0], m.score[1])).font(head(22.0)).color(fg()));
+                });
+            });
+            ui.add(egui::Label::new(RichText::new(&m.away).font(head(18.0)).color(fg())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
             let (txt, col) = if saved { ("On device".to_string(), accent()) } else { ("Download".to_string(), sub()) };
             let st = self.build.lock().unwrap().clone();

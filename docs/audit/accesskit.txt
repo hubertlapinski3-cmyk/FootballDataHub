@@ -1,0 +1,83 @@
+AXUIElement walk of ./target/release/datahub (pid 17391), 13 Dec 2026.
+Reproduce: /tmp/axdump $PID after the window takes focus. System Events only sees an AXGroup (egui draws a virtual tree).
+
+AXApplication  "datahub"
+  AXWindow/AXStandardWindow  "Data Hub"
+    AXGroup
+      AXUnknown
+        AXUnknown
+        AXUnknown
+        AXUnknown
+        AXUnknown
+        AXUnknown
+        AXUnknown
+        AXUnknown
+        AXStaticText  "974 league data matches · 2026-27"
+        AXStaticText  "Last pull Sun 13 Dec"
+        AXStaticText  "Data Hub"
+        AXStaticText  "Paste a match ID or URL"
+        AXTextField
+        AXButton  "Paste | Paste from the clipboard"
+        AXButton  "Build match"
+        AXButton  "Sample match"
+        AXStaticText  "/Users/hubertlapinski/Library/Application Support/Data Hub/i"
+        AXStaticText  "Weekend results"
+        AXStaticText  "Last pull Sun 13 Dec"
+        AXStaticText  "Next one is due on Tuesday"
+        AXStaticText  "Latest built matches"
+        AXImage
+        AXStaticText  "Mainz"
+        AXStaticText  "1–4"
+        AXImage
+        AXStaticText  "Freiburg"
+        AXStaticText  "Bundesliga · 2026-12-13"
+        AXStaticText  "npxG"
+        AXStaticText  "1.01–1.86"
+        AXStaticText  "PPDA"
+        AXStaticText  "21.8–26.3"
+        AXStaticText  "xPts"
+        AXStaticText  "0.7–2.1"
+        AXUnknown
+        AXImage
+        AXStaticText  "Inter"
+        AXStaticText  "3–3"
+        AXImage
+        AXStaticText  "Torino"
+        AXStaticText  "Serie A · 2026-12-13"
+        AXStaticText  "npxG"
+        AXStaticText  "2.68–1.11"
+        AXStaticText  "PPDA"
+        AXStaticText  "13.5–19.0"
+        AXStaticText  "xPts"
+        AXStaticText  "2.4–0.4"
+        AXUnknown
+        AXImage
+        AXStaticText  "Borussia Dortmund"
+        AXStaticText  "4–2"
+        AXImage
+        AXStaticText  "Augsburg"
+        AXStaticText  "Bundesliga · 2026-12-12"
+        AXStaticText  "npxG"
+        AXStaticText  "0.77–1.61"
+        AXStaticText  "PPDA"
+        AXStaticText  "14.7–32.7"
+        AXStaticText  "xPts"
+        AXStaticText  "1.5–1.2"
+        AXUnknown
+        AXStaticText  "Spain"
+        AXStaticText  "2–1"
+        AXStaticText  "England"
+        AXStaticText  "UEFA Euro · 2024-07-14"
+        AXStaticText  "npxG"
+        AXStaticText  "1.79–0.74"
+        AXStaticText  "PPDA"
+        AXStaticText  "9.9–18.9"
+        AXStaticText  "xPts"
+        AXStaticText  "2.2–0.6"
+        AXUnknown
+        AXStaticText  "Leagues"
+        AXButton  "Saved"
+        AXButton  "All 7"
+        AXButton  "Premier League"
+        AXButton  "La Liga"
+        AXButton  "Bundesliga"

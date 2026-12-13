@@ -142,77 +142,31 @@ impl App {
             return;
         }
         let mut open = None;
-        let mut report = false;
-        let e = self.lib.entries[0].clone();
-        {
-            let r = card(lt()).show(ui, |ui| {
-                ui.set_width(ui.available_width() - 40.0);
-                ui.horizontal(|ui| {
-                    self.crest(ui, 0, 0, 36.0);
-                    ui.add(egui::Label::new(RichText::new(&e.s.home).font(head(19.0)).color(fg())).truncate());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        self.crest(ui, 0, 1, 36.0);
-                        ui.add(egui::Label::new(RichText::new(&e.s.away).font(head(19.0)).color(fg())).truncate());
+        // a grid of match cards, sized from the available width: a single match no longer stretches into a
+        // card three quarters of which is empty
+        let w = ui.available_width();
+        let cols = crate::layout::columns(w, 300.0, 16.0).clamp(1, 3);
+        let cw = crate::layout::column_w(w, cols, 16.0) - 34.0;
+        let n = self.lib.entries.len().min(6);
+        for row in (0..n).collect::<Vec<usize>>().chunks(cols) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for &i in row {
+                    ui.vertical(|ui| {
+                        ui.set_width(cw + 34.0);
+                        if self.match_card(ui, i, cw) {
+                            open = Some(i);
+                        }
                     });
-                });
-                ui.add_space(4.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(scale::SCORE)).color(fg()));
-                });
-                ui.add_space(2.0);
-                // the chances, as the pair of bars the boards use, either side of the halfway line
-                let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
-                pill_bars(ui.painter(), bar, bar.top() + 4.0, e.s.npxg[0], e.s.npxg[1]);
-                // each figure sits under its own half of the bar
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:.2}", e.s.npxg[0])).font(semi(11.0)).color(TEXT_SECONDARY));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(format!("{:.2}", e.s.npxg[1])).font(semi(11.0)).color(TEXT_SECONDARY));
-                    });
-                });
-                ui.add_space(6.0);
-                let pv = self.ppda_variant();
-                let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
-                ui.label(RichText::new(format!("{} · {} · PPDA {}–{} · {} boards", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date, f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1)), e.s.boards.len())).font(body(12.0)).color(sub()));
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if cta(ui, "Open match hub", true) {
-                        open = Some(0);
-                    }
-                    if ghost(ui, "Report", lt()) {
-                        report = true;
-                    }
-                });
+                }
             });
-            let resp = r.response.interact(Sense::click());
-            press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
-            if resp.clicked() {
-                open = Some(0);
-            }
+            ui.add_space(8.0);
         }
-        // the rest: a line each, not another row of identical cards
-        for i in 1..self.lib.entries.len().min(4) {
-            let e = self.lib.entries[i].clone();
-            ui.add_space(4.0);
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(r, CONTROL_RADIUS as f32, alpha(accent(), 14));
-            }
-            let line = format!("{}  {}–{}  {} · {}", super::fit_name(&e.s.home, &e.s.home_short, 12), e.s.score[0], e.s.score[1], super::fit_name(&e.s.away, &e.s.away_short, 12), e.s.date);
-            ui.painter().text(egui::pos2(r.left() + 2.0, r.center().y), egui::Align2::LEFT_CENTER, line, body(13.0), fg());
-            if resp.clicked() {
-                open = Some(i);
-            }
-        }
-        if report {
-            self.push(Screen::Report(0));
-        } else if let Some(i) = open {
+        if let Some(i) = open {
             self.push(Screen::Hub(i));
         }
     }
 
-    /// The league browser on Home: the strips and the fixture grid take the full page width, so the
-    /// last league fits on one row and the grid runs to four cards.
     fn home_leagues(&mut self, ui: &mut Ui) {
         section_title(ui, "Leagues", lt());
         self.league_controls(ui, "home", false);
@@ -233,30 +187,42 @@ impl App {
         }
     }
 
-    /// Home on a computer: start a match and the weekly update on the left, built matches beside it,
-    /// then the league browser across the whole page.
+    /// Home on a computer: the build panel and the weekly update in one column, the built matches and the
+    /// league browser in the other, so neither side is left half empty. Below Wide it is one column.
     fn home_wide(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().id_salt("home_wide").show(ui, |ui| {
             ui.set_max_width(ui.available_width());
             ui.add_space(8.0);
-            let gap = 32.0;
-            let left_w = 380.0;
-            let right_w = (ui.available_width() - left_w - gap).max(320.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(left_w);
-                    self.home_build_panel(ui);
-                    self.weekly_card(ui);
-                    self.upcoming_strip(ui, None);
+            let w = ui.available_width();
+            let two_col = self.class == crate::layout::Class::Wide && w >= 1000.0;
+            if two_col {
+                let gap = 32.0;
+                let left_w = (w * 0.36).clamp(340.0, 400.0);
+                let right_w = (w - left_w - gap).max(320.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(left_w);
+                        ui.set_max_width(left_w);
+                        self.home_build_panel(ui);
+                        self.weekly_card(ui);
+                        self.home_latest(ui);
+                    });
+                    ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(right_w);
+                        ui.set_max_width(right_w);
+                        self.home_leagues(ui);
+                        self.upcoming_strip(ui, None);
+                    });
                 });
-                ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                    ui.set_width(right_w);
-                    self.home_latest(ui);
-                });
-            });
-            ui.add_space(8.0);
-            self.home_leagues(ui);
+            } else {
+                // Regular and Compact: the same cards in one column, never a narrow side with dead space
+                self.home_build_panel(ui);
+                self.weekly_card(ui);
+                self.upcoming_strip(ui, None);
+                self.home_latest(ui);
+                self.home_leagues(ui);
+            }
             ui.add_space(24.0);
         });
     }

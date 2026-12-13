@@ -509,11 +509,24 @@ impl App {
         let mut clicked = false;
         let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width);
+            // one name per line with the score beside the home one: a long club name wraps onto its own line
+            // instead of being cut to fit half a row
+            let name_w = (width - 24.0 - 8.0 - 56.0).max(60.0);
             ui.horizontal(|ui| {
-                self.crest(ui, m, 0, 28.0);
-                let chars = (((width - 100.0) / 2.0 / (head(19.0).size * 0.66)).floor() as usize).clamp(3, 11);
-                ui.label(RichText::new(format!("{}  {}–{}  {}", fit_name(&e.s.home, &e.s.home_short, chars), e.s.score[0], e.s.score[1], fit_name(&e.s.away, &e.s.away_short, chars))).font(head(19.0)).color(fg()));
-                self.crest(ui, m, 1, 28.0);
+                self.crest(ui, m, 0, 22.0);
+                ui.add_space(6.0);
+                ui.allocate_ui_with_layout(Vec2::new(name_w, 25.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_max_width(name_w);
+                    ui.add(egui::Label::new(RichText::new(&e.s.home).font(head(18.0)).color(fg())).truncate());
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(23.0)).color(fg()));
+                });
+            });
+            ui.horizontal(|ui| {
+                self.crest(ui, m, 1, 22.0);
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new(&e.s.away).font(head(18.0)).color(fg())).truncate());
             });
             ui.label(RichText::new(format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date)).font(body(12.0)).color(sub()));
             // two chips per row on compact widths or large text, three otherwise: never clipped
