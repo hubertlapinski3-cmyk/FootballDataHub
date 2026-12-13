@@ -194,6 +194,8 @@ pub struct App {
     pub confirm_delete: Option<usize>,
     /// system font scale in percent (Android Configuration.fontScale), 100 on desktop
     pub sys_text_scale: u32,
+    /// last look at catalog.json for a nightly run that finished while the app was open
+    last_data_poll: f64,
     #[allow(dead_code)]
     last_sys_poll: f64,
     /// bottom of the window covered by the soft keyboard, in points
@@ -233,6 +235,7 @@ impl App {
             viewer: ViewerState::fresh(0.0),
             compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false, players_mode: false, season_mode: false, s_left: None, s_right: None, pl_left: None, pl_right: None },
             data,
+            last_data_poll: 0.0,
             class: layout::Class::Compact,
             theme_text,
             crest_tex: Default::default(),
@@ -301,6 +304,56 @@ impl App {
         let t = t.clamp(0.0, 1.0);
         1.0 - (1.0 - t).powi(3)
     }
+
+    /// Every couple of seconds, look for the catalog the nightly ingest rewrites: when it is newer than the
+    /// copy in memory, reload the data and the library so new matches appear without a restart.
+    fn poll_nightly(&mut self, ctx: &egui::Context) {
+        if self.now - self.last_data_poll < 2.0 {
+            return;
+        }
+        self.last_data_poll = self.now;
+        self.watch_data_now(ctx);
+    }
+
+    /// Reload the data and the library when catalog.json changed on disk; false when nothing changed.
+    pub fn watch_data_now(&mut self, ctx: &egui::Context) -> bool {
+        // the library is re-sorted on reload, so the open screen follows its match by id, not by index
+        let anchored = self.open_match_id();
+        if !self.data.poll_catalog() {
+            return false;
+        }
+        self.lib.reload();
+        if let Some(id) = anchored {
+            if let Some(pos) = self.lib.entries.iter().position(|e| e.s.id == id) {
+                if let Some(top) = self.stack.last_mut() {
+                    match top {
+                        Screen::Hub(m) | Screen::Report(m) | Screen::Players(m) => *m = pos,
+                        Screen::Viewer { m, .. } | Screen::Player { m, .. } => *m = pos,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.report_cache = None;
+        self.manifest_cache = None;
+        self.scenes.clear();
+        self.series_scenes.clear();
+        self.crest_tex.clear();
+        self.raster.clear();
+        let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
+        self.toast(ctx, &format!("New data from the nightly run: {total} league matches on the device"));
+        ctx.request_repaint();
+        true
+    }
+
+    /// Match id of the screen on top, when it shows one library entry.
+    fn open_match_id(&self) -> Option<String> {
+        match self.stack.last() {
+            Some(Screen::Hub(m)) | Some(Screen::Report(m)) | Some(Screen::Players(m)) | Some(Screen::Viewer { m, .. }) | Some(Screen::Player { m, .. }) => self.lib.entries.get(*m).map(|e| e.s.id.clone()),
+            _ => None,
+        }
+    }
+
     pub fn toast(&mut self, ctx: &egui::Context, msg: &str) {
         self.toast = Some((msg.to_string(), ctx.input(|i| i.time) + 3.5));
     }
@@ -314,6 +367,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);
         self.raster.poll(&ctx);
+        self.poll_nightly(&ctx);
         if !self.prefs.reduced_motion && self.now - self.screen_t0 < 1.0 {
             ctx.request_repaint();
         }

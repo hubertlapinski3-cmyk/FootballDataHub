@@ -76,6 +76,8 @@ pub struct DataState {
     pub c_query: String,
     /// today, overridable so the weekly rule can be tested and screenshotted
     pub today: Option<NaiveDate>,
+    /// mtime of catalog.json when it was last read: the nightly run rewrites it under the app
+    catalog_stamp: Option<std::time::SystemTime>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
     team_scenes: std::collections::HashMap<(String, String, String, String), Arc<matchhub::render::svg::Scene>>,
 }
@@ -97,10 +99,29 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, scenes: Default::default(), team_scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, scenes: Default::default(), team_scenes: Default::default() };
         d.reload();
+        d.catalog_stamp = d.catalog_mtime();
         d
     }
+
+    fn catalog_mtime(&self) -> Option<std::time::SystemTime> {
+        std::fs::metadata(self.store.dir.join("catalog.json")).and_then(|m| m.modified()).ok()
+    }
+
+    /// True when the files on disk changed since they were last read: the nightly launchd run writes
+    /// catalog.json and the scouting indexes without the app knowing. Cheap (one stat), so it can be
+    /// polled every couple of seconds.
+    pub fn poll_catalog(&mut self) -> bool {
+        let now = self.catalog_mtime();
+        if now.is_none() || now == self.catalog_stamp {
+            return false;
+        }
+        self.catalog_stamp = now;
+        self.reload();
+        true
+    }
+
     /// Reads the cached files again (after a refresh, a download or a local ingest).
     pub fn reload(&mut self) {
         self.catalog = self.store.load_catalog().map(Arc::new);

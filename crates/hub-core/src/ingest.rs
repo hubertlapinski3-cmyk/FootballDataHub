@@ -52,6 +52,17 @@ fn rows_path(out: &Path, l: League, id: &str) -> PathBuf {
     out.join("rows").join(l.slug()).join(format!("{id}.json"))
 }
 
+/// The packet key of a raw file: `1985677.json.gz` -> `ws-1985677`. Packets and row files are named after
+/// the match id the parser gives them, so the skip check has to use the same key or every run rebuilds
+/// every packet.
+fn packet_key(file_name: &str) -> Option<String> {
+    let id = file_name.split('.').next().unwrap_or("");
+    if id.is_empty() {
+        return None;
+    }
+    Some(if id.starts_with("ws-") { id.to_string() } else { format!("ws-{id}") })
+}
+
 /// Packet, rows and catalog entry for one parsed match. Enrichment happens before the packet is written,
 /// so the app builds it offline with the same sources the nightly job saw.
 pub fn ingest_match(mut m: Match, league: League, out: &Path, cache: &Path, online: bool) -> Result<RowFile> {
@@ -91,22 +102,19 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
     };
     'outer: for l in leagues {
         for f in raw_files(&opts.raw_dir.join(l.slug())) {
-            let id = f.file_name().and_then(|n| n.to_str()).unwrap_or("").split('.').next().unwrap_or("").to_string();
-            if id.is_empty() {
-                continue;
-            }
-            if !opts.force && rows_path(&opts.out_dir, l, &id).exists() && opts.out_dir.join(packet_rel(l, &id)).exists() {
+            let Some(key) = f.file_name().and_then(|n| n.to_str()).and_then(packet_key) else { continue };
+            if !opts.force && rows_path(&opts.out_dir, l, &key).exists() && opts.out_dir.join(packet_rel(l, &key)).exists() {
                 rep.skipped += 1;
                 continue;
             }
             if opts.max_matches.map(|n| rep.processed >= n).unwrap_or(false) {
                 break 'outer;
             }
-            progress(&format!("{} {id}", l.slug()));
+            progress(&format!("{} {key}", l.slug()));
             let res = crate::sources::whoscored::load(f.to_str().unwrap_or(""), &opts.cache_dir, None, None, &mut |_| {}).and_then(|m| ingest_match(m, l, &opts.out_dir, &opts.cache_dir, opts.online));
             match res {
                 Ok(_) => rep.processed += 1,
-                Err(e) => rep.failed.push((format!("{}/{id}", l.slug()), format!("{e:#}"))),
+                Err(e) => rep.failed.push((format!("{}/{key}", l.slug()), format!("{e:#}"))),
             }
         }
     }
@@ -144,4 +152,18 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
         std::fs::write(out.join(format!("scout_index_{}.json", l.slug())), serde_json::to_vec(&ix)?)?;
     }
     Ok((cat, idx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::packet_key;
+
+    #[test]
+    fn raw_file_names_map_to_the_key_packets_use() {
+        // the raw folder is named by WhoScored id, the packets by match id ("ws-" + id)
+        assert_eq!(packet_key("1985677.json.gz").as_deref(), Some("ws-1985677"));
+        assert_eq!(packet_key("ws-1985677.json.gz").as_deref(), Some("ws-1985677"));
+        assert_eq!(packet_key(".json.gz"), None);
+        assert_eq!(packet_key(""), None);
+    }
 }

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Data Hub nightly ingest, 06:00 every day. This is a template: scripts/install_daily_agent.sh fills in
+  __WRAPPER__ (scripts/daily_pipeline.sh), __LOGS__ (~/Library/Logs/DataHub), __ROOT__ (the app's data
+  folder) and __HOME__, then loads it into launchd.
+
+  Manual run:  launchctl kickstart -k gui/$(id -u)/dev.datahub.pipeline
+  Status:      launchctl print gui/$(id -u)/dev.datahub.pipeline | head -20
+  Uninstall:   scripts/uninstall_daily_agent.sh
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.datahub.pipeline</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__WRAPPER__</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>DATAHUB_ROOT</key>
+    <string>__ROOT__</string>
+    <key>DATAHUB_LOGS</key>
+    <string>__LOGS__</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>6</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>__LOGS__/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__LOGS__/launchd.err.log</string>
+</dict>
+</plist>

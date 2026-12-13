@@ -45,6 +45,45 @@ Two sources, chosen in Settings > League data:
 
 Every Tuesday the app offers a weekly update that fetches the weekend matches. The Champions League, Europa League and Conference League are kept apart from league percentiles, each with its own scouting index. Their entries in `scripts/leagues.json` stay disabled until the season page ids are filled in.
 
+## Nightly pipeline on this Mac (launchd)
+
+`scripts/daily_pipeline.py` runs the whole ingest on a schedule, in the same data folder the app reads
+(`~/Library/Application Support/Data Hub`):
+
+1. `scripts/ingest_leagues.py` per league with the installed Chrome. A league with no raw file yet gets the
+   whole-season backfill walk (`--backfill`); the rest only fetch the matches they are missing.
+2. `scripts/sofascore_prefetch.py` warms the SofaScore shot maps (x, y, xG, xGOT) for every match whose
+   WhoScored page ships no events.
+3. `matchhub ingest` turns the raw files into packets, the catalog and the scouting indexes — incrementally:
+   matches that already have a packet are skipped.
+
+Install the agent (06:00 every day):
+
+```bash
+scripts/install_daily_agent.sh                # this checkout, the default data folder
+DATAHUB_ROOT="/path/to/Data Hub" scripts/install_daily_agent.sh
+launchctl kickstart -k gui/$(id -u)/dev.datahub.pipeline   # run it now
+scripts/uninstall_daily_agent.sh              # remove it again
+```
+
+Logs live in `~/Library/Logs/DataHub/`: `daily-YYYY-MM-DD.log` (every step, full output),
+`summary-YYYY-MM-DD.json` (the per-league table), `history.jsonl` (one line per run), `state.json` (the
+shell each league served last) and `launchd.out|err.log`. The run prints, per league, matches fetched,
+scheduled (not played yet), failed, the shell the pages served (old `matchCentreData` or the new
+`incidents` page) and the shots merged from SofaScore. It exits non-zero and raises a macOS notification
+when a league fails or starts serving a different shell — the one change that empties boards silently.
+
+The app does not need a restart after a run: it stats `catalog.json` every couple of seconds and reloads
+the catalog, the scouting indexes and the match library when it changes.
+
+Run the steps by hand the same way:
+
+```bash
+scripts/daily_pipeline.sh --dry-run                 # say what it would do
+scripts/daily_pipeline.sh --league pro-league       # one league, all three steps
+python3 scripts/daily_pipeline.py --selftest        # the summary parsing
+```
+
 ## CLI
 
 ```bash

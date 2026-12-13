@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""The nightly ingest, end to end, on this Mac (run by launchd at 06:00).
+
+Three steps, in the same data folder the app reads:
+
+  1. `scripts/ingest_leagues.py` per league: WhoScored raw match files. A league with no raw file yet
+     gets the whole-season backfill walk; every other league only adds the matches it has not got.
+  2. `scripts/sofascore_prefetch.py`: shot maps (x, y, xG, xGOT) for the matches whose page carries no
+     events, so the packets can merge them.
+  3. `matchhub ingest`: raw files -> match packets, player rows, catalog.json and the scouting indexes.
+
+Per league it reports what the run did: new raw files, scheduled (not played yet), failed fetches, the
+shell the pages served (old `matchCentreData` or the new `incidents` page) and the shots merged from
+SofaScore. A league that fails, is blocked, or switches shell makes the run exit non-zero and raises a
+macOS notification; everything else is logged and left to the next run.
+
+usage: python3 scripts/daily_pipeline.py [--root "<data folder>"] [--league all] [--max-matches N]
+                                        [--skip-fetch|--skip-prefetch|--skip-ingest] [--dry-run] [--no-notify]
+"""
+
+import argparse
+import datetime
+import gzip
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+LOGS = pathlib.Path.home() / "Library" / "Logs" / "DataHub"
+DEFAULT_ROOT = pathlib.Path.home() / "Library" / "Application Support" / "Data Hub"
+SUMMARY_RE = re.compile(r"^SUMMARY league=(\S+) needed=(\d+) fetched=(\d+) shots=(\d+) failed=(\d+)$")
+
+
+class Run:
+    """One nightly run: the log, the per-league rows and whether anything went wrong."""
+
+    def __init__(self, log_path: pathlib.Path):
+        self.log_path = log_path
+        self.fh = log_path.open("a", encoding="utf-8")
+        self.rows: dict[str, dict] = {}
+        self.problems: list[str] = []
+        self.started = time.time()
+
+    def say(self, line: str = "") -> None:
+        print(line, flush=True)
+        self.fh.write(line + "\n")
+        self.fh.flush()
+
+    def close(self) -> None:
+        self.fh.close()
+
+    def row(self, slug: str) -> dict:
+        return self.rows.setdefault(slug, {"new": 0, "scheduled": 0, "failed": 0, "shell": "-", "shots": 0, "stored": 0, "note": []})
+
+
+def shell_of(raw_file: pathlib.Path) -> str:
+    """`new` when the page shipped the incidents-only shell, `old` when it embedded matchCentreData."""
+    try:
+        with gzip.open(raw_file, "rt", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return "?"
+    return "new" if data.get("dataLevel") == "incidents" else "old"
+
+
+def pick_shell(files: list[pathlib.Path]) -> str:
+    """The shell a league is serving: the newest files decide, mixed when both appear."""
+    kinds = {shell_of(f) for f in files}
+    if not kinds:
+        return "-"
+    if len(kinds) == 1:
+        return kinds.pop().replace("new", "new shell").replace("old", "old shell").replace("?", "unreadable")
+    return "mixed"
+
+
+def raw_ids(d: pathlib.Path) -> set[str]:
+    if not d.is_dir():
+        return set()
+    return {f.name.split(".")[0] for f in d.glob("*.json.gz")}
+
+
+def catalog_counts(data_dir: pathlib.Path) -> dict[str, int]:
+    """Matches per league in the catalog the app reads (missing catalog = empty)."""
+    try:
+        cat = json.loads((data_dir / "catalog.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {l.get("slug", ""): len(l.get("matches", [])) for l in cat.get("leagues", [])}
+
+
+def notify(title: str, message: str) -> None:
+    """A macOS notification; silently skipped when there is no osascript (tests, Linux)."""
+    if not shutil.which("osascript"):
+        return
+    safe = message.replace('"', "'").replace("\\", "/")
+    subprocess.run(
+        ["osascript", "-e", f'display notification "{safe}" with title "{title}" sound name "Basso"'],
+        check=False,
+        capture_output=True,
+    )
+
+
+def run_step(cmd: list[str], cwd: pathlib.Path, env: dict, run: Run, echo: bool = True) -> tuple[int, list[str]]:
+    """Runs one child process, mirroring its output into the log; returns (exit code, output lines)."""
+    if echo:
+        run.say("$ " + " ".join(str(c) for c in cmd))
+    try:
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    except OSError as e:
+        run.say(f"could not start {cmd[0]}: {e}")
+        return 127, []
+    lines = []
+    for line in proc.stdout:
+        line = line.rstrip("\n")
+        lines.append(line)
+        run.say("  " + line if line.strip() else "")
+    return proc.wait(), lines
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(DEFAULT_ROOT), help="the app's data folder")
+    ap.add_argument("--league", default="all", help="one slug, or all")
+    ap.add_argument("--channel", default="chrome", help="installed browser for Playwright (chrome)")
+    ap.add_argument("--max-matches", type=int, default=0, help="cap the new matches this run (0 = no cap)")
+    ap.add_argument("--python", default="", help="Python with Playwright (default: <root>/ingest-venv/bin/python)")
+    ap.add_argument("--matchhub", default="", help="the matchhub binary (default: target/release/matchhub, then PATH)")
+    ap.add_argument("--log-dir", default=str(LOGS))
+    ap.add_argument("--skip-fetch", action="store_true")
+    ap.add_argument("--skip-prefetch", action="store_true")
+    ap.add_argument("--skip-ingest", action="store_true")
+    ap.add_argument("--no-notify", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="print the steps and the summary, change nothing")
+    ap.add_argument("--selftest", action="store_true", help="check the summary parsing, then exit")
+    args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+
+    root = pathlib.Path(args.root).expanduser()
+    log_dir = pathlib.Path(args.log_dir).expanduser()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    today = datetime.date.today().isoformat()
+    run = Run(log_dir / f"daily-{today}.log")
+    cfg = json.loads((HERE / "leagues.json").read_text())
+    season = cfg["season"]
+    leagues = [l for l in cfg["leagues"] if args.league in ("all", l["slug"]) and l.get("enabled") is not False and l.get("url")]
+    if not leagues:
+        run.say(f"unknown league {args.league!r}")
+        run.close()
+        return 2
+
+    raw = root / "ingest" / "raw"
+    data = root / "ingest" / "data"
+    cache = root / "cache"
+    python = pathlib.Path(args.python) if args.python else root / "ingest-venv" / "bin" / "python"
+    matchhub = pathlib.Path(args.matchhub) if args.matchhub else HERE.parent / "target" / "release" / "matchhub"
+    if not matchhub.exists():
+        found = shutil.which("matchhub")
+        matchhub = pathlib.Path(found) if found else matchhub
+    env = dict(os.environ, PYTHONPATH=str(root / "fat" / "src"), PYTHONUNBUFFERED="1")
+
+    run.say(f"=== Data Hub nightly ingest {datetime.datetime.now():%Y-%m-%d %H:%M} ===")
+    run.say(f"root      {root}")
+    run.say(f"season    {season}   leagues {', '.join(l['slug'] for l in leagues)}")
+    run.say(f"python    {python}")
+    run.say(f"matchhub  {matchhub}")
+    if not python.exists() or not (root / "fat" / "src").is_dir():
+        run.say("one-time setup is missing: open Settings in the app and run the setup step")
+        run.close()
+        if not args.no_notify:
+            notify("Data Hub ingest did not run", "The Python environment in the data folder is missing.")
+        return 2
+    if args.dry_run:
+        for l in leagues:
+            need = not raw_ids(raw / l["slug"])
+            run.say(f"[dry run] {l['slug']}: ingest_leagues.py{' --backfill' if need else ''} --league {l['slug']}")
+        run.say("[dry run] sofascore_prefetch.py, then matchhub ingest")
+        run.close()
+        return 0
+
+    before_cat = catalog_counts(data)
+
+    # ---- step 1: raw match files, one league at a time so a failure stays with its league and only a
+    # league with nothing on disk pays for the whole-season backfill walk
+    if not args.skip_fetch:
+        run.say("--- step 1: WhoScored raw match files")
+        for l in leagues:
+            slug = l["slug"]
+            d = raw / slug
+            had = raw_ids(d)
+            backfill = not had
+            cmd = [str(python), str(HERE / "ingest_leagues.py"), "--out", str(raw), "--cache", str(cache), "--league", slug, "--channel", args.channel]
+            if backfill:
+                cmd.append("--backfill")
+            if args.max_matches:
+                cmd += ["--max-matches", str(args.max_matches)]
+            run.say(f"{slug}: {'backfill of the whole season' if backfill else f'{len(had)} matches on disk, fetching the new ones'}")
+            code, out = run_step(cmd, root / "ingest", env, run)
+            after = raw_ids(d)
+            row = run.row(slug)
+            row["new"] = len(after - had)
+            row["scheduled"], row["failed"] = match_counts(out)
+            # the shell comes from the files this run wrote, else from the newest three on disk
+            fresh = sorted(d.glob("*.json.gz"), key=lambda f: f.stat().st_mtime)[-3:] if d.is_dir() else []
+            row["shell"] = pick_shell(fresh)
+            # exit 1 means "nothing new and some attempts failed": only a problem when those attempts
+            # were real failures, not fixtures that simply have not been played yet
+            if code == 3:
+                row["note"].append("a month stayed blocked")
+                run.problems.append(f"{slug}: a month of fixtures stayed blocked")
+            elif code != 0 and (code != 1 or row["failed"] > 0):
+                row["note"].append(f"fetch exited {code}")
+                run.problems.append(f"{slug}: fetch failed (exit {code})")
+            if backfill:
+                row["note"].append("first run, backfilled")
+
+    # ---- step 2: the shot maps the new shell needs, before the packets are built
+    if not args.skip_prefetch:
+        run.say("--- step 2: SofaScore shot maps")
+        cmd = [str(python), str(HERE / "sofascore_prefetch.py"), "--raw", str(raw), "--cache", str(cache), "--league", args.league, "--channel", args.channel]
+        code, out = run_step(cmd, root / "ingest", env, run)
+        # one SUMMARY line per league says how many shot maps landed and how many shots they carry; a
+        # league whose maps failed is named in the problems, not summed into one anonymous exit code
+        named = False
+        for line in out:
+            m = SUMMARY_RE.match(line.strip())
+            if not m:
+                continue
+            slug, needed, fetched, shots, failed = m.groups()
+            row = run.row(slug)
+            row["shots"] = int(shots)
+            if int(failed):
+                row["note"].append(f"{failed} of {needed} shot map(s) failed")
+                run.problems.append(f"{slug}: {failed} of {needed} SofaScore shot map(s) failed")
+                named = True
+            elif int(needed) and not int(fetched):
+                row["note"].append(f"{needed} shot map(s) not on SofaScore")
+                named = True
+        if code != 0 and not named:
+            run.problems.append(f"sofascore prefetch exited {code}")
+
+    # ---- step 3: packets, rows, catalog and indexes
+    if not args.skip_ingest:
+        run.say("--- step 3: matchhub ingest")
+        cmd = [str(matchhub), "ingest", "--raw", str(raw), "--out", str(data), "--cache", str(cache), "--season", season]
+        code, _out = run_step(cmd, root / "ingest", env, run)
+        if code != 0:
+            run.problems.append(f"matchhub ingest exited {code}")
+    after_cat = catalog_counts(data)
+    for slug, n in after_cat.items():
+        run.row(slug)["stored"] = n
+        run.row(slug)["stored_delta"] = n - before_cat.get(slug, 0)
+
+    # ---- shell switches against the last run, then the summary
+    state_path = log_dir / "state.json"
+    try:
+        state = json.loads(state_path.read_text())
+    except (OSError, ValueError):
+        state = {}
+    run.problems += shell_switches(run.rows, state)
+    state_path.write_text(json.dumps(state, indent=2, sort_keys=True))
+
+    run.say("")
+    run.say(f"{'league':<16}{'new':>5}{'sched':>7}{'failed':>8}{'shots':>7}{'stored':>8}  shell")
+    for l in leagues:
+        row = run.row(l["slug"])
+        run.say(f"{l['slug']:<16}{row['new']:>5}{row['scheduled']:>7}{row['failed']:>8}{row['shots']:>7}{row.get('stored', 0):>8}  {row['shell']}")
+        if row["note"]:
+            run.say(f"{'':<16}{'; '.join(row['note'])}")
+    if run.problems:
+        run.say("")
+        for p in run.problems:
+            run.say(f"PROBLEM {p}")
+    summary = {
+        "date": today,
+        "finished_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "seconds": round(time.time() - run.started, 1),
+        "season": season,
+        "leagues": run.rows,
+        "problems": run.problems,
+    }
+    (log_dir / f"summary-{today}.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
+    with (log_dir / "history.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({k: summary[k] for k in ("date", "seconds", "problems")} | {"leagues": {s: {k: r[k] for k in ("new", "scheduled", "failed", "shell", "shots")} for s, r in run.rows.items()}}) + "\n")
+
+    ok = not run.problems
+    new = sum(r["new"] for r in run.rows.values())
+    run.say("")
+    run.say(f"{'done' if ok else 'FAILED'}: {new} new match(es), {len(run.problems)} problem(s), {summary['seconds']}s -> {run.log_path}")
+    run.close()
+    if not ok and not args.no_notify:
+        notify("Data Hub ingest", "; ".join(run.problems)[:180])
+    return 0 if ok else 1
+
+
+def shell_switches(rows: dict[str, dict], state: dict) -> list[str]:
+    """Leagues whose pages changed shell since the last run, and the state to remember afterwards.
+
+    A league that starts serving the incidents-only page (no events, shots from SofaScore) is the one
+    change that silently empties boards, so it is reported as a problem, not a footnote.
+    """
+    problems = []
+    for slug, row in rows.items():
+        if row["shell"] in ("-", "?", "mixed"):
+            continue
+        was = state.get(slug)
+        if was and was != row["shell"]:
+            problems.append(f"{slug}: pages switched from the {was} to the {row['shell']}")
+            row["note"].append(f"switched from {was}")
+        state[slug] = row["shell"]
+    return problems
+
+
+def match_counts(lines: list[str]) -> tuple[int, int]:
+    """Scheduled and failed matches in one fetch step's output: `  1650630: saved` vs an error line."""
+    scheduled, failed = 0, 0
+    for line in lines:
+        s = line.strip()
+        if not re.match(r"^\d{6,9}: ", s):
+            continue
+        # the page says "not played yet" for a fixture it has no data for: that is scheduled, not a failure
+        if "scheduled" in s or "not played yet" in s:
+            scheduled += 1
+        elif not s.endswith("saved") and "sofa" not in s:
+            failed += 1
+    return scheduled, failed
+
+
+def selftest() -> int:
+    """The three parsers, on the shapes the steps really print."""
+    lines = [
+        "pro-league: 120 candidate ids, 4 new",
+        "  1985052: saved",
+        "  1985053: scheduled (not played yet), skipped",
+        "  1985054: sofascore 26 shots",
+        "  1985055: HTTP 403: bot wall",
+        "  1985056: HTTP 200: no match data (not played yet or layout change)",
+        "pro-league: still blocked: 202607",
+    ]
+    # one scheduled, one fixture the page has no data for yet, one real failure
+    assert match_counts(lines) == (2, 1), match_counts(lines)
+    # a league that starts serving the new shell is a problem; the same shell twice is not
+    rows = {"pro-league": {"shell": "new shell", "note": []}, "serie-a": {"shell": "old shell", "note": []}}
+    state = {"pro-league": "old shell", "serie-a": "old shell"}
+    problems = shell_switches(rows, state)
+    assert problems == ["pro-league: pages switched from the old shell to the new shell"], problems
+    assert rows["pro-league"]["note"] == ["switched from old shell"], rows["pro-league"]
+    assert state["pro-league"] == "new shell"
+    assert shell_switches(rows, state) == []
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        raw = pathlib.Path(td) / "raw" / "pro-league"
+        raw.mkdir(parents=True)
+        for mid, level in ((1, "incidents"), (2, "full")):
+            with gzip.open(raw / f"{mid}.json.gz", "wt", encoding="utf-8") as fh:
+                json.dump({"matchId": mid, "dataLevel": level}, fh)
+        assert shell_of(raw / "1.json.gz") == "new"
+        assert shell_of(raw / "2.json.gz") == "old"
+        assert pick_shell(sorted(raw.glob("*.json.gz"))) == "mixed"
+        assert pick_shell([raw / "1.json.gz"]) == "new shell"
+        data = pathlib.Path(td) / "data"
+        data.mkdir()
+        (data / "catalog.json").write_text(json.dumps({"leagues": [{"slug": "pro-league", "matches": [1, 2, 3]}, {"slug": "serie-a", "matches": []}]}))
+        assert catalog_counts(data) == {"pro-league": 3, "serie-a": 0}
+        assert catalog_counts(pathlib.Path(td) / "nowhere") == {}
+    print("selftest ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
