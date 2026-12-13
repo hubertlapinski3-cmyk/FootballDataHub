@@ -382,6 +382,70 @@ impl App {
         });
     }
 
+    // ------------------------------------------------------------------ 2b opening a catalog match
+    /// A catalog match that is being built after the tap: its progress, or a readable failure with Retry.
+    pub fn opening(&mut self, ui: &mut Ui, id: &str) {
+        egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 4)).show(ui, |ui| {
+            if top_bar(ui, "Match report", true) {
+                self.opening = None;
+                self.build_error = None;
+                self.back();
+            }
+            let (title, line) = match self.opening.as_ref() {
+                Some(m) => (
+                    format!("{} v {}", m.home, m.away),
+                    format!("{} · {} {}–{} {}", m.date, m.home_short, m.score[0], m.score[1], m.away_short),
+                ),
+                None => (id.to_string(), String::new()),
+            };
+            ScrollArea::vertical().id_salt("opening").show(ui, |ui| {
+                ui.set_max_width(ui.available_width());
+                ui.add_space(18.0);
+                ui.label(RichText::new(title).font(head(28.0)).color(TEXT_PRIMARY));
+                if !line.is_empty() {
+                    ui.label(RichText::new(line).font(body(13.0)).color(TEXT_SECONDARY));
+                }
+                ui.add_space(14.0);
+                match self.build_error.clone() {
+                    Some(e) => {
+                        card(true).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new("This report could not be built").font(head(20.0)).color(TEXT_PRIMARY));
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(e.chars().take(600).collect::<String>()).font(body(13.5)).color(TEXT_SECONDARY));
+                            ui.add_space(12.0);
+                            if cta(ui, "Retry", true) {
+                                if let Some(m) = self.opening.clone() {
+                                    let store = self.data.store.dir.clone();
+                                    let remote = self.data_remote();
+                                    self.start_match_build(ui.ctx(), &m, store, remote);
+                                }
+                            }
+                            ui.add_space(6.0);
+                            if ghost(ui, "Back to matches", true) {
+                                self.opening = None;
+                                self.build_error = None;
+                                self.back();
+                            }
+                        });
+                    }
+                    None => {
+                        let running = self.build.lock().unwrap().running;
+                        card(true).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(if running { "Building the report…" } else { "Waiting for the build…" }).font(head(20.0)).color(TEXT_PRIMARY));
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("The packet is on this Mac: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.5)).color(TEXT_SECONDARY));
+                            ui.add_space(10.0);
+                            self.build_status(ui, true);
+                        });
+                    }
+                }
+                ui.add_space(18.0);
+            });
+        });
+    }
+
     // ------------------------------------------------------------------ 3 match hub
     pub fn hub(&mut self, ui: &mut Ui, m: usize) {
         if m >= self.lib.entries.len() {

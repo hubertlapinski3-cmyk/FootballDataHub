@@ -62,22 +62,38 @@ impl App {
         }
     }
 
-    /// Opens a catalog match: the saved copy when there is one, otherwise downloads its packet and builds it.
+    /// Opens a catalog match: the saved report when it is fresh, otherwise builds it in the background
+    /// from its packet and opens the hub when the boards are ready.
     pub fn open_remote(&mut self, ctx: &egui::Context, m: &CatalogMatch) {
+        let store = self.data.store.dir.clone();
+        let packet = self.data.store.cached_packet(m);
+        let stamp = packet.as_deref().map(library::packet_stamp).unwrap_or_default();
         if let Some(i) = self.lib.entries.iter().position(|e| e.s.id == m.id) {
-            self.push(Screen::Hub(i));
-            return;
+            if !stamp.is_empty() && self.lib.entries[i].s.packet_stamp == stamp {
+                self.push(Screen::Hub(i));
+                return;
+            }
         }
         if self.build.lock().unwrap().running {
             self.toast(ctx, "Another match is still building");
             return;
         }
-        let Some(remote) = self.data_remote() else {
-            self.toast(ctx, "Set the repository under Settings to download matches");
+        let remote = self.data_remote();
+        if packet.is_none() && remote.is_none() {
+            self.toast(ctx, "This match is not downloaded yet: set the repository under Settings");
             return;
-        };
+        }
+        self.start_match_build(ctx, m, store, remote);
+    }
+
+    /// Builds one catalog match from its packet on a worker thread; the Opening screen shows the progress.
+    pub fn start_match_build(&mut self, ctx: &egui::Context, m: &CatalogMatch, store: std::path::PathBuf, remote: Option<Remote>) {
+        self.opening = Some(m.clone());
+        self.build_error = None;
         self.open_on_done = true;
-        library::spawn_build(self.root.clone(), Source::Packet(Box::new(PacketJob { remote, entry: m.clone() })), false, None, None, self.build.clone(), ctx.clone());
+        self.push(Screen::Opening(m.id.clone()));
+        let job = PacketJob { remote, entry: m.clone(), store };
+        library::spawn_build(self.root.clone(), Source::Packet(Box::new(job)), false, None, None, self.build.clone(), ctx.clone());
     }
 
     /// One catalog match as a card. Returns true when tapped.
@@ -90,7 +106,14 @@ impl App {
             ui.add(egui::Label::new(RichText::new(format!("{} v {}", m.home, m.away)).font(body(12.0)).color(sub())).truncate());
             ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
             let (txt, col) = if saved { ("On device".to_string(), accent()) } else { (format!("Download {} KB", (m.bytes / 1024).max(1)), sub()) };
-            ui.label(RichText::new(txt).font(semi(12.0)).color(col));
+            let st = self.build.lock().unwrap().clone();
+            if st.running && st.target.as_deref() == Some(m.id.as_str()) {
+                // this row started the build: its progress shows here, not just on the Opening screen
+                ui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
+                ui.label(RichText::new(format!("Building · {}", super::step_text(&st.step, &st.detail))).font(semi(12.0)).color(accent()));
+            } else {
+                ui.label(RichText::new(txt).font(semi(12.0)).color(col));
+            }
         }));
         let resp = r.response.interact(Sense::click());
         press_overlay(ui, &resp, 18.0, lt());

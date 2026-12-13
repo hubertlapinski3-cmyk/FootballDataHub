@@ -23,6 +23,8 @@ pub enum Screen {
     Home,
     Matches,
     Hub(usize),
+    /// A catalog match whose report is being built (or failed to build): progress, then the hub.
+    Opening(String),
     Viewer { m: usize, board: String },
     Report(usize),
     Players(usize),
@@ -43,7 +45,7 @@ pub enum Screen {
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Table | Screen::Team { .. } | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Table | Screen::Team { .. } | Screen::Compare)
     }
 }
 
@@ -173,6 +175,10 @@ pub struct App {
     pub android: Option<winit::platform::android::activity::AndroidApp>,
     pub kb_shown: bool,
     pub open_on_done: bool,
+    /// Catalog match the Opening screen belongs to (title, retry).
+    pub opening: Option<matchhub::catalog::CatalogMatch>,
+    /// Why the last on-click build failed: shown on the Opening screen with Retry.
+    pub build_error: Option<String>,
     pub report_cache: Option<(usize, std::sync::Arc<matchhub::narrative::Report>)>,
     pub manifest_cache: Option<(usize, serde_json::Value)>,
     pub scenes: scene::SceneCache,
@@ -237,6 +243,8 @@ impl App {
             android: None,
             kb_shown: false,
             open_on_done: true,
+            opening: None,
+            build_error: None,
             report_cache: None,
             manifest_cache: None,
             scenes: Default::default(),
@@ -352,6 +360,7 @@ impl App {
             self.report_cache = None;
             self.manifest_cache = None;
             self.scenes.clear();
+            self.build_error = None;
             // indices changed after reload: rebuild the navigation stack
             let base = if self.screen() == Screen::Onboarding { Screen::Onboarding } else { Screen::Home };
             self.stack = vec![base];
@@ -360,11 +369,21 @@ impl App {
                     self.push(Screen::Hub(i));
                 }
             }
+            self.opening = None;
         }
         if let Some(e) = err {
             if e.trim_end().ends_with("Cancelled") {
                 // the person pressed Cancel: not a failure, no banner
                 self.toast(&ctx, "Cancelled");
+                if matches!(self.screen(), Screen::Opening(_)) {
+                    self.opening = None;
+                    self.build_error = None;
+                    self.back();
+                }
+            } else if matches!(self.screen(), Screen::Opening(_)) {
+                // keep the door open: the viewer shows what went wrong and offers Retry
+                self.build_error = Some(e.to_string());
+                self.toast(&ctx, "The report could not be built");
             } else {
                 self.failed = Some((self.input.clone(), e.to_string()));
                 self.toast(&ctx, &format!("Build failed: {e}"));
@@ -404,6 +423,7 @@ impl App {
                 Screen::Home => self.home(&mut child),
                 Screen::Matches => self.matches(&mut child),
                 Screen::Hub(m) => self.hub(&mut child, m),
+                Screen::Opening(id) => self.opening(&mut child, &id),
                 Screen::Viewer { m, board } => self.board_viewer(&mut child, m, &board),
                 Screen::Report(m) => self.report(&mut child, m),
                 Screen::Players(m) => self.players(&mut child, m),

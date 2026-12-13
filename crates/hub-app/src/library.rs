@@ -137,6 +137,9 @@ pub struct Summary {
     pub fallbacks: Vec<String>,
     pub theme_decisions: Vec<String>,
     pub crest_files: [Option<String>; 2],
+    /// Stamp of the packet this report was built from: a newer packet means the report is stale.
+    #[serde(default)]
+    pub packet_stamp: String,
 }
 
 #[derive(Clone)]
@@ -255,6 +258,8 @@ pub struct BuildState {
     pub frac: f32,
     pub error: Option<String>,
     pub done: Option<String>,
+    /// match id this build belongs to, so the row that started it can show its progress
+    pub target: Option<String>,
     pub log: Vec<String>,
 }
 
@@ -268,8 +273,47 @@ pub enum Source {
 }
 
 pub struct PacketJob {
-    pub remote: matchhub::catalog::Remote,
+    /// None when the packet is already on the device and no repository is configured.
+    pub remote: Option<matchhub::catalog::Remote>,
     pub entry: matchhub::catalog::CatalogMatch,
+    /// Catalog directory holding this match's packet: the active data mode's store.
+    pub store: PathBuf,
+}
+
+/// Stamp of a packet file: its size and modification time, enough to notice a re-ingested match.
+pub fn packet_stamp(path: &Path) -> String {
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            let secs = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{}-{}", m.len(), secs)
+        }
+        Err(_) => String::new(),
+    }
+}
+
+/// Where a match's built report lives, keyed by the match id.
+pub fn report_dir(root: &Path, id: &str) -> PathBuf {
+    root.join("matches").join(id.replace(['/', ':'], "_"))
+}
+
+/// The packet stamp recorded in a built report, if it carries one.
+pub fn report_stamp(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("summary.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(v.get("packet_stamp").and_then(|x| x.as_str()).unwrap_or("").to_string())
+}
+
+/// True when the match has no report yet, or its report was built from a different packet.
+pub fn needs_build(root: &Path, id: &str, stamp: &str) -> bool {
+    match report_stamp(&report_dir(root, id)) {
+        None => true,
+        Some(s) => s.is_empty() || s != stamp,
+    }
 }
 
 static SCOUT: std::sync::OnceLock<Mutex<Option<Arc<matchhub::catalog::ScoutIndex>>>> = std::sync::OnceLock::new();
@@ -323,18 +367,32 @@ pub fn ensure_sample(root: &Path) -> Result<PathBuf> {
 pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, browser: Option<matchhub::sources::whoscored::Browser>, state: Shared) -> Result<String> {
     let models = matchhub::embedded_models();
     let mut online = online;
+    let mut stamp = String::new();
     let input = match src {
         Source::WhoScored(s) => matchhub::Input::WhoScored(s),
         Source::Sample => matchhub::Input::StatsBomb(ensure_sample(root)?, 3943043),
         Source::Packet(job) => {
-            {
-                let mut g = state.lock().unwrap();
-                g.step = "download".into();
-                g.detail = format!("{} v {}", job.entry.home, job.entry.away);
-                g.frac = 0.03;
-            }
-            let store = matchhub::catalog::CatalogStore::new(&root.join("catalog"));
-            let path = store.packet(&job.remote, &job.entry)?;
+            let store = matchhub::catalog::CatalogStore::new(&job.store);
+            let path = match store.cached_packet(&job.entry) {
+                Some(p) => p,
+                None => {
+                    let Some(remote) = job.remote.as_ref() else {
+                        anyhow::bail!(
+                            "{} v {} is not downloaded and no repository is set in Settings",
+                            job.entry.home,
+                            job.entry.away
+                        );
+                    };
+                    {
+                        let mut g = state.lock().unwrap();
+                        g.step = "download".into();
+                        g.detail = format!("{} v {}", job.entry.home, job.entry.away);
+                        g.frac = 0.03;
+                    }
+                    store.packet(remote, &job.entry)?
+                }
+            };
+            stamp = self::packet_stamp(&path);
             // the packet already carries what the nightly job fetched: build without any network
             online = false;
             matchhub::Input::Packet(path)
@@ -450,6 +508,7 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         fallbacks: o.manifest.fallbacks.clone(),
         theme_decisions: o.theme.decisions.clone(),
         crest_files,
+        packet_stamp: stamp,
     };
     std::fs::write(dir.join("summary.json"), serde_json::to_string(&s)?)?;
     {
@@ -462,9 +521,14 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
 }
 
 pub fn spawn_build(root: PathBuf, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, browser: Option<matchhub::sources::whoscored::Browser>, state: Shared, ctx: egui::Context) {
+    let target = match &src {
+        Source::Packet(j) => Some(j.entry.id.clone()),
+        Source::WhoScored(s) => Some(s.clone()),
+        Source::Sample => None,
+    };
     {
         let mut g = state.lock().unwrap();
-        *g = BuildState { running: true, step: "queued".into(), ..Default::default() };
+        *g = BuildState { running: true, step: "queued".into(), target, ..Default::default() };
     }
     matchhub::cancel::reset();
     std::thread::spawn(move || {
@@ -494,6 +558,63 @@ pub fn dir_size(p: &Path) -> u64 {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod build_click_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("datahub_click_{}_{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn missing_report_needs_a_build() {
+        let root = temp("missing");
+        assert!(needs_build(&root, "ws-1", "100-1"));
+        assert!(!report_dir(&root, "ws-1").exists(), "checking must not create the report");
+    }
+
+    #[test]
+    fn cached_report_opens_without_a_build() {
+        let root = temp("cached");
+        let dir = report_dir(&root, "ws-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("summary.json"), r#"{"packet_stamp":"100-1"}"#).unwrap();
+        assert!(!needs_build(&root, "ws-1", "100-1"));
+    }
+
+    #[test]
+    fn a_newer_packet_invalidates_the_report() {
+        let root = temp("stale");
+        let dir = report_dir(&root, "ws-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("summary.json"), r#"{"packet_stamp":"100-1"}"#).unwrap();
+        assert!(needs_build(&root, "ws-1", "120-2"), "a re-ingested packet rebuilds the boards");
+    }
+
+    #[test]
+    fn a_failing_build_keeps_a_readable_reason_and_no_report() {
+        let root = temp("failed");
+        let e = build_match(
+            &root,
+            Source::WhoScored("/nonexistent/whoscored-page.html".into()),
+            false,
+            None,
+            None,
+            Shared::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(!e.trim().is_empty(), "the viewer needs something to show");
+        assert!(
+            !root.join("matches").read_dir().map(|mut d| d.next().is_some()).unwrap_or(false),
+            "a failed build must leave no half-written report"
+        );
+    }
 }
 
 #[cfg(test)]

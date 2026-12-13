@@ -212,9 +212,16 @@ pub struct Player {
     pub role: Role,
     pub starter: bool,
     pub age: Option<f64>,
+    /// NaN for a substitute who never came on. serde writes NaN as null, so null reads back as NaN.
+    #[serde(deserialize_with = "nan_from_null")]
     pub on_t: f64,
     pub off_t: Option<f64>,
     pub replaced: Option<u64>,
+}
+
+/// NaN survives a round trip as null: read it back as NaN so unused substitutes keep their sentinel.
+fn nan_from_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

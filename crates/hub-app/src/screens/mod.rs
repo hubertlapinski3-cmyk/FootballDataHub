@@ -136,7 +136,7 @@ impl App {
         ui.painter().text(egui::pos2(rect.left() + 70.0, rect.top() + 46.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
-            Screen::Matches | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
+            Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
             Screen::Scout | Screen::ScoutPlayer(_) => 2,
             Screen::Fantasy => 3,
             Screen::Table | Screen::Team { .. } => 4,
@@ -551,7 +551,7 @@ fn one_line(ui: &Ui, text: &str, font: egui::FontId, col: Color32, max_w: f32) -
 }
 
 /// What the progress card says: fetching, parsing, ..., saved.
-fn step_text(step: &str, detail: &str) -> String {
+pub fn step_text(step: &str, detail: &str) -> String {
     let d = detail.to_lowercase();
     match step {
         "ingest" if d.contains("built-in browser") => "Opening the page in the built-in browser…".into(),
