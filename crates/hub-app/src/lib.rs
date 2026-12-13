@@ -296,7 +296,8 @@ impl App {
         if self.prefs.reduced_motion {
             return 1.0;
         }
-        let t = ((self.now - self.screen_t0) as f32 - i as f32 * 0.05) / 0.35;
+        // the same beat as every other transition (MOTION), one step per item
+        let t = ((self.now - self.screen_t0) as f32 - i as f32 * crate::style::MOTION) / (crate::style::MOTION * 3.0);
         let t = t.clamp(0.0, 1.0);
         1.0 - (1.0 - t).powi(3)
     }
@@ -313,7 +314,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);
         self.raster.poll(&ctx);
-        if !self.prefs.reduced_motion && self.now - self.screen_t0 < 1.5 {
+        if !self.prefs.reduced_motion && self.now - self.screen_t0 < 1.0 {
             ctx.request_repaint();
         }
         let scr = self.screen();

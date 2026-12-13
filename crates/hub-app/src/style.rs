@@ -74,6 +74,9 @@ pub const PANEL_RADIUS: u8 = 16;
 pub const TAG_RADIUS: u8 = 4;
 /// Pill radius: a field or track that is fully round at its own height.
 pub const PILL_RADIUS: u8 = 24;
+/// One motion duration for the whole app: hovers, fades and list entrances share it, so nothing
+/// moves at its own speed. Entering lists take three of these, one per item, and stop.
+pub const MOTION: f32 = 0.12;
 pub const BUTTON_RADIUS: u8 = CONTROL_RADIUS;
 
 /// True when the window is a desktop one (Regular or Wide). Controls are 36 to 40 tall there and keep the
@@ -414,6 +417,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
         s.spacing.interact_size.y = if dense { 36.0 } else { 48.0 };
         s.spacing.button_padding = Vec2::new(16.0, 8.0);
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        s.animation_time = MOTION;
         s.text_styles.insert(egui::TextStyle::Body, body(scale::BODY));
         s.text_styles.insert(egui::TextStyle::Button, semi(scale::BODY));
         s.text_styles.insert(egui::TextStyle::Small, body(scale::SMALL));
