@@ -188,7 +188,7 @@ impl App {
             f.label(RichText::new("Pulling matches").font(bold(12.0)).color(accent()));
         } else if due {
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_ACCENT)).fill(accent()).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_ACCENT)).fill(accent()).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
             f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(12.0)).color(ink));
@@ -311,7 +311,7 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }
@@ -469,7 +469,7 @@ impl App {
                 ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { accent() } else { sub() }));
                 ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }));
             });
-            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
+            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(96.0, 48.0))).clicked() {
                 matchhub::cancel::request();
             }
             let cur = STEPS.iter().position(|s| *s == st.step).unwrap_or(if st.step == "done" { STEPS.len() } else { 0 });

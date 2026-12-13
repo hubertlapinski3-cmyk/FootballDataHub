@@ -72,6 +72,8 @@ pub const CARD_RADIUS: u8 = 12;
 pub const PANEL_RADIUS: u8 = 16;
 /// Small tags and keycaps.
 pub const TAG_RADIUS: u8 = 4;
+/// Pill radius: a field or track that is fully round at its own height.
+pub const PILL_RADIUS: u8 = 24;
 pub const BUTTON_RADIUS: u8 = CONTROL_RADIUS;
 
 /// True when the window is a desktop one (Regular or Wide). Controls are 36 to 40 tall there and keep the
@@ -447,14 +449,26 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let (fill, text) = if enabled { (accent(), if is_dark() { ON_ACCENT } else { LIGHT_BASE }) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
-    ui.add_enabled(enabled, btn).clicked()
+    let r = ui.add_enabled(enabled, btn);
+    // an explicit fill and stroke win over the widget visuals, so the states are drawn here
+    if enabled && r.hovered() && !r.is_pointer_button_down_on() {
+        ui.painter().rect_stroke(r.rect, CornerRadius::same(CONTROL_RADIUS), Stroke::new(1.0, alpha(text, 110)), egui::StrokeKind::Inside);
+    }
+    r.clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
     let c = if dark { TEXT_PRIMARY } else { LIGHT_TEXT };
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
-    ui.add(btn).clicked()
+    let r = ui.add(btn);
+    // hover and press are drawn over the outline: the buttons keep their ink stroke at rest
+    if r.is_pointer_button_down_on() {
+        ui.painter().rect_filled(r.rect, CornerRadius::same(CONTROL_RADIUS), alpha(c, 20));
+    } else if r.hovered() {
+        ui.painter().rect_filled(r.rect, CornerRadius::same(CONTROL_RADIUS), alpha(c, 10));
+    }
+    r.clicked()
 }
 
 /// Selectable chip, the one chip style: inactive is surface fill, 1px border, secondary text; active is the

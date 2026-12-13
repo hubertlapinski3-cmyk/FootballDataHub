@@ -30,7 +30,7 @@ impl App {
                 ui.label(RichText::new("31 analysis boards and a written report from one WhoScored match").font(body(15.0)).color(TEXT_SECONDARY));
             });
             ui.add_space(20.0);
-            egui::Frame::new().fill(BG_BASE).corner_radius(20).inner_margin(12).stroke(Stroke::new(1.0, BORDER_SUBTLE)).show(ui, |ui| {
+            egui::Frame::new().fill(BG_BASE).corner_radius(PANEL_RADIUS).inner_margin(12).stroke(Stroke::new(1.0, BORDER_SUBTLE)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let w = ui.available_width();
                 let h = w * 1130.0 / 1600.0;
@@ -369,7 +369,7 @@ impl App {
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         // destructive: a second tap confirms, Cancel backs out
                                         if self.confirm_delete == Some(i) {
-                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(13.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(13.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked() {
                                                 del = Some(i);
                                                 self.confirm_delete = None;
                                             }
@@ -948,7 +948,7 @@ impl App {
                 self.compare_team_pickers(ui, &teams);
                 if !self.compare.ran {
                     ui.add_space(8.0);
-                    egui::Frame::new().fill(BG_SIDEBAR).corner_radius(24).inner_margin(8).show(ui, |ui| {
+                    egui::Frame::new().fill(BG_SIDEBAR).corner_radius(PILL_RADIUS).inner_margin(8).show(ui, |ui| {
                         ui.spacing_mut().slider_width = ui.available_width() - 20.0;
                         ui.visuals_mut().selection.bg_fill = accent();
                         ui.add(egui::Slider::new(&mut self.compare.swipe, 0.0..=1.0).show_value(false).trailing_fill(true));
@@ -1403,7 +1403,7 @@ impl App {
                         let _ = std::fs::remove_dir_all(&cache);
                         self.toast(ui.ctx(), "Source cache cleared");
                     }
-                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(TEXT_PRIMARY)).fill(RATING_LOW).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(TEXT_PRIMARY)).fill(RATING_LOW).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked() {
                         let _ = std::fs::remove_dir_all(&mdir);
                         self.lib.reload();
                         self.raster.clear();

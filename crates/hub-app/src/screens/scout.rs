@@ -56,7 +56,7 @@ impl App {
     fn search_box(ui: &mut Ui, text: &mut String, hint: &str, dark: bool) {
         let w = ui.available_width();
         let (fill, ink, muted) = if dark { (BG_SIDEBAR, TEXT_PRIMARY, TEXT_SECONDARY) } else { (LIGHT_HOVER, BG_BASE, LIGHT_TEXT2) };
-        egui::Frame::new().fill(fill).corner_radius(24).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
+        egui::Frame::new().fill(fill).corner_radius(PILL_RADIUS).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
             ui.set_width(w - 32.0);
             ui.add_sized([w - 32.0, 48.0], egui::TextEdit::singleline(text).hint_text(RichText::new(hint).color(muted)).frame(egui::Frame::NONE).text_color(ink).font(body(15.0)).align(egui::Align2::LEFT_CENTER));
         });
@@ -540,6 +540,10 @@ impl App {
                             let on = self.data.s_sort == k;
                             let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
                             ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{head_label}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
+                            if on {
+                                // the signature tick marks what is current: here, the column the table is sorted by
+                                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.right() - 24.0, r.bottom() - 2.0), Vec2::new(16.0, 2.0)), 1.0, accent());
+                            }
                             if resp.clicked() {
                                 sort_to = Some(k);
                             }
