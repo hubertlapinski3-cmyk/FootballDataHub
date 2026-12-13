@@ -101,14 +101,68 @@ SOFA_FETCH = """async (u) => {
 }"""
 
 
-def _sofa_json(page, url: str):
-    status, _, body = page.evaluate(SOFA_FETCH, url).partition("|")
-    if status != "200":
+# SofaScore answers 403 when it decides the browser is a bot. The nightly pass waits these out before it
+# gives up on a match; a manual run passes --backoff= to skip the waits.
+SOFA_BACKOFF = (30, 120, 600)
+
+
+class SofaBlocked(RuntimeError):
+    """SofaScore refused the request (403) even after the backoff: the match is queued, not lost."""
+
+
+def _sofa_json(page, url: str, backoff=()):
+    """One same-origin API call from the page that is already on sofascore.com.
+
+    403 is the bot wall rather than a missing fixture, so it backs off and retries before giving up.
+    """
+    for wait in (*backoff, None):
+        status, _, body = page.evaluate(SOFA_FETCH, url).partition("|")
+        if status == "200":
+            return json.loads(body)
+        if status == "403" and wait is not None:
+            print(f"  sofa {status}: {url.split('api/v1/')[-1][:40]}, retrying in {wait}s")
+            time.sleep(wait)
+            continue
+        if status == "403":
+            raise SofaBlocked(f"sofa {url.split('api/v1/')[-1][:40]}: HTTP 403")
         raise RuntimeError(f"sofa {url.split('api/v1/')[-1][:40]}: HTTP {status}")
-    return json.loads(body)
 
 
 CACHE_VERSION = 2
+
+
+def open_sofa_page(ctx):
+    """The SofaScore page the ingest and the prefetch both work from: the homepage first (a cold
+    request straight to the API is what earns a 403), then the same page for every same-origin call."""
+    page = ctx.new_page()
+    page.goto("https://www.sofascore.com/", timeout=60_000, wait_until="domcontentloaded")
+    page.wait_for_timeout(1500)
+    for label in ("Accept", "I accept", "Accept all"):
+        try:
+            if page.get_by_role("button", name=label).first.is_visible(timeout=500):
+                page.get_by_role("button", name=label).first.click(timeout=2000)
+                page.wait_for_timeout(800)
+                break
+        except Exception:
+            continue
+    return page
+
+
+def sofa_cached_teams(out) -> dict:
+    """SofaScore team ids and names seen in the cached team feeds: the fixture is usually resolvable
+    without the search endpoint, which is the call that gets blocked."""
+    idx: dict[int, str] = {}
+    for f in pathlib.Path(out).glob("team_*_last_*.json"):
+        try:
+            v = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        for e in v.get("events", []):
+            for side in ("homeTeam", "awayTeam"):
+                team = e.get(side) or {}
+                if team.get("id") and team.get("name"):
+                    idx[int(team["id"])] = team["name"]
+    return idx
 
 
 def sofa_shot_row(s: dict):
@@ -144,7 +198,12 @@ def sofa_fixture(events: list, home: str, away: str):
     return None
 
 
-def sofa_team_events(page, out, tid, pages=2) -> list:
+def _event_date(e: dict) -> str:
+    """The UTC date of a SofaScore event, as the raw WhoScored file's startDate has it."""
+    return datetime.datetime.fromtimestamp(e.get("startTimestamp", 0), datetime.timezone.utc).date().isoformat()
+
+
+def sofa_team_events(page, out, tid, pages=2, backoff=()) -> list:
     """A team's recent fixtures, paged and cached: page 0 reaches back about half a season, page 1 the
     season before. SofaScore's date endpoint (scheduled-events) is gone, so this is the way in."""
     evs = []
@@ -154,7 +213,9 @@ def sofa_team_events(page, out, tid, pages=2) -> list:
             evs += json.loads(f.read_text()).get("events", [])
             continue
         try:
-            v = _sofa_json(page, f"https://www.sofascore.com/api/v1/team/{tid}/events/last/{p}")
+            v = _sofa_json(page, f"https://www.sofascore.com/api/v1/team/{tid}/events/last/{p}", backoff)
+        except SofaBlocked:
+            raise
         except Exception:
             break
         f.write_text(json.dumps(v))
@@ -165,11 +226,14 @@ def sofa_team_events(page, out, tid, pages=2) -> list:
     return evs
 
 
-def fetch_sofascore_shots(page, match: dict, cache_dir) -> str:
+def fetch_sofascore_shots(page, match: dict, cache_dir, backoff=SOFA_BACKOFF) -> str:
     """SofaScore's shot map for a match the new shell ships no events for: x, y, xG and xGOT.
 
     Written to <cache>/sofascore/match_<id>.json, where hub-core's enrichment merges it into the packet.
-    The page must be on the SofaScore origin (same-origin fetch)."""
+    The page must be on the SofaScore origin (same-origin fetch). The fixture is resolved from the cached
+    team feeds first; the search endpoint is the fallback, because that is the call that returns 403.
+    Raises SofaBlocked when the site refuses even after the backoff, so the caller can queue the match.
+    """
     out = pathlib.Path(cache_dir) / "sofascore"
     out.mkdir(parents=True, exist_ok=True)
     ws_id = str(match.get("matchId", ""))
@@ -178,20 +242,42 @@ def fetch_sofascore_shots(page, match: dict, cache_dir) -> str:
         return "cached"
     home, away = match["home"]["name"], match["away"]["name"]
     date = match.get("startDate", "")
-    hit = None
+    hit, blocked = None, None
+    # 1. the cached team feeds: no request at all when both clubs are already there. Feeds already on disk
+    #    go first (a reserve side with a similar name would otherwise cost a request), then the closest name.
+    cached = sofa_cached_teams(out)
     for name in (home, away):
-        found = _sofa_json(page, f"https://www.sofascore.com/api/v1/search/all?q={name.replace(' ', '%20')}")
-        teams = [(r["entity"]["id"], r["entity"]["name"]) for r in found.get("results", []) if r.get("type") == "team"]
-        if not teams:
-            continue
-        tid = max(teams, key=lambda t: name_sim(t[1], name))[0]
-        evs = [e for e in sofa_team_events(page, out, tid) if datetime.datetime.utcfromtimestamp(e.get("startTimestamp", 0)).date().isoformat() == date]
-        hit = sofa_fixture(evs, home, away)
+        ranked = sorted(cached.items(), key=lambda kv: ((out / f"team_{kv[0]}_last_0.json").exists(), name_sim(kv[1], name)), reverse=True)
+        for tid, tname in ranked:
+            if name_sim(tname, name) < 0.8:
+                break
+            try:
+                evs = sofa_team_events(page, out, tid, backoff=backoff)
+            except SofaBlocked as e:
+                blocked = e
+                continue
+            hit = sofa_fixture([e for e in evs if _event_date(e) == date], home, away)
+            if hit:
+                break
         if hit:
             break
+    # 2. nothing cached for these clubs: ask the site for the team id
     if not hit:
+        for name in (home, away):
+            found = _sofa_json(page, f"https://www.sofascore.com/api/v1/search/all?q={name.replace(' ', '%20')}", backoff)
+            teams = [(r["entity"]["id"], r["entity"]["name"]) for r in found.get("results", []) if r.get("type") == "team"]
+            if not teams:
+                continue
+            tid = max(teams, key=lambda t: name_sim(t[1], name))[0]
+            evs = [e for e in sofa_team_events(page, out, tid, backoff=backoff) if _event_date(e) == date]
+            hit = sofa_fixture(evs, home, away)
+            if hit:
+                break
+    if not hit:
+        if blocked is not None:
+            raise blocked
         return "no SofaScore fixture"
-    sm = _sofa_json(page, f"https://www.sofascore.com/api/v1/event/{hit['id']}/shotmap").get("shotmap", [])
+    sm = _sofa_json(page, f"https://www.sofascore.com/api/v1/event/{hit['id']}/shotmap", backoff).get("shotmap", [])
     shots = [r for r in (sofa_shot_row(s) for s in sm) if r]
     if not shots:
         return "no SofaScore shots"
@@ -725,10 +811,12 @@ def main() -> int:
                         # the page has no events: bring shots (x, y, xG) from SofaScore through the browser
                         try:
                             if sofa_page[0] is None:
-                                sofa_page[0] = ctx.new_page()
-                                sofa_page[0].goto("https://www.sofascore.com/", timeout=60_000, wait_until="domcontentloaded")
-                                sofa_page[0].wait_for_timeout(2000)
+                                # the same warmed page the prefetch step uses: homepage first, then
+                                # every same-origin call from that one page
+                                sofa_page[0] = open_sofa_page(ctx)
                             print(f"  {i}: sofa {fetch_sofascore_shots(sofa_page[0], data, cache_dir)}")
+                        except SofaBlocked as e:
+                            print(f"  {i}: sofa blocked ({e}), the prefetch step will retry it", file=sys.stderr)
                         except Exception as e:
                             print(f"  {i}: sofa failed: {e}", file=sys.stderr)
                     with gzip.open(d / f"{i}.json.gz", "wt", encoding="utf-8") as fh:

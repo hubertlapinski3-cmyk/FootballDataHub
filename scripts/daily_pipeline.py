@@ -33,7 +33,9 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 LOGS = pathlib.Path.home() / "Library" / "Logs" / "DataHub"
 DEFAULT_ROOT = pathlib.Path.home() / "Library" / "Application Support" / "Data Hub"
-SUMMARY_RE = re.compile(r"^SUMMARY league=(\S+) needed=(\d+) fetched=(\d+) shots=(\d+) failed=(\d+)$")
+# a queued shot map keeps being retried for this long before the run calls it missing
+STALE_DAYS = 3
+SUMMARY_RE = re.compile(r"^SUMMARY league=(\S+) needed=(\d+) fetched=(\d+) shots=(\d+) failed=(\d+) queued=(\d+) stale=(\d+)$")
 
 
 class Run:
@@ -55,7 +57,7 @@ class Run:
         self.fh.close()
 
     def row(self, slug: str) -> dict:
-        return self.rows.setdefault(slug, {"new": 0, "scheduled": 0, "failed": 0, "shell": "-", "shots": 0, "stored": 0, "note": []})
+        return self.rows.setdefault(slug, {"new": 0, "scheduled": 0, "failed": 0, "shell": "-", "shots": 0, "pending": 0, "stored": 0, "note": []})
 
 
 def shell_of(raw_file: pathlib.Path) -> str:
@@ -131,6 +133,7 @@ def main() -> int:
     ap.add_argument("--python", default="", help="Python with Playwright (default: <root>/ingest-venv/bin/python)")
     ap.add_argument("--matchhub", default="", help="the matchhub binary (default: target/release/matchhub, then PATH)")
     ap.add_argument("--log-dir", default=str(LOGS))
+    ap.add_argument("--prefetch-backoff", default=None, help="403 waits for the prefetch, e.g. '' to skip them on a manual run")
     ap.add_argument("--skip-fetch", action="store_true")
     ap.add_argument("--skip-prefetch", action="store_true")
     ap.add_argument("--skip-ingest", action="store_true")
@@ -222,23 +225,33 @@ def main() -> int:
     # ---- step 2: the shot maps the new shell needs, before the packets are built
     if not args.skip_prefetch:
         run.say("--- step 2: SofaScore shot maps")
-        cmd = [str(python), str(HERE / "sofascore_prefetch.py"), "--raw", str(raw), "--cache", str(cache), "--league", args.league, "--channel", args.channel]
+        cmd = [str(python), str(HERE / "sofascore_prefetch.py"), "--raw", str(raw), "--cache", str(cache), "--league", args.league, "--channel", args.channel, "--state", str(log_dir / "state.json")]
+        if args.prefetch_backoff is not None:
+            cmd += ["--backoff", args.prefetch_backoff]
         code, out = run_step(cmd, root / "ingest", env, run)
-        # one SUMMARY line per league says how many shot maps landed and how many shots they carry; a
-        # league whose maps failed is named in the problems, not summed into one anonymous exit code
+        # one SUMMARY line per league says how many shot maps landed and how many shots they carry. A match
+        # SofaScore blocked is pending, not failed, until it is more than three days old.
         named = False
         for line in out:
-            m = SUMMARY_RE.match(line.strip())
-            if not m:
+            parsed = shot_summary(line)
+            if not parsed:
                 continue
-            slug, needed, fetched, shots, failed = m.groups()
+            slug, needed, fetched, shots, failed, queued, stale = parsed
             row = run.row(slug)
             row["shots"] = int(shots)
+            row["pending"] = int(queued) - int(stale)
+            if int(stale):
+                row["note"].append(f"{stale} shot map(s) queued past {STALE_DAYS} days")
+                run.problems.append(f"{slug}: {stale} SofaScore shot map(s) still missing after {STALE_DAYS} days")
+                named = True
+            elif int(queued):
+                row["note"].append(f"{queued} shot map(s) pending, retried next run")
+                named = True
             if int(failed):
-                row["note"].append(f"{failed} of {needed} shot map(s) failed")
+                row["note"].append(f"{failed} shot map(s) failed")
                 run.problems.append(f"{slug}: {failed} of {needed} SofaScore shot map(s) failed")
                 named = True
-            elif int(needed) and not int(fetched):
+            elif int(needed) and not int(fetched) and not int(queued):
                 row["note"].append(f"{needed} shot map(s) not on SofaScore")
                 named = True
         if code != 0 and not named:
@@ -266,10 +279,10 @@ def main() -> int:
     state_path.write_text(json.dumps(state, indent=2, sort_keys=True))
 
     run.say("")
-    run.say(f"{'league':<16}{'new':>5}{'sched':>7}{'failed':>8}{'shots':>7}{'stored':>8}  shell")
+    run.say(f"{'league':<16}{'new':>5}{'sched':>7}{'failed':>8}{'shots':>7}{'pending':>9}{'stored':>8}  shell")
     for l in leagues:
         row = run.row(l["slug"])
-        run.say(f"{l['slug']:<16}{row['new']:>5}{row['scheduled']:>7}{row['failed']:>8}{row['shots']:>7}{row.get('stored', 0):>8}  {row['shell']}")
+        run.say(f"{l['slug']:<16}{row['new']:>5}{row['scheduled']:>7}{row['failed']:>8}{row['shots']:>7}{row['pending']:>9}{row.get('stored', 0):>8}  {row['shell']}")
         if row["note"]:
             run.say(f"{'':<16}{'; '.join(row['note'])}")
     if run.problems:
@@ -286,7 +299,7 @@ def main() -> int:
     }
     (log_dir / f"summary-{today}.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
     with (log_dir / "history.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps({k: summary[k] for k in ("date", "seconds", "problems")} | {"leagues": {s: {k: r[k] for k in ("new", "scheduled", "failed", "shell", "shots")} for s, r in run.rows.items()}}) + "\n")
+        fh.write(json.dumps({k: summary[k] for k in ("date", "seconds", "problems")} | {"leagues": {s: {k: r[k] for k in ("new", "scheduled", "failed", "shell", "shots", "pending")} for s, r in run.rows.items()}}) + "\n")
 
     ok = not run.problems
     new = sum(r["new"] for r in run.rows.values())
@@ -296,6 +309,14 @@ def main() -> int:
     if not ok and not args.no_notify:
         notify("Data Hub ingest", "; ".join(run.problems)[:180])
     return 0 if ok else 1
+
+
+def shot_summary(line: str):
+    """(slug, needed, fetched, shots, failed, queued, stale) from a prefetch SUMMARY line, else None."""
+    m = SUMMARY_RE.match(line.strip())
+    if not m:
+        return None
+    return m.group(1), *(int(x) for x in m.groups()[1:])
 
 
 def shell_switches(rows: dict[str, dict], state: dict) -> list[str]:
@@ -352,6 +373,10 @@ def selftest() -> int:
     assert rows["pro-league"]["note"] == ["switched from old shell"], rows["pro-league"]
     assert state["pro-league"] == "new shell"
     assert shell_switches(rows, state) == []
+    # a shot map the site blocked is pending while the match is fresh, a failure once it is old
+    assert shot_summary("  SUMMARY league=serie-a needed=3 fetched=1 shots=26 failed=0 queued=2 stale=0") == ("serie-a", 3, 1, 26, 0, 2, 0)
+    assert shot_summary("  SUMMARY league=serie-a needed=3 fetched=1 shots=26 failed=0 queued=2 stale=2") == ("serie-a", 3, 1, 26, 0, 2, 2)
+    assert shot_summary("not a summary line") is None
     import tempfile
 
     with tempfile.TemporaryDirectory() as td:

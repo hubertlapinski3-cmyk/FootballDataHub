@@ -53,7 +53,10 @@ Every Tuesday the app offers a weekly update that fetches the weekend matches. T
 1. `scripts/ingest_leagues.py` per league with the installed Chrome. A league with no raw file yet gets the
    whole-season backfill walk (`--backfill`); the rest only fetch the matches they are missing.
 2. `scripts/sofascore_prefetch.py` warms the SofaScore shot maps (x, y, xG, xGOT) for every match whose
-   WhoScored page ships no events.
+   WhoScored page ships no events. One warmed page does every same-origin call, the fixture is resolved from
+   the cached team feeds before the search endpoint is asked, and a 403 backs off (30 s, 2 m, 10 m) before
+   the match is queued in `state.json` — retried by the next run, counted as *pending* rather than failed
+   until the match is three days old.
 3. `matchhub ingest` turns the raw files into packets, the catalog and the scouting indexes — incrementally:
    matches that already have a packet are skipped.
 
@@ -70,7 +73,7 @@ Logs live in `~/Library/Logs/DataHub/`: `daily-YYYY-MM-DD.log` (every step, full
 `summary-YYYY-MM-DD.json` (the per-league table), `history.jsonl` (one line per run), `state.json` (the
 shell each league served last) and `launchd.out|err.log`. The run prints, per league, matches fetched,
 scheduled (not played yet), failed, the shell the pages served (old `matchCentreData` or the new
-`incidents` page) and the shots merged from SofaScore. It exits non-zero and raises a macOS notification
+`incidents` page), the shots merged from SofaScore and the shot maps still pending. It exits non-zero and raises a macOS notification
 when a league fails or starts serving a different shell — the one change that empties boards silently.
 
 The app does not need a restart after a run: it stats `catalog.json` every couple of seconds and reloads
