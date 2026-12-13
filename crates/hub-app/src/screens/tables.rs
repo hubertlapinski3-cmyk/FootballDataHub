@@ -145,17 +145,20 @@ impl App {
                 let season = self.data.season();
                 let mut rows = tables::table(&t.rows, &season, slug, pv.idx());
                 let rank: std::collections::HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.team.clone(), i + 1)).collect();
-                if self.data.t_sort != usize::MAX {
+                let box_only = rows.iter().all(|r| !r.has_events());
+                // a column whose every cell would read a dash is hidden, not drawn: eight box columns always,
+                // the five event columns only when some club in this season has event data
+                let visible: Vec<usize> = (0..tables::COLUMNS.len()).filter(|k| *k < 8 || !box_only).collect();
+                if self.data.t_sort != usize::MAX && visible.contains(&self.data.t_sort) {
                     tables::sort(&mut rows, self.data.t_sort, self.data.t_desc);
                 }
-                let box_only = rows.iter().all(|r| !r.has_events());
-                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data (—)".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) })).font(body(12.0)).color(TEXT_SECONDARY));
+                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data, so their columns are hidden".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) })).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(6.0);
                 if rows.is_empty() {
                     ui.label(RichText::new("No matches of this competition in this season yet").font(body(13.0)).color(TEXT_SECONDARY));
                     return;
                 }
-                let total_w = RANK_W + CLUB_W + COL_W * tables::COLUMNS.len() as f32;
+                let total_w = RANK_W + CLUB_W + COL_W * visible.len() as f32;
                 let mut open: Option<String> = None;
                 ScrollArea::horizontal().id_salt("table_x").auto_shrink([false, true]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -164,7 +167,8 @@ impl App {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
                         let (r, _) = ui.allocate_exact_size(Vec2::new(RANK_W + CLUB_W, 40.0), Sense::hover());
                         ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, "Club", semi(12.0), TEXT_SECONDARY);
-                        for (k, name) in tables::COLUMNS.iter().enumerate() {
+                        for k in visible.iter().copied() {
+                            let name = tables::COLUMNS[k];
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(COL_W, 40.0), Sense::click());
                             let on = self.data.t_sort == k;
                             let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
@@ -195,8 +199,8 @@ impl App {
                         self.club_crest_in(&mut cui, &row.team, matchhub::crests::country_of_slug(slug), 24.0);
                         let g = super::one_line(ui, &row.team, semi(14.5), TEXT_PRIMARY, CLUB_W - 44.0);
                         p.galley(egui::pos2(r.left() + RANK_W + 36.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
-                        for k in 0..tables::COLUMNS.len() {
-                            let x = r.left() + RANK_W + CLUB_W + COL_W * (k as f32 + 1.0) - 8.0;
+                        for (pos, k) in visible.iter().copied().enumerate() {
+                            let x = r.left() + RANK_W + CLUB_W + COL_W * (pos as f32 + 1.0) - 8.0;
                             let (txt, col) = match k {
                                 8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
                                 6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),

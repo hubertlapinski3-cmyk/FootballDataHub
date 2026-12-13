@@ -316,7 +316,8 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(84.0, 48.0));
+        // ink on paper in both themes: the pill sits on a cream card, so a cream label would vanish
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(TEXT_PRIMARY)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, TEXT_PRIMARY)).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }

@@ -316,6 +316,8 @@ fn main() {
     h.shot(&o("16_home_leagues.png"), 1100.0);
     h.app.data.league = 0;
     // pulled feeds: upcoming fixtures of the sample clubs, Premier League difficulty, and a few unavailable players
+    // a real catalog may carry no team rows: then these two blocks are skipped instead of panicking
+    if h.app.data.team_rows.is_some() && h.app.data.index.is_some() {
     {
         use matchhub::sources::{espn::Fixture, fpl::{FplData, FplFixture, FplPlayer}};
         let tm = h.app.data.team_rows.clone().unwrap();
@@ -464,6 +466,7 @@ fn main() {
         h.app.fantasy.swaps.clear();
         h.app.stack = vec![Screen::Home];
     }
+    }
     h.app.stack = vec![Screen::Home];
     h.shot(&o("28_home_upcoming.png"), 0.0);
     h.app.data.scout_on = true;
@@ -478,7 +481,8 @@ fn main() {
     h.app.data.s_role = 0;
     h.app.data.s_league = 0;
     h.app.data.scout_on = false;
-    let ix = h.app.data.index.clone().unwrap();
+    // a real catalog without a scouting index skips the Scout player and cross-league compare presets
+    if let Some(ix) = h.app.data.index.clone() {
     let pick = |league: &str| ix.players.iter().filter(|p| p.league == league && p.role == Some(matchhub::catalog::ScoutRole::FW) && p.minutes >= 270.0).max_by(|a, b| a.xg90().partial_cmp(&b.xg90()).unwrap()).unwrap().id;
     let (ek, pl) = (pick("ekstraklasa"), pick("premier-league"));
     h.app.stack = vec![Screen::Home, Screen::Players(sample), Screen::ScoutPlayer(ek)];
@@ -493,6 +497,7 @@ fn main() {
     h.app.compare.players_mode = false;
     h.app.compare.pl_left = None;
     h.app.compare.pl_right = None;
+    }
     // weekly update: due, running, finished; Champions League apart; both sources in Settings
     h.app.stack = vec![Screen::Home];
     h.shot(&o("20_home_weekly_due.png"), -5000.0);

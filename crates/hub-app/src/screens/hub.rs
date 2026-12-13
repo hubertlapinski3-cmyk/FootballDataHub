@@ -44,10 +44,13 @@ impl App {
                 ui.add_space(12.0);
                 let wide = self.class == crate::layout::Class::Wide;
                 let has_packet = self.hub_data.as_ref().map(|d| d.1.packet.is_some()).unwrap_or(false);
-                if wide && has_packet {
-                    let gap = 20.0;
-                    let right_w = 392.0;
-                    let left_w = (ui.available_width() - right_w - gap).max(420.0);
+                // two columns need room for both: a narrow Wide window stacks the same cards instead of
+                // pushing the right column off the edge
+                let avail = ui.available_width();
+                let right_w = (avail * 0.32).clamp(320.0, 392.0);
+                let gap = 20.0;
+                let left_w = avail - right_w - gap;
+                if wide && has_packet && left_w >= 560.0 {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
@@ -122,6 +125,7 @@ impl App {
     }
 
     /// Card 01: crests, the two names in their team colours, the score, and who scored when.
+    /// Narrow windows shrink the type and move the section chip to its own row, so both names survive.
     fn hub_header(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>) {
         let s = e.s.clone();
         let scope_chip = self.hub_section_chip(e);
@@ -130,34 +134,62 @@ impl App {
             let w = ui.available_width();
             ui.set_width(w);
             ui.spacing_mut().item_spacing.x = 0.0;
-            let score_w = 140.0;
-            let chip_w = scope_chip.as_ref().map(|c| (c.chars().count() as f32 * 6.4 + 34.0).min(230.0)).unwrap_or(0.0);
+            let narrow = w < 560.0;
+            let name_font = if narrow { head(20.0) } else { head(26.0) };
+            let score_w = ((s.score[0].to_string().len() + s.score[1].to_string().len()) as f32 * 13.0 + 42.0).clamp(88.0, 132.0);
+            let crest = if narrow { 26.0 } else { 34.0 };
+            let dot = if narrow { 8.0 } else { 10.0 };
+            // the chip only shares the row when there is room for it beside both names
+            let chip_text_w = scope_chip.as_ref().map(|c| c.chars().count() as f32 * 6.4 + 34.0).unwrap_or(0.0);
+            let chip_inline = scope_chip.is_some() && w >= 640.0 && (w - chip_text_w.min(w * 0.34) - score_w) * 0.5 >= 132.0;
+            let chip_w = if chip_inline { chip_text_w.min(w * 0.34) } else { 0.0 };
             let side_w = ((w - score_w - chip_w) * 0.5).max(0.0);
+            // a name that cannot fit even as its short form is truncated by the label, never cropped by the card
+            let name = |full: &str, short: &str| -> String {
+                if side_w >= 108.0 {
+                    full.to_string()
+                } else if short.is_empty() {
+                    full.to_string()
+                } else {
+                    short.to_string()
+                }
+            };
             ui.horizontal(|ui| {
-                seg(ui, side_w, 56.0, Layout::left_to_right(Align::Center), |ui| {
-                    dot10(ui, hc);
+                seg(ui, side_w, 52.0, Layout::left_to_right(Align::Center), |ui| {
+                    dot_n(ui, dot, hc);
                     ui.add_space(6.0);
-                    let chars = ((side_w - 92.0) / (head(26.0).size * 0.56)).clamp(6.0, 18.0) as usize;
-                    ui.add(egui::Label::new(RichText::new(fit(&s.home, &s.home_short, chars)).font(head(26.0)).color(hc)).truncate());
+                    ui.add(egui::Label::new(RichText::new(name(&s.home, &s.home_short)).font(name_font.clone()).color(hc)).truncate());
                     ui.add_space(6.0);
-                    self.crest(ui, m, 0, 34.0);
+                    self.crest(ui, m, 0, crest);
                 });
-                seg(ui, score_w, 56.0, Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(40.0)).color(TEXT_PRIMARY));
+                seg(ui, score_w, 52.0, Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(if narrow { 30.0 } else { 40.0 })).color(TEXT_PRIMARY));
                 });
-                seg(ui, side_w, 56.0, Layout::right_to_left(Align::Center), |ui| {
+                seg(ui, side_w, 52.0, Layout::right_to_left(Align::Center), |ui| {
                     // right-to-left, so the name goes in first: crest, dot, name on screen
-                    let chars = ((side_w - 92.0) / (head(26.0).size * 0.56)).clamp(6.0, 18.0) as usize;
-                    ui.add(egui::Label::new(RichText::new(fit(&s.away, &s.away_short, chars)).font(head(26.0)).color(ac)).truncate());
+                    ui.add(egui::Label::new(RichText::new(name(&s.away, &s.away_short)).font(name_font.clone()).color(ac)).truncate());
                     ui.add_space(6.0);
-                    dot10(ui, ac);
+                    dot_n(ui, dot, ac);
                     ui.add_space(6.0);
-                    self.crest(ui, m, 1, 34.0);
+                    self.crest(ui, m, 1, crest);
                 });
-                if let Some(c) = scope_chip.as_deref() {
-                    seg(ui, chip_w, 56.0, Layout::right_to_left(Align::Center), |ui| pill(ui, c));
+                if chip_inline {
+                    if let Some(c) = scope_chip.as_deref() {
+                        seg(ui, chip_w, 52.0, Layout::right_to_left(Align::Center), |ui| pill(ui, c));
+                    }
                 }
             });
+            if !chip_inline {
+                if let Some(c) = scope_chip.as_deref() {
+                    // its own row under the score, right aligned, so it can never be cut by the card edge
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let cw = (c.chars().count() as f32 * 6.4 + 34.0).min(w);
+                        ui.add_space((w - cw).max(0.0));
+                        pill(ui, c);
+                    });
+                }
+            }
             if !s.goals.is_empty() {
                 // the warm rule between the score and the scorers, the way the mockup sets it
                 ui.add_space(6.0);
@@ -186,24 +218,33 @@ impl App {
             let entries = s.teams[0].box_entries;
             let shots = s.teams[0].box_entries_shot;
             let show_funnel = entries > 0;
-            ui.horizontal_top(|ui| {
-                let text_w = if show_funnel { (w * 0.6).max(220.0) } else { w };
-                seg(ui, text_w, 0.0, Layout::top_down(Align::Min), |ui| {
-                    ui.label(RichText::new(&s.headline).font(head(26.0)).color(TEXT_PRIMARY));
+            let headline = |ui: &mut Ui, width: f32| {
+                seg(ui, width, 0.0, Layout::top_down(Align::Min), |ui| {
+                    ui.label(RichText::new(&s.headline).font(head(if width < 420.0 { 22.0 } else { 26.0 })).color(TEXT_PRIMARY));
                     ui.add_space(4.0);
                     ui.label(RichText::new("Box entry followed by a shot = shot later in the same possession").font(body(12.0)).color(TEXT_SECONDARY));
                 });
+            };
+            if show_funnel && w >= 620.0 {
+                ui.horizontal_top(|ui| {
+                    headline(ui, (w * 0.6).max(240.0));
+                    let fw = (w - (w * 0.6).max(240.0)).max(200.0);
+                    seg(ui, fw, 96.0, Layout::top_down(Align::Min), |ui| funnel(ui, entries, shots));
+                });
+            } else {
+                // narrow: the funnel gets its own full-width row under the headline
+                headline(ui, w);
                 if show_funnel {
-                    let fw = (w - text_w).max(120.0);
-                    seg(ui, fw, 96.0, Layout::top_down(Align::Min), |ui| {
-                        funnel(ui, entries, shots);
-                    });
+                    ui.add_space(10.0);
+                    seg(ui, w, 96.0, Layout::top_down(Align::Min), |ui| funnel(ui, entries, shots));
                 }
-            });
+            }
         });
     }
 
-    /// Card 03: the four split metrics, each two values over a proportional two-colour bar.
+    /// Card 03: the split metrics, each two values over a proportional two-colour bar.
+    /// The grid drops to two cards a row below 600 pt and stacks a card's two values when even that is tight,
+    /// so the numbers never share a line they cannot both fit on.
     fn hub_metrics(&mut self, ui: &mut Ui, m: usize, s: &library::Summary) {
         let pv = self.ppda_variant();
         let ppda = [s.ppda_for(pv, 0), s.ppda_for(pv, 1)];
@@ -219,45 +260,64 @@ impl App {
             items.push(("Possession", [Some(poss[0]), Some(poss[1])], Box::new(|v: f64| format!("{:.0}%", v * 100.0))));
         }
         let _ = m;
+        let w = ui.available_width();
         let gap = 12.0;
-        let n = items.len() as f32;
-        let cw = ((ui.available_width() - gap * (n - 1.0)) / n).max(96.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (label, vals, fmt) in &items {
-                seg(ui, cw, 0.0, Layout::top_down(Align::Min), |ui| {
-                    card(false).show(ui, |ui| {
-                        let iw = ui.available_width();
-                        ui.set_width(iw);
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(RichText::new(*label).font(semi(12.0)).color(TEXT_SECONDARY));
-                        ui.add_space(2.0);
-                        // the two values never touch: each owns half the card
-                        let half = iw * 0.5;
-                        let row = ui.horizontal(|ui| {
-                            seg(ui, half, 26.0, Layout::left_to_right(Align::Center), |ui| {
-                                match vals[0] {
-                                    Some(v) => ui.label(RichText::new(fmt(v)).font(head(22.0)).color(series_a())),
-                                    None => ui.label(RichText::new("–").font(head(22.0)).color(TEXT_MUTED)),
-                                };
-                            });
-                            seg(ui, iw - half, 26.0, Layout::right_to_left(Align::Center), |ui| {
-                                match vals[1] {
-                                    Some(v) => ui.label(RichText::new(fmt(v)).font(head(22.0)).color(series_b())),
-                                    None => ui.label(RichText::new("–").font(head(22.0)).color(TEXT_MUTED)),
-                                };
-                            });
-                        });
-                        let y = row.response.rect.center().y;
-                        ui.painter().line_segment([egui::pos2(row.response.rect.left() + half * 0.62, y), egui::pos2(row.response.rect.left() + half * 1.38, y)], Stroke::new(1.0, BORDER_SUBTLE));
-                        ui.add_space(8.0);
-                        let (br, _) = ui.allocate_exact_size(Vec2::new(iw, 7.0), Sense::hover());
-                        let (a, b) = (vals[0].unwrap_or(0.0).max(0.0), vals[1].unwrap_or(0.0).max(0.0));
-                        split_bar(ui, br, a, b);
-                    });
-                });
+        let cols = crate::layout::columns(w, 150.0, gap).clamp(1, 4);
+        let cw = crate::layout::column_w(w, cols, gap);
+        for (row_i, chunk) in items.chunks(cols).enumerate() {
+            if row_i > 0 {
+                ui.add_space(gap);
             }
-        });
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (label, vals, fmt) in chunk {
+                    seg(ui, cw, 0.0, Layout::top_down(Align::Min), |ui| {
+                        card(false).show(ui, |ui| {
+                            let iw = ui.available_width();
+                            ui.set_width(iw);
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.label(RichText::new(*label).font(semi(12.0)).color(TEXT_SECONDARY));
+                            ui.add_space(2.0);
+                            // measure the two values: they share a line only when both fit with the leader between
+                            let (t0, t1) = (vals[0].map(&fmt).unwrap_or_else(|| "–".into()), vals[1].map(&fmt).unwrap_or_else(|| "–".into()));
+                            let wid = |s: &str| ui.painter().layout_no_wrap(s.to_string(), head(22.0), TEXT_PRIMARY).size().x;
+                            let stacked = wid(&t0) + wid(&t1) + 16.0 > iw;
+                            let value = |ui: &mut Ui, v: Option<f64>, col: Color32, size: f32| {
+                                match v {
+                                    Some(v) => ui.label(RichText::new(fmt(v)).font(head(size)).color(col)),
+                                    None => ui.label(RichText::new("–").font(head(size)).color(TEXT_MUTED)),
+                                };
+                            };
+                            if stacked {
+                                // home over away: two lines, each one value wide
+                                value(ui, vals[0], series_a(), 20.0);
+                                value(ui, vals[1], series_b(), 20.0);
+                                ui.add_space(6.0);
+                            } else {
+                                let half = iw * 0.5;
+                                let row = ui.horizontal(|ui| {
+                                    seg(ui, half, 26.0, Layout::left_to_right(Align::Center), |ui| {
+                                        value(ui, vals[0], series_a(), 22.0);
+                                    });
+                                    seg(ui, iw - half, 26.0, Layout::right_to_left(Align::Center), |ui| {
+                                        value(ui, vals[1], series_b(), 22.0);
+                                    });
+                                });
+                                let y = row.response.rect.center().y;
+                                ui.painter().line_segment(
+                                    [egui::pos2(row.response.rect.left() + half * 0.62, y), egui::pos2(row.response.rect.left() + half * 1.38, y)],
+                                    Stroke::new(1.0, BORDER_SUBTLE),
+                                );
+                                ui.add_space(8.0);
+                            }
+                            let (br, _) = ui.allocate_exact_size(Vec2::new(iw, 7.0), Sense::hover());
+                            let (a, b) = (vals[0].unwrap_or(0.0).max(0.0), vals[1].unwrap_or(0.0).max(0.0));
+                            split_bar(ui, br, a, b);
+                        });
+                    });
+                }
+            });
+        }
     }
 
     /// Card 04: the momentum wave with the cumulative xG steps over it, goal markers, minute axis.
@@ -273,7 +333,8 @@ impl App {
             ui.set_width(w);
             ui.label(RichText::new("Momentum & xG Flow (90')").font(semi(13.0)).color(TEXT_SECONDARY));
             ui.add_space(8.0);
-            let (r, _) = ui.allocate_exact_size(Vec2::new(w, 208.0), Sense::hover());
+            let h = if w < 520.0 { 176.0 } else { 208.0 };
+            let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
             let p = ui.painter().clone();
             let axis = 22.0;
             let plot = Rect::from_min_max(r.min, egui::pos2(r.right(), r.bottom() - axis));
@@ -293,32 +354,44 @@ impl App {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(RichText::new("Top Players & Match Comparison").font(semi(13.0)).color(TEXT_SECONDARY));
             ui.add_space(10.0);
-            let act_w = 232.0;
-            let players_w = (w - act_w).max(180.0);
-            ui.horizontal_top(|ui| {
-                seg(ui, players_w, 0.0, Layout::top_down(Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        for (i, p) in best.iter().enumerate() {
-                            if i == 1 {
-                                ui.add_space(8.0);
-                                ui.label(RichText::new("vs").font(body(12.0)).color(TEXT_MUTED));
-                                ui.add_space(8.0);
-                            }
-                            match p {
-                                Some(p) => player_block(ui, p, if p.side == 0 { hc } else { ac }),
-                                None => {
-                                    ui.label(RichText::new("–").font(body(13.0)).color(TEXT_MUTED));
+            let narrow = w < 560.0;
+            if narrow {
+                // one player per line with the action under them: nothing shares a row it cannot fit on
+                for p in best.iter().flatten() {
+                    player_block(ui, p, if p.side == 0 { hc } else { ac });
+                    ui.add_space(6.0);
+                }
+                if cta(ui, "Open the match report →", true) {
+                    self.push(Screen::Report(m));
+                }
+            } else {
+                let act_w = 232.0;
+                let players_w = (w - act_w).max(240.0);
+                ui.horizontal_top(|ui| {
+                    seg(ui, players_w, 0.0, Layout::top_down(Align::Min), |ui| {
+                        ui.horizontal(|ui| {
+                            for (i, p) in best.iter().enumerate() {
+                                if i == 1 {
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new("vs").font(body(12.0)).color(TEXT_MUTED));
+                                    ui.add_space(8.0);
+                                }
+                                match p {
+                                    Some(p) => player_block(ui, p, if p.side == 0 { hc } else { ac }),
+                                    None => {
+                                        ui.label(RichText::new("–").font(body(13.0)).color(TEXT_MUTED));
+                                    }
                                 }
                             }
+                        });
+                    });
+                    seg(ui, w - players_w, 44.0, Layout::right_to_left(Align::Center), |ui| {
+                        if cta(ui, "Open the match report →", true) {
+                            self.push(Screen::Report(m));
                         }
                     });
                 });
-                seg(ui, w - players_w, 44.0, Layout::right_to_left(Align::Center), |ui| {
-                    if cta(ui, "Open the match report →", true) {
-                        self.push(Screen::Report(m));
-                    }
-                });
-            });
+            }
             // the footer: the two screens beside this one, and where the numbers came from
             ui.add_space(12.0);
             let (rule, _) = ui.allocate_exact_size(Vec2::new(w, 1.0), Sense::hover());
@@ -534,21 +607,13 @@ fn dot8(ui: &mut Ui, c: Color32) {
     ui.painter().circle_filled(r.center(), 4.0, c);
 }
 
-fn dot10(ui: &mut Ui, c: Color32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 5.0, c);
+fn dot_n(ui: &mut Ui, size: f32, c: Color32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(size + 4.0), Sense::hover());
+    ui.painter().circle_filled(r.center(), size * 0.5, c);
 }
 
+
 /// Names shrink to the space the row leaves: full, then the short form, then a cut with an ellipsis.
-fn fit(full: &str, short: &str, chars: usize) -> String {
-    if full.chars().count() <= chars {
-        return full.to_string();
-    }
-    if !short.is_empty() && short.chars().count() <= chars {
-        return short.to_string();
-    }
-    full.chars().take(chars.saturating_sub(1)).collect::<String>().trim_end().to_string() + "…"
-}
 
 /// Two values as one bar: the left share in team A's colour, the right share in team B's.
 fn split_bar(ui: &Ui, r: Rect, a: f64, b: f64) {
@@ -563,9 +628,14 @@ fn split_bar(ui: &Ui, r: Rect, a: f64, b: f64) {
 fn funnel(ui: &mut Ui, entries: usize, shots: usize) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 82.0), Sense::hover());
     let p = ui.painter().clone();
-    let w = r.width().min(180.0);
-    let gap = 46.0;
-    let band = Rect::from_min_size(egui::pos2(r.left() + 34.0, r.top() + 6.0), Vec2::new(w - 96.0, r.height() - 12.0));
+    // the wedge takes whatever width is left between the two labels, never squeezing below 90
+    let w = r.width();
+    // the left gutter holds "23 / Box entries" and the right one "17 shots / (55% conversion)": both labels
+    // are measured, so the wedge starts after the widest of them instead of under it
+    let entries_label = p.layout_no_wrap("Box entries".to_string(), body(11.0), TEXT_SECONDARY).size().x;
+    let shots_label = p.layout_no_wrap("(100% conversion)".to_string(), body(11.0), TEXT_SECONDARY).size().x;
+    let (gutter_l, gutter_r) = (entries_label.max(24.0) + 14.0, shots_label.max(56.0) + 14.0);
+    let band = Rect::from_min_size(egui::pos2(r.left() + gutter_l, r.top() + 6.0), Vec2::new((w - gutter_l - gutter_r).max(80.0), r.height() - 12.0));
     let conv = if entries > 0 { shots as f64 / entries as f64 } else { 0.0 };
     // two vertical bands, tall on the entry side and short on the shot side, joined by a mesh
     let left_h = band.height() * 0.9;
@@ -593,7 +663,6 @@ fn funnel(ui: &mut Ui, entries: usize, shots: usize) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     p.add(egui::Shape::mesh(mesh));
-    let _ = gap;
     let label = |x: f32, y: f32, t: String, col: Color32, font: egui::FontId, align: egui::Align2| {
         p.text(egui::pos2(x, y), align, t, font, col);
     };
