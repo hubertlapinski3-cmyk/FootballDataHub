@@ -28,6 +28,10 @@ impl App {
         ui.painter().rect_filled(panel, 20.0, BG_SURFACE);
         let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink(18.0)));
         pui.label(RichText::new("Inspector").font(head(22.0)).color(TEXT_PRIMARY));
+        let srcs = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.sources.join(" + ")).unwrap_or_default();
+        if !srcs.is_empty() {
+            pui.label(RichText::new(format!("Data: {srcs}")).font(body(12.0)).color(accent()));
+        }
         pui.add_space(6.0);
         ScrollArea::vertical().id_salt("inspector").show(&mut pui, |ui| {
             ui.set_width(panel.width() - 40.0);

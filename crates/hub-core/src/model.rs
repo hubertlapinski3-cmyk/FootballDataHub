@@ -188,6 +188,9 @@ pub struct Event {
     /// the colour of a `Kind::Card` event
     #[serde(default)]
     pub card: Option<CardKind>,
+    /// Feed this event came from: "whoscored" (default) or a merged source such as "sofascore".
+    #[serde(default)]
+    pub source: String,
 }
 
 impl Event {

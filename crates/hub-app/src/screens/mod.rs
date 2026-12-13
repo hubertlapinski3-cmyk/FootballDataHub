@@ -266,7 +266,10 @@ impl App {
         let maxw = width - 28.0;
         // both lines stay on one line each: a longer text ends in an ellipsis
         let title_g = one_line(ui, title, semi(14.0), TEXT_PRIMARY, maxw);
-        let badge_g = one_line(ui, badge, body(12.0), accent(), maxw);
+        // per-board provenance: which feeds the numbers on this board come from
+        let srcs = self.lib.entries.get(m).and_then(|e| e.s.boards.iter().find(|b| b.id == board)).map(|b| b.sources.join(" + ")).unwrap_or_default();
+        let badge = if srcs.is_empty() { badge.to_string() } else { format!("{badge} · {srcs}") };
+        let badge_g = one_line(ui, &badge, body(12.0), accent(), maxw);
         ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
         ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, accent());
         press_overlay(ui, &resp, 20.0, true);
@@ -577,7 +580,7 @@ pub fn boards_by_section(e: &Entry) -> Vec<(String, Vec<library::BoardMeta>)> {
     let order = ["Chances and goals", "Creation and progression", "Territory and defence", "Match state and simulation", "Context", "Players"];
     order
         .iter()
-        .map(|sec| (sec.to_string(), e.s.boards.iter().filter(|b| b.section == *sec && !b.id.starts_with("31_")).cloned().collect::<Vec<_>>()))
+        .map(|sec| (sec.to_string(), e.s.boards.iter().filter(|b| b.section == *sec && !b.id.starts_with("31_") && !b.empty).cloned().collect::<Vec<_>>()))
         .filter(|(_, v)| !v.is_empty())
         .collect()
 }

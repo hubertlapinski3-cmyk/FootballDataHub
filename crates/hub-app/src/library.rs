@@ -14,6 +14,12 @@ pub struct BoardMeta {
     pub how: String,
     pub width: f64,
     pub height: f64,
+    /// Feeds this board draws on, e.g. ["whoscored", "sofascore"].
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// No data for this board: the hub hides it instead of showing zeros.
+    #[serde(default)]
+    pub empty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -500,7 +506,7 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         xpts: [o.a.win.xpts_home, o.a.win.xpts_away],
         momentum: [o.a.momentum.home.iter().map(|v| *v as f32).collect(), o.a.momentum.away.iter().map(|v| *v as f32).collect()],
         goals,
-        boards: o.boards.iter().map(|b| BoardMeta { id: b.id.clone(), title: b.title.clone(), section: b.section.clone(), how: b.how.clone(), width: b.width, height: b.height }).collect(),
+        boards: o.boards.iter().map(|b| BoardMeta { id: b.id.clone(), title: b.title.clone(), section: b.section.clone(), how: b.how.clone(), width: b.width, height: b.height, sources: b.sources.clone(), empty: b.empty }).collect(),
         players,
         teams: [team_compare(&o.a, Side::Home), team_compare(&o.a, Side::Away)],
         built_at: chrono::Utc::now().to_rfc3339(),

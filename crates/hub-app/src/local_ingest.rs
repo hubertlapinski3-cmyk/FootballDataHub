@@ -70,7 +70,7 @@ pub fn status(root: &Path) -> Status {
 
 /// The command that fetches raw match files: program, arguments and the scraper's import path.
 pub fn fetch_command(root: &Path, scripts: &Path, backfill: bool) -> (PathBuf, Vec<String>, PathBuf) {
-    let mut args = vec![scripts.join("ingest_leagues.py").display().to_string(), "--out".into(), root.join("ingest").join("raw").display().to_string(), "--league".into(), "all".into(), "--channel".into(), "chrome".into()];
+    let mut args = vec![scripts.join("ingest_leagues.py").display().to_string(), "--out".into(), root.join("ingest").join("raw").display().to_string(), "--cache".into(), root.join("cache").display().to_string(), "--league".into(), "all".into(), "--channel".into(), "chrome".into()];
     if backfill {
         args.push("--backfill".into());
     }

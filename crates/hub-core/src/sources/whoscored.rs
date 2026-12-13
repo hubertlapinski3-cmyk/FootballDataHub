@@ -431,6 +431,7 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
             sequence: 0,
             related_player: e["relatedPlayerId"].as_u64(),
             card: if kind == Kind::Card { if has(&q, "SecondYellow") { Some(CardKind::SecondYellow) } else if has(&q, "Red") { Some(CardKind::Red) } else { Some(CardKind::Yellow) } } else { None },
+            source: "whoscored".into(),
         };
         match kind {
             Kind::Pass => {

@@ -145,6 +145,7 @@ fn infer_carries(m: &mut Match) {
                         sequence: 0,
                         related_player: None,
                         card: None,
+                source: "whoscored".into(),
                     });
                     next += 1;
                 }

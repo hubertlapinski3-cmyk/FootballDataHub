@@ -66,6 +66,89 @@ def stage_id_from_html(html: str):
     return m.group(1) if m else None
 
 
+def name_sim(a: str, b: str) -> float:
+    """Team-name similarity used to match a fixture across sources (same idea as hub-core's enrich)."""
+    def norm(x: str) -> str:
+        keep = "abcdefghijklmnopqrstuvwxyz "
+        x = "".join(c for c in x.lower() if c.isalnum() or c == " ").replace("  ", " ")
+        stop = {"fc", "cf", "afc", "sc", "ac", "bv", "club", "de", "the", "calcio", "ssc", "as", "rc", "cd", "ud"}
+        return " ".join(w for w in x.split() if w not in stop)
+    a, b = norm(a), norm(b)
+    if a == b:
+        return 1.0
+    if a and b and (a in b or b in a):
+        return 0.9
+    ta, tb = a.split(), b.split()
+    inter = sum(1 for w in ta if any(v == w or (len(v) > 4 and len(w) > 4 and (v.startswith(w) or w.startswith(v))) for v in tb))
+    return inter / max(len(ta), len(tb), 1)
+
+
+SOFA_FETCH = """async (u) => {
+  const r = await fetch(u, { headers: { 'Accept': 'application/json' } });
+  return r.status + '|' + await r.text();
+}"""
+
+
+def _sofa_json(page, url: str):
+    status, _, body = page.evaluate(SOFA_FETCH, url).partition("|")
+    if status != "200":
+        raise RuntimeError(f"sofa {url.split('api/v1/')[-1][:40]}: HTTP {status}")
+    return json.loads(body)
+
+
+def fetch_sofascore_shots(page, match: dict, cache_dir) -> str:
+    """SofaScore's shot map for a match the new shell ships no events for: x, y, xG and xGOT.
+
+    Written to <cache>/sofascore/match_<id>.json, where hub-core's enrichment merges it into the packet.
+    The page must be on the SofaScore origin (same-origin fetch)."""
+    out = pathlib.Path(cache_dir) / "sofascore"
+    out.mkdir(parents=True, exist_ok=True)
+    ws_id = str(match.get("matchId", ""))
+    path = out / f"match_{ws_id}.json"
+    if path.exists():
+        return "cached"
+    home, away = match["home"]["name"], match["away"]["name"]
+    date = match.get("startDate", "")
+    hit = None
+    for name in (home, away):
+        found = _sofa_json(page, f"https://www.sofascore.com/api/v1/search/all?q={name.replace(' ', '%20')}")
+        teams = [(r["entity"]["id"], r["entity"]["name"]) for r in found.get("results", []) if r.get("type") == "team"]
+        if not teams:
+            continue
+        tid = max(teams, key=lambda t: name_sim(t[1], name))[0]
+        evs = _sofa_json(page, f"https://www.sofascore.com/api/v1/team/{tid}/events/last/0").get("events", [])
+        for e in evs:
+            names = (e["homeTeam"]["name"], e["awayTeam"]["name"])
+            stamp = datetime.datetime.utcfromtimestamp(e.get("startTimestamp", 0)).date().isoformat()
+            if stamp == date and name_sim(names[0], home) + name_sim(names[1], away) >= 1.2:
+                hit = e
+                break
+        if hit:
+            break
+    if not hit:
+        return "no SofaScore fixture"
+    sm = _sofa_json(page, f"https://www.sofascore.com/api/v1/event/{hit['id']}/shotmap").get("shotmap", [])
+    shots = []
+    for s in sm:
+        pos = s.get("playerCoordinates") or {}
+        if "x" not in pos or "y" not in pos:
+            continue
+        shots.append({
+            "side": 0 if s.get("isHome") else 1,
+            "minute": int(s.get("time") or 0),
+            "player": (s.get("player") or {}).get("name", ""),
+            "x": round(100.0 - float(pos["x"]), 2),
+            "y": round(float(pos["y"]), 2),
+            "xg": s.get("xg"),
+            "xgot": s.get("xgot"),
+            "outcome": s.get("shotType") or s.get("incidentType") or "",
+        })
+    if not shots:
+        return "no SofaScore shots"
+    path.write_text(json.dumps({"source": "sofascore", "event": hit["id"], "shots": shots}))
+    return f"{len(shots)} shots"
+
+
 def parse_js_literal(text: str, i: int):
     """Parse one JS literal (array, string, number, bool, null) at text[i]; sparse slots become None."""
     while i < len(text) and text[i] in " \t\r\n":
@@ -483,6 +566,7 @@ def main() -> int:
     ap.add_argument("--league", default="all")
     ap.add_argument("--max-matches", type=int, default=0, help="stop after this many newly fetched matches (0 = no limit)")
     ap.add_argument("--backfill", action="store_true")
+    ap.add_argument("--cache", default="", help="cache folder for cross-source enrichment (default: <out>/../../cache)")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--channel", default="", help="use an installed browser instead of Playwright's own, e.g. chrome (a Mac with Chrome)")
     ap.add_argument("--headed", action="store_true", help="show the browser window (helps when the bot wall needs a human once)")
@@ -530,6 +614,8 @@ def main() -> int:
         print("nothing to fetch")
         return 0
     out = pathlib.Path(args.out)
+    cache_dir = pathlib.Path(args.cache) if args.cache else (out.parent.parent / "cache" if out.name == "raw" else pathlib.Path("work") / "cache")
+    sofa_page: list = [None]
     fetched, failed, scheduled, blocked_open = 0, 0, 0, 0
     with sync_playwright() as p:
         opts = {"channel": args.channel} if args.channel else {}
@@ -562,6 +648,16 @@ def main() -> int:
                         scheduled += 1
                         print(f"  {i}: scheduled (not played yet), skipped")
                         continue
+                    if data.get("dataLevel") == "incidents":
+                        # the page has no events: bring shots (x, y, xG) from SofaScore through the browser
+                        try:
+                            if sofa_page[0] is None:
+                                sofa_page[0] = ctx.new_page()
+                                sofa_page[0].goto("https://www.sofascore.com/", timeout=60_000, wait_until="domcontentloaded")
+                                sofa_page[0].wait_for_timeout(2000)
+                            print(f"  {i}: sofa {fetch_sofascore_shots(sofa_page[0], data, cache_dir)}")
+                        except Exception as e:
+                            print(f"  {i}: sofa failed: {e}", file=sys.stderr)
                     with gzip.open(d / f"{i}.json.gz", "wt", encoding="utf-8") as fh:
                         json.dump(data, fh, separators=(",", ":"))
                     fetched += 1

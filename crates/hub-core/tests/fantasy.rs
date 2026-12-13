@@ -14,7 +14,7 @@ fn team(name: &str, players: Vec<Player>) -> Team {
 }
 
 fn ev(id: u64, side: Side, player: u64, kind: Kind, ok: bool, x: f64, y: f64, end: Option<(f64, f64)>) -> Event {
-    Event { id, period: 1, minute: (id / 12) as u32, second: 0, t: id as f64 * 5.0, side, player: Some(player), kind, success: ok, x, y, end_x: end.map(|e| e.0), end_y: end.map(|e| e.1), restart: None, pass: None, shot: None, handling: None, inferred: false, related: None, possession: id as u32, sequence: id as u32, related_player: None, card: None }
+    Event { id, period: 1, minute: (id / 12) as u32, second: 0, t: id as f64 * 5.0, side, player: Some(player), kind, success: ok, x, y, end_x: end.map(|e| e.0), end_y: end.map(|e| e.1), restart: None, pass: None, shot: None, handling: None, inferred: false, related: None, possession: id as u32, sequence: id as u32, related_player: None, card: None, source: "whoscored".into() }
 }
 
 fn shot(id: u64, side: Side, player: u64, outcome: ShotOutcome, x: f64, y: f64, big: bool, penalty: bool) -> Event {

@@ -188,6 +188,7 @@ pub fn parse(meta: &Value, events: &Value, lineups: &Value) -> Result<Match> {
             sequence: 0,
             related_player: None,
             card: None,
+            source: "statsbomb".into(),
         };
         let ti = |k: usize| teams_idx(side, k);
         let _ = ti;

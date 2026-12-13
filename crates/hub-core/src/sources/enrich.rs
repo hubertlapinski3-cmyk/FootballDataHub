@@ -71,6 +71,91 @@ pub fn enrich(m: &mut Match, cache: &Path, online: bool) {
     if let Err(e) = fotmob(m, cache) {
         m.fallbacks.push(format!("FotMob unavailable: {e}"));
     }
+    // a page without an event stream (WhoScored's new shell) has no shots at all: take SofaScore's
+    // shot map, which the ingest script caches through the browser when the page is that shell.
+    if !m.events.iter().any(|e| e.kind == Kind::Shot) {
+        match merge_cached_shots(m, cache) {
+            Ok(n) if n > 0 => {
+                m.fallbacks.push(format!("SofaScore supplied {n} shots: the page carries no event stream"));
+                super::finalize(m, false);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Shots from `<cache>/sofascore/match_<id>.json` (written by scripts/ingest_leagues.py): x, y, xG, xGOT.
+pub fn merge_cached_shots(m: &mut Match, cache: &Path) -> Result<usize> {
+    let id = m.id.trim_start_matches("ws-");
+    let p = cache.join("sofascore").join(format!("match_{id}.json"));
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&p)?)?;
+    let shots = v["shots"].as_array().cloned().unwrap_or_default();
+    let mut n = 0;
+    for (i, s) in shots.iter().enumerate() {
+        let side = if s["side"].as_u64() == Some(0) { Side::Home } else { Side::Away };
+        let minute = s["minute"].as_u64().unwrap_or(0) as u32;
+        let name = s["player"].as_str().unwrap_or("");
+        let team = &m.teams[side.idx()];
+        let player = team
+            .players
+            .iter()
+            .max_by(|a, b| name_sim(&a.name, name).partial_cmp(&name_sim(&b.name, name)).unwrap())
+            .filter(|p| name_sim(&p.name, name) > 0.35)
+            .map(|p| p.id);
+        let outcome = match s["outcome"].as_str().unwrap_or("") {
+            "goal" => ShotOutcome::Goal,
+            "save" => ShotOutcome::Saved,
+            "post" => ShotOutcome::Woodwork,
+            "block" => ShotOutcome::Blocked,
+            _ => ShotOutcome::OffTarget,
+        };
+        m.events.push(Event {
+            id: 9_000_000 + i as u64,
+            period: if minute <= 45 { 1 } else { 2 },
+            minute,
+            second: 0,
+            t: minute as f64 * 60.0,
+            side,
+            player,
+            kind: Kind::Shot,
+            success: outcome == ShotOutcome::Goal,
+            x: s["x"].as_f64().unwrap_or(0.0) * PITCH_L / 100.0,
+            y: s["y"].as_f64().unwrap_or(0.0) * PITCH_W / 100.0,
+            end_x: None,
+            end_y: None,
+            restart: None,
+            pass: None,
+            shot: Some(ShotInfo {
+                outcome,
+                body: Body::Other,
+                first_time: false,
+                big_chance: false,
+                penalty: false,
+                own_goal: false,
+                direct_free_kick: false,
+                fast_break: false,
+                goal_u: None,
+                goal_z: None,
+                assist_cross: false,
+                assist_through: false,
+                assist_cutback: false,
+                xg_ext: s["xg"].as_f64(),
+                xgot_ext: s["xgot"].as_f64(),
+                xg: 0.0,
+                psxg: None,
+            }),
+            handling: None,
+            inferred: false,
+            related: None,
+            possession: 0,
+            sequence: 0,
+            related_player: None,
+            card: None,
+            source: "sofascore".into(),
+        });
+        n += 1;
+    }
+    Ok(n)
 }
 
 fn date_compact(d: &str) -> String {
