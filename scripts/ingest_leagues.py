@@ -3,8 +3,9 @@
 Run on the self-hosted runner, where a real Chromium on a normal connection gets past the bot wall that
 blocks GitHub's own runners. For every league in scripts/leagues.json it
 
-  1. opens the tournament page and collects match ids (the page lists recent results; with --backfill it
-     also walks the monthly fixtures feed from the start of the season),
+  1. opens the stage's Fixtures page, collects the ids it lists and, with --backfill, calls the site's own
+     month feed (same origin, the page's own headers) from July of the season's first year; a blocked
+     month is logged and, if the feed stays blocked, the Fixtures page is walked month by month instead,
   2. fetches each id not yet in <out>/<league>/ with the pinned scraper, keeps only finished matches,
   3. saves matchCentreData as <out>/<league>/<match_id>.json.gz (the format `matchhub ingest` reads).
 
@@ -25,6 +26,29 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 FINISHED = ("FT", "AET", "PEN", "AP")
+BLOCK_MARKERS = (
+    "cloudflare",
+    "attention required",
+    "sorry, you have been blocked",
+    "incapsula",
+    "captcha",
+    "access denied",
+    "request unsuccessful",
+)
+
+# The month call the page itself makes: same origin, XHR, plain text, Fixtures page as referer.
+FEED_JS = """async ([u, headers]) => {
+  const r = await fetch(u, { headers, credentials: 'same-origin' });
+  return r.status + '|' + await r.text();
+}"""
+PREV_MONTH_JS = """() => {
+  const b = document.querySelector('#dayChangeBtn-prev');
+  if (!b) return false;
+  b.click();
+  return true;
+}"""
+MONTH_LABEL_JS = """() => document.querySelector('#toggleCalendar span')?.textContent?.trim() || ''"""
+
 
 
 def match_ids_from_html(html: str) -> list[str]:
@@ -40,6 +64,97 @@ def match_ids_from_html(html: str) -> list[str]:
 def stage_id_from_html(html: str):
     m = re.search(r"""(?i)["']?stageId["']?\s*[:=]\s*["']?(\d{3,8})""", html)
     return m.group(1) if m else None
+
+
+def backfill_start(start_year: int) -> datetime.date:
+    """Earliest month a season can open in: July of the season's first year (\"2026-27\" opens July 2026)."""
+    return datetime.date(start_year, 7, 1)
+
+
+def parse_feed_reply(reply: str) -> tuple:
+    """Split the page's fetch answer into (status, body); a bare body carries no status."""
+    status, _, body = (reply or "").partition("|")
+    return (int(status), body) if status.isdigit() and body else (None, reply or "")
+
+
+def blocked_reason(status, body: str):
+    """Why a feed answer is unusable, or None when it is the month JSON."""
+    text = (body or "").lower()
+    hit = next((m for m in BLOCK_MARKERS if m in text), None)
+    if status is not None and status != 200:
+        return f"HTTP {status}" + (f" ({hit})" if hit else "")
+    if hit:
+        return f"block page ({hit})"
+    return None
+
+
+def fixtures_url(league: dict) -> str:
+    """The Fixtures page of the same stage: the page the site's own month call comes from."""
+    if league.get("season_id") and league.get("stage_id"):
+        return (
+            f"https://www.whoscored.com/regions/{league['region_id']}/tournaments/{league['tournament_id']}"
+            f"/seasons/{league['season_id']}/stages/{league['stage_id']}/Fixtures"
+        )
+    url = league["url"].split("/show/")[0].rstrip("/")
+    return url if url.endswith("/Fixtures") else url + "/Fixtures"
+
+
+def feed_headers(referer: str, model_last_mode: str = "") -> dict:
+    """The headers of the site's own month call, including the model-last-mode token it sends."""
+    headers = {"X-Requested-With": "XMLHttpRequest", "Accept": "text/plain", "Referer": referer}
+    if model_last_mode:
+        headers["Model-Last-Mode"] = model_last_mode
+    return headers
+
+
+def watch_headers(page) -> dict:
+    """Records the model-last-mode token the page's own requests carry (observed, never invented)."""
+    seen: dict = {}
+
+    def keep(request):
+        value = request.headers.get("model-last-mode")
+        if value and "model-last-mode" not in seen:
+            seen["model-last-mode"] = value
+
+    page.on("request", keep)
+    return seen
+
+
+def dismiss_consent(page) -> bool:
+    """The consent sheet covers the calendar; accept it once so the month control can be clicked."""
+    for name in ("Accept all", "Accept", "I agree", "Agree", "Got it"):
+        try:
+            loc = page.get_by_role("button", name=re.compile(name, re.I))
+            if loc.count():
+                loc.first.click(timeout=2500)
+                page.wait_for_timeout(600)
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def discover_from_dom(page, url: str, have: list) -> list:
+    """Fallback for a blocked feed: open the Fixtures page and walk its month control backwards, reading
+    the Matches/<id> links the page renders (no feed request, so no bot wall to hit)."""
+    page.goto(url, timeout=60_000, wait_until="domcontentloaded")
+    page.wait_for_timeout(3000)
+    dismiss_consent(page)
+    out, last, turns = [], "", 0
+    while turns < 24:
+        turns += 1
+        label = page.evaluate(MONTH_LABEL_JS)
+        ids = [i for i in match_ids_from_html(page.content()) if i not in have and i not in out]
+        out += ids
+        print(f"  {label or 'fixtures page'}: {len(ids)} ids (dom)")
+        if label and label == last:
+            break
+        last = label
+        if not page.evaluate(PREV_MONTH_JS):
+            break
+        page.wait_for_timeout(2500)
+    return out
+
 
 
 def match_ids_from_feed(text: str) -> list[str]:
@@ -76,6 +191,26 @@ def selftest() -> int:
     assert months_since(datetime.date(2026, 8, 1), datetime.date(2026, 11, 26)) == ["202608", "202609", "202610", "202611"]
     assert months_since(datetime.date(2026, 11, 1), datetime.date(2027, 2, 3)) == ["202611", "202612", "202701", "202702"]
     assert is_finished({"elapsed": "FT"}) and is_finished({}) and not is_finished({"elapsed": "67"})
+    # backfill opens in July, so a season that starts before August is still covered
+    assert backfill_start(2026) == datetime.date(2026, 7, 1)
+    assert months_since(backfill_start(2026), datetime.date(2026, 12, 13))[0] == "202607"
+    assert "202607" in months_since(backfill_start(2026), datetime.date(2026, 12, 13))
+    # a feed answer carries its status, and a block page is never read as data
+    assert parse_feed_reply("200|[[1985677,1,'Friday, Aug 7 2026']]")[0] == 200
+    assert parse_feed_reply("200|[[1,2]]")[1] == "[[1,2]]"
+    assert parse_feed_reply("no pipe") == (None, "no pipe")
+    assert blocked_reason(403, "Sorry, you have been blocked") == "HTTP 403 (sorry, you have been blocked)"
+    assert blocked_reason(200, "<title>Attention Required! | Cloudflare</title>").startswith("block page")
+    assert blocked_reason(200, "[[1985677,1,'Friday, Aug 7 2026']]") is None
+    assert blocked_reason(200, "[]") is None
+    h = feed_headers("https://www.whoscored.com/x/Fixtures", "token=")
+    assert h["Accept"] == "text/plain" and h["Referer"].endswith("/Fixtures")
+    assert h["X-Requested-With"] == "XMLHttpRequest" and h["Model-Last-Mode"] == "token="
+    assert "Model-Last-Mode" not in feed_headers("https://www.whoscored.com/x/Fixtures")
+    # the Fixtures page of the same stage, whether or not the league file carries the stage ids
+    pro = {"region_id": 22, "tournament_id": 18, "season_id": 11160, "stage_id": 25564, "url": "x/show/y"}
+    assert fixtures_url(pro) == "https://www.whoscored.com/regions/22/tournaments/18/seasons/11160/stages/25564/Fixtures"
+    assert fixtures_url({"url": "https://www.whoscored.com/regions/252/tournaments/2/england-premier-league"}).endswith("/england-premier-league/Fixtures")
     cfg = json.loads((HERE / "leagues.json").read_text())
     assert len(cfg["leagues"]) == 10 and len({l["slug"] for l in cfg["leagues"]}) == 10
     assert [l["slug"] for l in cfg["leagues"]][-3:] == ["champions-league", "europa-league", "conference-league"]
@@ -92,25 +227,45 @@ def selftest() -> int:
     return 0
 
 
-def discover(page, league: dict, backfill: bool, season_start: datetime.date) -> list[str]:
-    page.goto(league["url"], timeout=60_000, wait_until="domcontentloaded")
+def discover(page, league: dict, months: list):
+    """Match ids from the Fixtures page and its own month feed; returns (ids, {month: block reason})."""
+    url = fixtures_url(league)
+    tokens = watch_headers(page)
+    page.goto(url, timeout=60_000, wait_until="domcontentloaded")
     page.wait_for_timeout(3000)
     html = page.content()
     ids = match_ids_from_html(html)
-    if backfill:
-        stage = league.get("stage_id") or stage_id_from_html(html)
-        if not stage:
-            print(f"  {league['slug']}: no stage id on the tournament page; backfill limited to the page's recent results", file=sys.stderr)
-        else:
-            for ym in months_since(season_start, datetime.date.today()):
-                url = f"/tournamentsfeed/{stage}/Fixtures/?d={ym}&isAggregate=false"
-                try:
-                    text = page.evaluate("async (u) => { const r = await fetch(u, {headers: {'X-Requested-With': 'XMLHttpRequest'}}); return await r.text(); }", url)
-                    ids += [i for i in match_ids_from_feed(text) if i not in ids]
-                except Exception as e:  # a missing month is not fatal
-                    print(f"  {league['slug']} {ym}: {e}", file=sys.stderr)
-                time.sleep(1.5)
-    return ids
+    stage = league.get("stage_id") or stage_id_from_html(html)
+    print(
+        f"  {league['slug']}: fixtures page {len(ids)} ids, "
+        f"model-last-mode {'seen' if tokens.get('model-last-mode') else 'absent'}"
+    )
+    blocked: dict = {}
+    if not months:
+        return ids, blocked
+    if not stage:
+        print(f"  {league['slug']}: no stage id on the Fixtures page; backfill limited to this month", file=sys.stderr)
+        return ids, blocked
+    headers = feed_headers(url, tokens.get("model-last-mode", ""))
+    for ym in months:
+        u = f"/tournamentsfeed/{stage}/Fixtures/?d={ym}&isAggregate=false"
+        try:
+            status, body = parse_feed_reply(page.evaluate(FEED_JS, [u, headers]))
+            why = blocked_reason(status, body)
+            if why:
+                blocked[ym] = why
+                print(f"  {league['slug']} {ym}: feed {why}", file=sys.stderr)
+                continue
+            month_ids = match_ids_from_feed(body)
+            new = [i for i in month_ids if i not in ids]
+            ids += new
+            print(f"  {league['slug']} {ym}: {len(month_ids)} ids (feed), {len(new)} new")
+        except Exception as e:  # a missing month is not fatal, but it is reported
+            blocked[ym] = str(e)
+            print(f"  {league['slug']} {ym}: feed error: {e}", file=sys.stderr)
+        time.sleep(1.5)
+    return ids, blocked
+
 
 
 def main() -> int:
@@ -148,7 +303,7 @@ def main() -> int:
 
     cfg = json.loads((HERE / "leagues.json").read_text())
     start_year = int(cfg["season"].split("-")[0])
-    season_start = datetime.date(start_year, 8, 1)
+    months = months_since(backfill_start(start_year), datetime.date.today())
     leagues = [l for l in cfg["leagues"] if args.league in ("all", l["slug"])]
     if not leagues:
         print(f"unknown league {args.league!r}", file=sys.stderr)
@@ -161,7 +316,7 @@ def main() -> int:
         print("nothing to fetch")
         return 0
     out = pathlib.Path(args.out)
-    fetched, failed = 0, 0
+    fetched, failed, scheduled, blocked_open = 0, 0, 0, 0
     with sync_playwright() as p:
         opts = {"channel": args.channel} if args.channel else {}
         browser = p.chromium.launch(headless=not args.headed, args=["--disable-blink-features=AutomationControlled"], **opts)
@@ -171,11 +326,23 @@ def main() -> int:
             d = out / lg["slug"]
             d.mkdir(parents=True, exist_ok=True)
             try:
-                ids = discover(page, lg, args.backfill, season_start)
+                ids, blocked = discover(page, lg, months if args.backfill else [])
             except Exception as e:
                 print(f"{lg['slug']}: discovery failed: {e}", file=sys.stderr)
                 failed += 1
                 continue
+            if blocked:
+                print(
+                    f"{lg['slug']}: {len(blocked)} month(s) blocked; reading the Fixtures page month by month",
+                    file=sys.stderr,
+                )
+                extra = discover_from_dom(page, fixtures_url(lg), ids)
+                ids += [i for i in extra if i not in ids]
+                if extra:
+                    blocked = {}  # the DOM walk recovered the months the feed refused
+                blocked_open += len(blocked)
+                if blocked:
+                    print(f"{lg['slug']}: still blocked: {', '.join(sorted(blocked))}", file=sys.stderr)
             new = [i for i in ids if not (d / f"{i}.json.gz").exists()]
             print(f"{lg['slug']}: {len(ids)} candidate ids, {len(new)} new")
             for i in new:
@@ -185,7 +352,8 @@ def main() -> int:
                     data = fetch_match(page, f"https://www.whoscored.com/Matches/{i}/Live")
                     data["matchId"] = int(i)
                     if not data.get("events") or not is_finished(data):
-                        print(f"  {i}: not finished or no events, skipped")
+                        scheduled += 1
+                        print(f"  {i}: scheduled (not played yet), skipped")
                         continue
                     with gzip.open(d / f"{i}.json.gz", "wt", encoding="utf-8") as fh:
                         json.dump(data, fh, separators=(",", ":"))
@@ -198,7 +366,10 @@ def main() -> int:
             if args.max_matches and fetched >= args.max_matches:
                 break
         browser.close()
-    print(f"fetched {fetched} new matches, {failed} failures")
+    print(f"fetched {fetched} new matches, {scheduled} scheduled, {failed} failures")
+    if blocked_open:
+        print(f"{blocked_open} month(s) blocked and not recovered", file=sys.stderr)
+        return 3
     # nothing new and failures only: let the workflow show it
     return 1 if fetched == 0 and failed > 0 else 0
 
