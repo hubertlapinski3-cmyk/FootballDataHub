@@ -1,75 +1,86 @@
-# Data Hub design system: Steel Sky
+# Data Hub design system: Warm Paper
 
-One cool slate ramp, one sky accent. Team colours are demoted to data: they appear as 8px dots, bars and chart series, never as text or chrome. No gradient and no texture appears anywhere.
+One paper theme. Cream surfaces, warm brown ink, a clay primary button and a sage second accent. There is no
+second, dark palette any more: the old "dark" and "light" token names both resolve to these values, so the
+screens that still pass a `dark` flag read the same colours. Team colours stay data: home is always blue, away
+always red, and they appear as dots, bars, chart series and match headers, never as a page tint. Corners are
+soft, every card carries a 1px warm hairline and a shadow soft enough to lift it off the canvas.
 
-Colour values live in two roots only: the `:root` block at the top of `crates/hub-app/src/style.rs` (app chrome) and the constants at the top of `crates/hub-core/src/theme.rs` (boards). Screens and board renderers hold no hex value. `crates/hub-app/tests/palette.rs` fails with file and line on a literal of a previous palette.
+Colour values live in two roots only: the `:root` block at the top of `crates/hub-app/src/style.rs` (app chrome)
+and the constants at the top of `crates/hub-core/src/theme.rs` (boards). Screens and board renderers hold no hex
+value. `crates/hub-app/tests/palette.rs` fails with file and line on a literal of a previous palette.
 
-## Tokens (dark)
+## Tokens
 
 | Token | Value | Use |
 |---|---|---|
-| BG_BASE | #0F172A | page canvas, even table rows, text on the accent |
-| BG_SIDEBAR | #162032 | navigation panel, windows and popups, odd table rows |
-| BG_SURFACE | #1E293B | cards, combo boxes, dropdowns, top bar, bar tracks |
-| BG_HOVER | #334155 | hover fills |
-| BG_SELECTED | computed | accent at 13% over BG_SURFACE (about #223C54), built by `blend`, no literal |
-| BORDER_SUBTLE | #334155 | every 1px stroke and divider |
-| TEXT_PRIMARY | #F1F5F9 | numbers, names, active text |
-| TEXT_SECONDARY | #94A3B8 | labels, definitions, muted copy |
-| TEXT_MUTED | #64748B | large text and labels only |
-| ACCENT / ACCENT_HOVER | #38BDF8 / #7DD3FC | primary buttons (text #0F172A), links, active chips, live badges |
-| SERIES_A | #38BDF8 | always LEFT: team A, left player |
-| SERIES_B | #F43F5E | always RIGHT: team B, right player |
-| SERIES_C / D / E | #A78BFA / #F59E0B / #2DD4BF | further chart series |
-| WIN / DRAW / LOSS | #4ADE80 / #94A3B8 / #E11D48 | badges on a 15% tint; win and loss differ in L* (about 79 vs 49) |
-| RATING_LOW / MID / HIGH | #E11D48 / #F59E0B / #4ADE80 | percentile and rating badges on a 15% tint |
+| BG_BASE | #F0EAD2 | page canvas, zebra rows, the paper behind a card |
+| BG_SURFACE | #F7F1DC | cards, popups, the top bar: paper one step lighter |
+| BG_SIDEBAR | #6C584C | navigation panel, windows, menus |
+| BG_HOVER | #DDE5B6 | hover fills, quiet selected fills |
+| BG_SELECTED | computed | `blend(BG_SIDEBAR, BG_BASE, 14)`, about #DED6BF: a chosen row, deeper paper than hover |
+| BORDER_SUBTLE | computed | `blend(BG_SIDEBAR, BG_BASE, 22)`: the 1px warm border on every card and divider |
+| TEXT_PRIMARY | #6C584C | numbers, names, headings, the sidebar's own surface colour |
+| TEXT_SECONDARY | computed | ink at 88% toward the canvas: labels, captions |
+| TEXT_MUTED | computed | ink at 76%: icons, units, disabled copy, never body copy |
+| ACCENT | #A98467 | the primary button, links, live badges |
+| ACCENT_2 | #ADC178 | the active nav row, the logo, badges |
+| ON_ACCENT / ON_PRIMARY / ON_ACCENT_2 | #F0EAD2 / #2B211A / #3F3128 | text on the destructive red, on the clay button, on the sage pill |
+| SIDEBAR_INK / SIDEBAR_INK2 | #F0EAD2 / computed | nav labels and section headings on the brown panel |
+| SERIES_A | #5B87B8 | always LEFT: home, team A, left player (blue) |
+| SERIES_B | #B8504E | always RIGHT: away, team B, right player (red) |
+| SERIES_C / D / E | #8C6A9E / #C08A3E / #5E8C7A | further chart series |
+| WIN / DRAW / LOSS | #4F6B2C / #8A6448 / #A83E3C | result chips and deltas |
+| RATING_LOW / MID / HIGH | #A83E3C / #9A6A24 / #4F6B2C | percentile and rating badges on a tint of themselves |
+| CARD_SHADOW | brown 8%, 2 down, 10 wide | cards only; nothing else casts |
 
-Zebra rows: BG_BASE and BG_SIDEBAR (`style::zebra`).
-
-## Tokens (light)
-
-LIGHT_BASE #F8FAFC, LIGHT_SIDEBAR #F1F5F9, LIGHT_SURFACE #E2E8F0, LIGHT_HOVER and LIGHT_BORDER #CBD5E1, LIGHT_TEXT #0F172A, LIGHT_TEXT2 #475569, LIGHT_MUTED #64748B, LIGHT_ACCENT #0284C7, LIGHT_SERIES_B #E11D48, LIGHT_SELECTED computed like the dark one. The Print token set (`PRINT_*`) is unchanged and not wired to the theme switch.
-
-Theme-aware accessors for the applied theme: `accent()`, `series_a()`, `series_b()`, `series(i)`, `selected()`, `is_dark()`.
-
-## Series convention
-
-One rule everywhere: index by position, never by name. Left, team A and the left player are SERIES_A; right, team B and the right player are SERIES_B. Compare bars, radar, header dots and the match header follow it. The boards drawn by hub-core still use each match's own team colours inside the chart (data colours); the board chrome around them uses the tokens.
+Every status colour is chosen to hold 3.5:1 on both creams and 3:1 on its own 15% tint; the rating scale is
+darker than a dark page would need, because the page behind it is light. Zebra rows: BG_BASE and BG_SURFACE
+(`style::zebra`). The theme-aware accessors (`accent()`, `series_a()`, `series_b()`, `series(i)`, `selected()`,
+`is_dark()`) still exist and all resolve to the paper values.
 
 ## Visuals mapping (egui)
 
-`style::visuals(dark)` builds the `egui::Visuals` of one theme. `style::apply_visuals` sets both the Dark and the Light theme every time with `set_visuals_of`, so egui never shows its defaults. No other file assigns surfaces to egui and nothing calls `ctx.set_visuals`. Radii are `CornerRadius::same(6)` (egui 0.37, `corner_radius` fields).
+`style::visuals(dark)` builds the `egui::Visuals`, and `style::apply_visuals` sets both the Dark and the Light
+theme every time with `set_visuals_of`, so egui never shows its defaults. Both branches now take the same paper
+values; no other file assigns surfaces to egui. Radii are `CornerRadius::same(6)` (egui 0.37,
+`corner_radius` fields).
 
-| egui field | Dark | Light |
-|---|---|---|
-| panel_fill | BG_BASE | LIGHT_BASE |
-| window_fill | BG_SIDEBAR | LIGHT_SIDEBAR |
-| extreme_bg_color, text_edit_bg_color | BG_SURFACE | LIGHT_SURFACE |
-| faint_bg_color, code_bg_color | BG_SURFACE | LIGHT_SURFACE |
-| window_stroke, widgets.*.bg_stroke | BORDER_SUBTLE | LIGHT_BORDER |
-| selection.bg_fill / stroke | accent at 22% / 1px accent | same, light accent |
-| hyperlink_color | ACCENT | LIGHT_ACCENT |
-| widgets.noninteractive | bg BG_BASE, weak bg BG_SURFACE, fg TEXT_SECONDARY | light equivalents |
-| widgets.inactive | bg BG_SURFACE, fg TEXT_PRIMARY | light equivalents |
-| widgets.hovered | bg BG_HOVER, 1px accent stroke | LIGHT_HOVER |
-| widgets.active | bg ACCENT, fg BG_BASE | LIGHT_ACCENT |
-| widgets.open | BG_SELECTED | LIGHT_SELECTED |
-| override_text_color | TEXT_PRIMARY | LIGHT_TEXT |
-| shadows | none | none |
+| egui field | Value |
+|---|---|
+| panel_fill | BG_BASE |
+| window_fill | BG_SIDEBAR |
+| extreme_bg_color, text_edit_bg_color | BG_SURFACE |
+| faint_bg_color, code_bg_color | BG_SURFACE |
+| window_stroke, widgets.*.bg_stroke | BORDER_SUBTLE |
+| selection.bg_fill / stroke | accent at 22% / 1px accent |
+| hyperlink_color | ACCENT |
+| widgets.noninteractive | bg BG_BASE, weak bg BG_SURFACE, fg TEXT_SECONDARY |
+| widgets.inactive | bg BG_SURFACE, fg TEXT_PRIMARY |
+| widgets.hovered | bg BG_HOVER, 1px accent stroke |
+| widgets.active | bg ACCENT, fg ON_PRIMARY |
+| widgets.open | BG_SELECTED |
+| override_text_color | TEXT_PRIMARY |
+| shadows | CARD_SHADOW on cards, none on widgets |
 
-The central panel frame (`App::frame`, `lib.rs`) is BG_BASE in dark and LIGHT_BASE in light.
+The central panel frame (`App::frame`, `lib.rs`) is BG_BASE.
 
 ## Components
 
-- Button, one style: accent fill, BG_BASE text, 6px radius (`style::cta`; `ghost` is the outlined variant for secondary actions).
-- Chip, one style: inactive BG_SURFACE fill, 1px border, TEXT_SECONDARY; active accent fill, bold dark text, no border.
-- Cards and stat chips: BG_SURFACE, 1px border, no shadow, no gradient.
-- Top bar: flat BG_SURFACE, 1px bottom border, TEXT_PRIMARY. The old gradient header band is deleted.
-- Tables: zebra rows, hover BG_HOVER, tabular digits; percentile badges use the rating scale on a 15% tint.
-- Compare rows: no dividers, no markers, no boxed definitions. A definition is TEXT_SECONDARY 11px text indented under its metric. Each row has one 6px BG_SURFACE pill track growing outward from the middle, SERIES_A left and SERIES_B right, a 2px canvas gap at the centre (`pill_bars`).
+- Button, one style: clay fill, deep-ink label (`ON_PRIMARY`, 4.6:1 on the clay; cream on it is only 2.8:1),
+  8px radius (`style::cta`; `ghost` is the outlined variant for secondary actions).
+- Chip, one style: inactive BG_SURFACE fill, 1px border, TEXT_SECONDARY; active sage fill with deep ink.
+- Cards: BG_SURFACE, 1px BORDER_SUBTLE, 12px radius, CARD_SHADOW, 20 of padding. Panels 16, controls 8.
+- Top bar: flat BG_SURFACE, 1px bottom border, TEXT_PRIMARY 26px. The hub's bar also carries the scope pill.
+- Inputs: BG_SURFACE fill, 1px warm hairline, pill radius, ink text, TEXT_MUTED hint.
+- Tables: zebra rows, hover BG_HOVER, tabular digits; percentile badges use the rating scale on a tint.
+- Compare rows: no dividers, no markers, no boxed definitions. A definition is TEXT_SECONDARY 11px text
+  indented under its metric. Each row has one 6px track growing outward from the middle, SERIES_A left and
+  SERIES_B right, a 2px canvas gap at the centre (`pill_bars`).
 - Team names and dropdowns: TEXT_PRIMARY, with an 8px solid series dot to the left of the name.
-- Selection: selected rows and the active sidebar item use BG_SELECTED with a 2px accent edge; hover stays BG_HOVER, so the two never read alike.
-- Crest fallback: a slate shield (BG_SURFACE) with an accent stroke and initials.
+- Selection: selected rows and the active sidebar item use BG_SELECTED (or ACCENT_2 in the sidebar) with a 2px
+  edge; hover stays BG_HOVER, so the two never read alike.
+- Crest fallback: a paper shield with a sage stroke and initials.
 
 ## Typography
 
@@ -83,7 +94,11 @@ Layouts follow the window width in points: Compact below 720 (bottom navigation)
 
 ## Boards
 
-Boards render on BG_BASE with BG_SURFACE panels and BORDER_SUBTLE pitch lines. Legends double as layer toggles; colour is never the only channel. Boards stay dark in the light theme.
+Boards are baked with the neutrals of a dark page (near-white ink, a slate pitch line, near-black shadows).
+The app draws every scene through `scene::on_paper`, which maps those neutrals onto the paper palette by
+lightness and passes anything with real colour through untouched: team colours, series and goal markers keep
+their hue. This is a display transform in the app's painter only, so no scene file, built match or board changes.
+Legends double as layer toggles; colour is never the only channel.
 
 ## Club crests
 
@@ -95,7 +110,11 @@ Boards keep the colours they were built with. `library::PALETTE_STAMP` (`steel-s
 
 ## Tests
 
-`style::palette_tests` asserts: TEXT_PRIMARY 7:1 on BG_BASE; TEXT_SECONDARY 4.5:1 on BG_BASE and BG_SURFACE; active chip text 4.5:1 on the accent; light TEXT2 4.5:1 on both light surfaces; win and loss at least 25 apart in L*; BG_SELECTED differs from BG_HOVER and carries TEXT_PRIMARY at 4.5:1; ratings 3:1 on BG_SURFACE. `tests/palette.rs` rejects every previous palette (blue-grey, emerald, violet, peacock) in `#hex`, `0x` and decimal r, g, b form.
+`style::palette_tests` asserts: ink 5:1 on both creams and secondary copy 4.2:1; muted 3:1; sidebar cream 5:1
+on the brown panel; the button label 4.5:1 on the clay, the sage pill's deep ink 4.5:1 on sage, cream on the
+destructive red 4.5:1; every status colour 3.5:1 on both creams and 3:1 on its own tint; win, loss and draw at
+least 40 apart in RGB distance; BG_SELECTED differs from BG_HOVER and carries ink at 4.5:1; SERIES_A is blue and
+SERIES_B red at 3:1 on the card. `tests/palette.rs` rejects every previous palette (blue-grey, emerald, violet, peacock) in `#hex`, `0x` and decimal r, g, b form.
 
 Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.gz` and `entity_players.tsv.gz` from the Reep register (release 2026-11-23.1, CC0, https://reep.football): canonical clubs and players with WhoScored, Transfermarkt, Opta, FotMob, SofaScore and Understat ids plus aliases. `hub-core/src/entities.rs` is the only resolver every feed goes through; ESPN ids and FPL ids are not in Reep, so FPL matches by Opta code and ESPN by name aliases. `fetch_crests.py` reads the same tables.
 

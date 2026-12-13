@@ -44,7 +44,13 @@ impl App {
         if self.class == crate::layout::Class::Compact {
             ScrollArea::horizontal().id_salt(("leagues", id)).auto_shrink([false, true]).show(ui, |ui| ui.horizontal(|ui| pills(ui)));
         } else {
-            ui.horizontal_wrapped(|ui| pills(ui));
+            // the strip wraps on the width the screen had before its table wide-typed the row
+            let w = ui.available_width();
+            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(w);
+                ui.set_max_width(w);
+                ui.horizontal_wrapped(|ui| pills(ui));
+            });
         }
         drop(pills);
         if let Some(i) = hit {
@@ -52,11 +58,12 @@ impl App {
         }
     }
 
-    /// `dark`: the screen is always Darkroom (Players, Scout); the Matches screen follows the theme.
-    fn search_box(ui: &mut Ui, text: &mut String, hint: &str, dark: bool) {
+    /// One field on every screen: paper with a warm hairline, ink for what is typed, muted for the hint.
+    /// The `dark` flag is kept so the call sites read as they did; there is no second palette any more.
+    fn search_box(ui: &mut Ui, text: &mut String, hint: &str, _dark: bool) {
         let w = ui.available_width();
-        let (fill, ink, muted) = if dark { (BG_SIDEBAR, TEXT_PRIMARY, TEXT_SECONDARY) } else { (LIGHT_HOVER, BG_BASE, LIGHT_TEXT2) };
-        egui::Frame::new().fill(fill).corner_radius(PILL_RADIUS).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
+        let (ink, muted) = (TEXT_PRIMARY, TEXT_MUTED);
+        egui::Frame::new().fill(BG_SURFACE).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(PILL_RADIUS).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
             ui.set_width(w - 32.0);
             ui.add_sized([w - 32.0, 48.0], egui::TextEdit::singleline(text).hint_text(RichText::new(hint).color(muted)).frame(egui::Frame::NONE).text_color(ink).font(body(15.0)).align(egui::Align2::LEFT_CENTER));
         });

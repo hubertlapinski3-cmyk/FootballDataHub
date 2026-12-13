@@ -1,6 +1,8 @@
 //! The eight screens of the Data Hub app.
 
 pub mod browse;
+mod hub;
+pub use hub::HubData;
 mod scout;
 mod fantasy;
 mod tables;
@@ -127,12 +129,14 @@ impl App {
 
     /// Sidebar of the computer layouts: brand, the five destinations, and the data status with the weekly update.
     pub fn sidebar(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
-        let (fill, line, idle, ink) = if dark { (BG_SIDEBAR, BORDER_SUBTLE, TEXT_SECONDARY, TEXT_PRIMARY) } else { (LIGHT_SIDEBAR, LIGHT_BORDER, LIGHT_TEXT2, LIGHT_TEXT) };
+        // the sidebar is the one brown surface: its words are cream, its hairline is the brown pulled darker
+        let (fill, line, idle, ink) = (BG_SIDEBAR, mix(BG_SIDEBAR, BG_BASE, 14), SIDEBAR_INK2, SIDEBAR_INK);
+        let _ = dark;
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
         // brand: the halftone motif and the name, on the same 4 grid as the rows below it
-        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, accent(), 0.9);
+        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, ACCENT_2, 0.9);
         ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
@@ -151,15 +155,16 @@ impl App {
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             let active = i == section;
             if active {
-                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, selected());
-                // the signature tick: line paint marking what is current
-                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() + 6.0, r.top() + 8.0), Vec2::new(2.0, r.height() - 16.0)), 1.0, accent());
+                // the active row is the one green surface in the app: sage, with ink on it
+                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, ACCENT_2);
+                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() + 6.0, r.top() + 8.0), Vec2::new(2.0, r.height() - 16.0)), 1.0, ON_ACCENT_2);
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, if dark { BG_HOVER } else { LIGHT_HOVER });
+                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, mix(SIDEBAR_INK, BG_SIDEBAR, 14));
             }
-            let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
+            let c = if active { ON_ACCENT_2 } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
-            ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, ink);
+            let label_col = if active { ON_ACCENT_2 } else { ink };
+            ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, label_col);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
                     self.go_home();
@@ -188,7 +193,7 @@ impl App {
             f.label(RichText::new("Pulling matches").font(bold(12.0)).color(accent()));
         } else if due {
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_ACCENT)).fill(accent()).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_PRIMARY)).fill(accent()).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
             f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(12.0)).color(ink));

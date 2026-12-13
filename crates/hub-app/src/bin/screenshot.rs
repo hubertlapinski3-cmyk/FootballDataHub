@@ -179,7 +179,10 @@ fn main() {
     let ctx = egui::Context::default();
     // the bundled multi-league fixture stands in for the published catalog and scouting index (no network)
     std::fs::create_dir_all(root.join("catalog")).unwrap();
-    std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
+    // a real catalog already on disk wins: the hub needs it to find the packet of a real match
+    if !root.join("catalog/catalog.json").exists() {
+        std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
+    }
     std::fs::write(root.join("catalog/team_matches.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches.json")).unwrap();
     std::fs::write(root.join("catalog/team_matches_history.json.gz"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches_history.json.gz")).unwrap();
     std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
@@ -221,7 +224,11 @@ fn main() {
     }
     let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, shot_h), ppp: 2.0 };
     let o = |n: &str| out.join(n).display().to_string();
-    let sample = h.app.lib.entries.iter().position(|e| e.s.source == "statsbomb").unwrap_or(0);
+    // SHOT_MATCH=<id prefix>: shoot that built match instead of the first one
+    let sample = match std::env::var("SHOT_MATCH") {
+        Ok(id) => h.app.lib.entries.iter().position(|e| e.s.id.starts_with(id.as_str())).unwrap_or(0),
+        Err(_) => h.app.lib.entries.iter().position(|e| e.s.source == "statsbomb").unwrap_or(0),
+    };
 
     // BOARDS=id1,id2: render those boards whole (viewer, tall window) and stop
     if let Ok(ids) = std::env::var("BOARDS") {
@@ -233,6 +240,13 @@ fn main() {
             h.app.viewer = hub_app::ViewerState::fresh(-10.0);
             h.shot(&o(&format!("board_{id}.png")), 0.0);
         }
+        return;
+    }
+    // SHOT_ONLY_HUB=1: just the match hub, for design checks against a real packet
+    if std::env::var("SHOT_ONLY_HUB").is_ok() {
+        h.app.stack = vec![Screen::Home, Screen::Hub(sample)];
+        h.shot(&o("3_hub.png"), 0.0);
+        h.shot(&o("3b_hub_scrolled.png"), 1500.0);
         return;
     }
     h.app.stack = vec![Screen::Onboarding];

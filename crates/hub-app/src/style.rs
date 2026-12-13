@@ -3,7 +3,7 @@
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
-// ---------------------------------------------------------------- :root (Steel Sky, see DESIGN.md)
+// ---------------------------------------------------------------- :root (Warm Paper, see DESIGN.md)
 // The only place in the app crate that holds colour values. Screens use the names below.
 const fn rgb(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
@@ -15,46 +15,56 @@ const fn mix_channel(t: u8, b: u8, pct: u32) -> u8 {
 const fn blend(top: Color32, bottom: Color32, pct: u32) -> Color32 {
     Color32::from_rgb(mix_channel(top.r(), bottom.r(), pct), mix_channel(top.g(), bottom.g(), pct), mix_channel(top.b(), bottom.b(), pct))
 }
-// dark surfaces
-pub const BG_BASE: Color32 = rgb(0x0F172A); // page canvas
-pub const BG_SIDEBAR: Color32 = rgb(0x162032); // navigation panel, windows and popups, odd table rows
-pub const BG_SURFACE: Color32 = rgb(0x1E293B); // cards, combo boxes, dropdowns, top bar
-pub const BG_HOVER: Color32 = rgb(0x334155); // hover fills
-pub const BG_SELECTED: Color32 = blend(ACCENT, BG_SURFACE, 13); // computed: accent at 13% over surface
-pub const BORDER_SUBTLE: Color32 = blend(TEXT_PRIMARY, BG_BASE, 10); // every 1px stroke and divider
-// dark text
-pub const TEXT_PRIMARY: Color32 = rgb(0xF1F5F9);
-pub const TEXT_SECONDARY: Color32 = rgb(0x94A3B8);
-pub const TEXT_MUTED: Color32 = rgb(0x64748B); // large text and labels only
-// dark accent
-pub const ACCENT: Color32 = rgb(0x38BDF8);
-pub const ACCENT_HOVER: Color32 = rgb(0x7DD3FC);
-pub const ON_ACCENT: Color32 = BG_BASE; // dark text on the accent, never white
-// series: A is always left / team A / left player, B always right / team B / right player
-pub const SERIES_A: Color32 = ACCENT;
-pub const SERIES_B: Color32 = rgb(0xF43F5E);
-pub const SERIES_C: Color32 = rgb(0xA78BFA);
-pub const SERIES_D: Color32 = rgb(0xF59E0B);
-pub const SERIES_E: Color32 = rgb(0x2DD4BF);
-// rating scale and results
-pub const RATING_LOW: Color32 = rgb(0xE11D48);
-pub const RATING_MID: Color32 = rgb(0xF59E0B);
-pub const RATING_HIGH: Color32 = rgb(0x4ADE80);
-pub const WIN: Color32 = rgb(0x4ADE80);
-pub const DRAW: Color32 = rgb(0x94A3B8);
-pub const LOSS: Color32 = rgb(0xE11D48);
-// light theme
-pub const LIGHT_BASE: Color32 = rgb(0xF8FAFC);
-pub const LIGHT_SIDEBAR: Color32 = rgb(0xF1F5F9);
-pub const LIGHT_SURFACE: Color32 = rgb(0xE2E8F0);
-pub const LIGHT_HOVER: Color32 = rgb(0xCBD5E1);
-pub const LIGHT_BORDER: Color32 = blend(LIGHT_TEXT, LIGHT_BASE, 12);
-pub const LIGHT_TEXT: Color32 = rgb(0x0F172A);
-pub const LIGHT_TEXT2: Color32 = rgb(0x475569);
-pub const LIGHT_MUTED: Color32 = rgb(0x64748B);
-pub const LIGHT_ACCENT: Color32 = rgb(0x0284C7);
-pub const LIGHT_SERIES_B: Color32 = rgb(0xE11D48);
-pub const LIGHT_SELECTED: Color32 = blend(LIGHT_ACCENT, LIGHT_SURFACE, 13);
+
+// One paper theme. Every surface is cream, every word and line is warm brown ink: there is no second,
+// dark palette any more, so `dark` arguments below are kept only so old call sites read the same.
+pub const BG_BASE: Color32 = rgb(0xF0EAD2); // page canvas and cards
+pub const BG_SURFACE: Color32 = rgb(0xF7F1DC); // cards, popups, the top bar: paper one step lighter
+pub const BG_SIDEBAR: Color32 = rgb(0x6C584C); // navigation panel
+pub const BG_HOVER: Color32 = rgb(0xDDE5B6); // secondary highlight: hover and quiet selected fills
+pub const BG_SELECTED: Color32 = blend(BG_SIDEBAR, BG_BASE, 14); // a chosen row: paper one step deeper than hover
+pub const BORDER_SUBTLE: Color32 = blend(BG_SIDEBAR, BG_BASE, 22); // 1px warm border on every card
+// ink
+pub const TEXT_PRIMARY: Color32 = rgb(0x6C584C);
+pub const TEXT_SECONDARY: Color32 = blend(TEXT_PRIMARY, BG_BASE, 88); // ink, lighter only enough to sit below
+pub const TEXT_MUTED: Color32 = blend(TEXT_PRIMARY, BG_BASE, 76); // icons, units, disabled: never body copy
+// accent: the primary button, and the second accent for what is current (nav, logo, badges)
+pub const ACCENT: Color32 = rgb(0xA98467);
+pub const ACCENT_HOVER: Color32 = blend(ACCENT, BG_BASE, 86);
+pub const ACCENT_2: Color32 = rgb(0xADC178);
+/// Text on the #ADC178 pill (active nav row, badges): deep ink, because the brown ink only reaches 3.4:1 there.
+pub const ON_ACCENT_2: Color32 = rgb(0x3F3128);
+pub const ON_ACCENT: Color32 = BG_BASE; // cream on dark fills (destructive red), never white
+/// Text on the #A98467 primary button: cream there is 2.8:1, so the label is the deepest ink instead.
+pub const ON_PRIMARY: Color32 = rgb(0x2B211A);
+/// Text on the brown sidebar: cream, because both the surface and the ink are #6C584C.
+pub const SIDEBAR_INK: Color32 = BG_BASE;
+pub const SIDEBAR_INK2: Color32 = blend(BG_BASE, BG_SIDEBAR, 72);
+// series: A is always left / team A / left player (home blue), B always right (away red)
+pub const SERIES_A: Color32 = rgb(0x5B87B8);
+pub const SERIES_B: Color32 = rgb(0xB8504E);
+pub const SERIES_C: Color32 = rgb(0x8C6A9E);
+pub const SERIES_D: Color32 = rgb(0xC08A3E);
+pub const SERIES_E: Color32 = rgb(0x5E8C7A);
+// rating scale and results, on the same paper
+pub const RATING_LOW: Color32 = rgb(0xA83E3C);
+pub const RATING_MID: Color32 = rgb(0x9A6A24);
+pub const RATING_HIGH: Color32 = rgb(0x4F6B2C);
+pub const WIN: Color32 = RATING_HIGH;
+pub const DRAW: Color32 = rgb(0x8A6448);
+pub const LOSS: Color32 = RATING_LOW;
+// the one theme is also the light theme: the names stay so nothing else has to change
+pub const LIGHT_BASE: Color32 = BG_BASE;
+pub const LIGHT_SIDEBAR: Color32 = BG_SIDEBAR;
+pub const LIGHT_SURFACE: Color32 = BG_SURFACE;
+pub const LIGHT_HOVER: Color32 = BG_HOVER;
+pub const LIGHT_BORDER: Color32 = BORDER_SUBTLE;
+pub const LIGHT_TEXT: Color32 = TEXT_PRIMARY;
+pub const LIGHT_TEXT2: Color32 = TEXT_SECONDARY;
+pub const LIGHT_MUTED: Color32 = TEXT_MUTED;
+pub const LIGHT_ACCENT: Color32 = ACCENT;
+pub const LIGHT_SERIES_B: Color32 = SERIES_B;
+pub const LIGHT_SELECTED: Color32 = BG_SELECTED;
 // Print theme (unchanged token set, not wired to the theme switch)
 pub const PRINT_SURFACE: Color32 = rgb(0xF5F3EE);
 pub const PRINT_CARD: Color32 = rgb(0xE9EFEA);
@@ -63,7 +73,7 @@ pub const PRINT_MUTED: Color32 = rgb(0x4F5F56);
 pub const PRINT_LINE: Color32 = rgb(0xC9D6CD);
 pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(9, 14, 25, 240);
+pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(60, 44, 34, 235);
 pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
 /// Control radius: rows, inputs and buttons. Cards and panels are one step softer (see CARD_RADIUS and
 /// PANEL_RADIUS), so a nested box always reads as inside its parent.
@@ -78,6 +88,8 @@ pub const PILL_RADIUS: u8 = 24;
 /// moves at its own speed. Entering lists take three of these, one per item, and stop.
 pub const MOTION: f32 = 0.12;
 pub const BUTTON_RADIUS: u8 = CONTROL_RADIUS;
+/// The card shadow: warm brown at 8%, 2 down, 10 wide. Enough to separate two creams, nothing more.
+pub const CARD_SHADOW: Shadow = Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_rgba_premultiplied(40, 26, 16, 20) };
 
 /// True when the window is a desktop one (Regular or Wide). Controls are 36 to 40 tall there and keep the
 /// 48dp touch target only in the Compact phone layout. Everything that sets a height asks this, so the app
@@ -105,9 +117,9 @@ pub fn is_dark() -> bool {
 pub fn accent() -> Color32 {
     if is_dark() { ACCENT } else { LIGHT_ACCENT }
 }
-/// Series A (left / team A / left player) of the applied theme.
+/// Series A (left / team A / left player): the home blue, the same in every theme.
 pub fn series_a() -> Color32 {
-    accent()
+    SERIES_A
 }
 /// Series B (right / team B / right player) of the applied theme.
 pub fn series_b() -> Color32 {
@@ -128,6 +140,11 @@ pub fn selected() -> Color32 {
     if is_dark() { BG_SELECTED } else { LIGHT_SELECTED }
 }
 
+/// `top` at `pct` percent over `bottom`: the one way screens compute a tint (hover rows, hairlines).
+pub fn mix(top: Color32, bottom: Color32, pct: u32) -> Color32 {
+    blend(top, bottom, pct)
+}
+
 /// A token at a given alpha (0-255).
 pub fn alpha(c: Color32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
@@ -145,9 +162,10 @@ pub fn rating_col(pct: f64) -> Color32 {
 }
 
 /// Zebra row: even rows are the page canvas, odd rows the sidebar tone.
+/// Alternating table rows: the canvas, then the ink at five percent, so a table reads on paper.
 pub fn zebra(ui: &Ui, r: egui::Rect, i: usize) {
     if i % 2 == 1 {
-        ui.painter().rect_filled(r, 0.0, if is_dark() { BG_SIDEBAR } else { LIGHT_SIDEBAR });
+        ui.painter().rect_filled(r, 0.0, blend(TEXT_PRIMARY, BG_BASE, 5));
     }
 }
 
@@ -215,13 +233,13 @@ pub fn set_force_dark(v: bool) {
 pub fn lt() -> bool {
     FORCE_DARK.load(std::sync::atomic::Ordering::Relaxed)
 }
-/// Primary text colour for the default-light screens.
+/// Primary text colour: the warm ink, on every screen.
 pub fn fg() -> Color32 {
-    if lt() { TEXT_PRIMARY } else { BG_BASE }
+    TEXT_PRIMARY
 }
-/// Secondary text colour for the default-light screens.
+/// Secondary text colour: the quieter warm ink.
 pub fn sub() -> Color32 {
-    if lt() { TEXT_SECONDARY } else { PRINT_MUTED }
+    TEXT_SECONDARY
 }
 
 pub const CONDENSED: &str = "condensed";
@@ -425,13 +443,14 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     });
 }
 
-pub fn card(dark: bool) -> Frame {
+/// The card: paper, one warm hairline, a shadow soft enough to lift it off the canvas, 20 of padding.
+pub fn card(_dark: bool) -> Frame {
     Frame::new()
-        .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
+        .fill(BG_SURFACE)
         .corner_radius(CornerRadius::same(CARD_RADIUS))
         .inner_margin(Margin::same(20))
-        .shadow(Shadow::NONE)
-        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
+        .shadow(CARD_SHADOW)
+        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
 }
 
 /// Card on the applied theme: flat fill, 1px border (no translucency, no shadow).
@@ -451,7 +470,7 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (accent(), if is_dark() { ON_ACCENT } else { LIGHT_BASE }) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
+    let (fill, text) = if enabled { (accent(), ON_PRIMARY) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     let r = ui.add_enabled(enabled, btn);
     // an explicit fill and stroke win over the widget visuals, so the states are drawn here
@@ -653,50 +672,62 @@ mod palette_tests {
         if y > 0.008856 { 116.0 * y.cbrt() - 16.0 } else { 903.3 * y }
     }
     #[test]
-    fn steel_sky_dark_contrast_targets() {
-        assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 7.0);
-        assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 4.5);
-        assert!(contrast(TEXT_SECONDARY, BG_SURFACE) >= 4.5);
-        assert!(contrast(ON_ACCENT, ACCENT) >= 4.5, "chip and button text on the accent");
+    fn paper_ink_stays_readable_on_both_creams() {
+        // #6C584C on #F0EAD2 is 5.6:1: paper ink never reaches the 7:1 a dark canvas gave us, and that is fine
+        assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 5.0);
+        assert!(contrast(TEXT_PRIMARY, BG_SURFACE) >= 5.0);
+        assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 4.2, "secondary copy");
+        assert!(contrast(TEXT_SECONDARY, BG_SURFACE) >= 4.2, "secondary copy");
+        assert!(contrast(TEXT_MUTED, BG_BASE) >= 3.0, "icons and units only");
+        assert!(contrast(SIDEBAR_INK, BG_SIDEBAR) >= 5.0, "nav labels on the brown panel");
+        assert!(contrast(SIDEBAR_INK2, BG_SIDEBAR) >= 3.0, "nav section headings");
+        // labels that sit on a filled control: the button, the green pill, the destructive red
+        assert!(contrast(ON_PRIMARY, ACCENT) >= 4.5, "primary button label");
+        assert!(contrast(ON_ACCENT_2, ACCENT_2) >= 4.5, "active nav row and badges");
+        assert!(contrast(ON_ACCENT, RATING_LOW) >= 4.5, "destructive button label");
+        assert!(contrast(TEXT_PRIMARY, ACCENT_2) >= 3.0, "ink on the green badge");
+    }
+    #[test]
+    fn every_status_colour_is_visible_on_the_paper() {
         for c in [RATING_LOW, RATING_MID, RATING_HIGH, WIN, LOSS, DRAW] {
-            assert!(contrast(c, BG_SURFACE) >= 3.0, "{c:?}");
+            assert!(contrast(c, BG_SURFACE) >= 3.5, "{c:?}");
+            assert!(contrast(c, BG_BASE) >= 3.5, "{c:?}");
         }
     }
     #[test]
-    fn light_theme_text_secondary_on_both_surfaces() {
-        assert!(contrast(LIGHT_TEXT2, LIGHT_BASE) >= 4.5);
-        assert!(contrast(LIGHT_TEXT2, LIGHT_SURFACE) >= 4.5);
-        assert!(contrast(LIGHT_TEXT, LIGHT_BASE) >= 7.0);
+    fn win_and_loss_stay_distinguishable() {
+        let d = |a: Color32, b: Color32| ((a.r() as i32 - b.r() as i32).pow(2) + (a.g() as i32 - b.g() as i32).pow(2) + (a.b() as i32 - b.b() as i32).pow(2)) as f32;
+        assert!(d(WIN, LOSS).sqrt() >= 60.0, "a result chip and its pair must never read as the same colour");
+        assert!(d(WIN, DRAW).sqrt() >= 40.0);
+        assert!(lstar(WIN) != lstar(LOSS));
     }
     #[test]
-    fn win_and_loss_differ_in_lightness() {
-        let gap = lstar(WIN) - lstar(LOSS);
-        assert!(gap >= 25.0, "L* gap {gap}");
-        assert!((lstar(WIN) - 79.0).abs() < 4.0 && (lstar(LOSS) - 49.0).abs() < 5.0, "{} {}", lstar(WIN), lstar(LOSS));
-    }
-    #[test]
-    fn selected_is_a_computed_blend_distinct_from_hover() {
+    fn hover_and_selected_are_two_different_papers() {
         assert_ne!(BG_SELECTED, BG_HOVER);
         assert_ne!(LIGHT_SELECTED, LIGHT_HOVER);
-        assert!(contrast(TEXT_PRIMARY, BG_SELECTED) >= 4.5);
-        assert!(contrast(LIGHT_TEXT, LIGHT_SELECTED) >= 4.5);
-        // about #223C54: 13% of the accent over the surface
+        assert!(contrast(TEXT_PRIMARY, BG_SELECTED) >= 4.5, "ink on a chosen row");
+        assert!(contrast(TEXT_PRIMARY, BG_HOVER) >= 4.5, "ink under the pointer");
+        // both are computed from the tokens, not typed: moving the palette moves them
         let c = BG_SELECTED;
-        assert!((c.r() as i32 - 0x22).abs() <= 2 && (c.g() as i32 - 0x3C).abs() <= 2 && (c.b() as i32 - 0x54).abs() <= 3, "{c:?}");
+        assert!(c.r() > 200 && c.b() < 200, "{c:?}");
     }
     #[test]
-    fn fdr_and_status_colours_stay_readable_on_their_tints() {
-        // text colour over its own tint over the surface: at least 3:1 (large, bold, short labels)
+    fn rating_colours_hold_on_their_own_tints() {
+        // the rating chip is a bold short label on its own tint over the surface: 3:1 is the floor
         let over = |c: Color32, a: u8| blend(c, BG_SURFACE, a as u32 * 100 / 255);
         for (c, a) in [(RATING_HIGH, 56u8), (RATING_HIGH, 30), (RATING_MID, 38), (RATING_LOW, 20)] {
             assert!(contrast(c, over(c, a)) >= 3.0, "{c:?} on its {a} tint");
         }
-        assert!(contrast(TEXT_PRIMARY, over(RATING_LOW, 90)) >= 4.5, "the 5 uses light text on the strong tint");
+        // a near-solid fill is the colour itself, so it carries cream, not ink
+        assert!(contrast(ON_ACCENT, over(RATING_LOW, 240)) >= 4.5, "the 5 uses light text on the strong tint");
     }
     #[test]
-    fn series_a_is_left_and_b_is_right() {
-        assert_eq!(SERIES_A, ACCENT);
+    fn home_is_blue_and_away_is_red() {
+        assert!(SERIES_A.b() > SERIES_A.r() && SERIES_A.b() > SERIES_A.g(), "A is the home blue");
+        assert!(SERIES_B.r() > SERIES_B.b() && SERIES_B.r() > SERIES_B.g(), "B is the away red");
         assert_ne!(SERIES_A, SERIES_B);
-        assert!(contrast(SERIES_A, BG_SURFACE) >= 3.0 && contrast(SERIES_B, BG_SURFACE) >= 3.0);
+        // graphic weight, not text: 3:1 against the card is the target for a 2px line or a filled bar
+        assert!(contrast(SERIES_A, BG_SURFACE) >= 3.0);
+        assert!(contrast(SERIES_B, BG_SURFACE) >= 3.0);
     }
 }

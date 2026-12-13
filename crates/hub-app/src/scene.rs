@@ -42,8 +42,29 @@ fn col(s: &str, o: f32) -> Option<Color32> {
     if s == "none" || s.is_empty() || s.starts_with("url(") {
         return None;
     }
-    let c = style::hex(s);
+    let c = on_paper(style::hex(s));
     Some(Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (o.clamp(0.0, 1.0) * 255.0) as u8))
+}
+
+/// The boards are baked with the neutrals of a dark page: near-white ink, a slate pitch line, near-black
+/// shadows. The app is one cream paper now, so every neutral is mapped onto the paper palette by lightness
+/// while anything with real colour (team colours, series, goals) is passed through untouched. This is a
+/// display transform only: no scene file, no built match and no board changes.
+fn on_paper(c: Color32) -> Color32 {
+    let chroma = c.r().max(c.g()).max(c.b()) as i32 - c.r().min(c.g()).min(c.b()) as i32;
+    if chroma >= 46 {
+        return c;
+    }
+    let lum = style::luminance(c);
+    if lum >= 0.5 {
+        TEXT_PRIMARY // the white ink of the dark page
+    } else if lum >= 0.28 {
+        TEXT_SECONDARY // captions and axis labels
+    } else if lum >= 0.08 {
+        mix(BG_SIDEBAR, BG_BASE, 45) // the slate pitch line and its frames
+    } else {
+        mix(BG_SIDEBAR, BG_BASE, 62) // shadows and the darkest rules
+    }
 }
 
 /// Boards sit on Darkroom: a saturated team colour that is too dark to read as text (crimson, navy) is

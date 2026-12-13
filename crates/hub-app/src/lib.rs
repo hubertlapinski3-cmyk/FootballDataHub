@@ -182,6 +182,8 @@ pub struct App {
     /// Why the last on-click build failed: shown on the Opening screen with Retry.
     pub build_error: Option<String>,
     pub report_cache: Option<(usize, std::sync::Arc<matchhub::narrative::Report>)>,
+    /// analysis.json + the packet of the match the hub is showing, loaded once per match
+    pub hub_data: Option<(usize, std::sync::Arc<crate::screens::HubData>)>,
     pub manifest_cache: Option<(usize, serde_json::Value)>,
     pub scenes: scene::SceneCache,
     /// time the current screen appeared (drives staggered entrance motion)
@@ -251,6 +253,7 @@ impl App {
             opening: None,
             build_error: None,
             report_cache: None,
+            hub_data: None,
             manifest_cache: None,
             scenes: Default::default(),
             screen_t0: 0.0,

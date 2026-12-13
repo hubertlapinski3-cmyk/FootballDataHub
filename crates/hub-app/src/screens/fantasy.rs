@@ -793,7 +793,7 @@ impl App {
                             remove = Some(p.id);
                         }
                         let on = self.fantasy.keep.stars.contains(&p.id);
-                        if ui.add(egui::Button::new(RichText::new("1.5x").font(semi(11.0)).color(if on { ON_ACCENT } else { fg() })).fill(if on { accent() } else { BG_SURFACE }).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("1.5x").font(semi(11.0)).color(if on { ON_PRIMARY } else { fg() })).fill(if on { accent() } else { BG_SURFACE }).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
                             star = Some(p.id);
                         }
                         ui.label(RichText::new(format!("{:.0}", score(p))).font(body(12.0)).color(sub()));
