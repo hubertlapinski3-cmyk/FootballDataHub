@@ -28,6 +28,18 @@ Run from source:
 cargo run --release -p hub-app --bin datahub
 ```
 
+A double-clickable launcher on this Mac, without the universal build and the DMG:
+
+```bash
+scripts/install_app.sh                  # build, then install ~/Desktop/Data Hub.app
+scripts/install_app.sh --to ~/Documents # somewhere else
+scripts/install_app.sh --no-build       # reuse the current target/release/datahub
+```
+
+The bundle holds a copy of the binary: re-run the script after a rebuild. It is ad-hoc signed, and nothing is
+loaded into launchd, so the app opens when you click it and stays quit when you quit it. Drag it to the Dock to
+keep it there.
+
 Layouts follow the window width in points: Compact below 720 (phone, bottom navigation), Regular 720 to 1119, Wide from 1120 (sidebar, two-pane screens, docked inspector). Tested sizes:
 
 | Mac | Native pixels | Default window (points) |
