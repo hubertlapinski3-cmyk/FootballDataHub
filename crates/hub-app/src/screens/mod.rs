@@ -159,7 +159,7 @@ impl App {
             }
             let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
-            ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(14.0) } else { body(14.0) }, ink);
+            ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, ink);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
                     self.go_home();
@@ -180,22 +180,22 @@ impl App {
         let last = self.last_weekly().map(|d| d.format("%a %-d %b").to_string());
         let due = self.weekly_due();
         // bottom_up: the last line is added first
-        f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(11.5)).color(idle));
+        f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(12.0)).color(idle));
         if t.running {
             f.add_space(4.0);
             f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
-            f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(11.5)).color(idle)).truncate());
+            f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(12.0)).color(idle)).truncate());
             f.label(RichText::new("Pulling matches").font(bold(12.0)).color(accent()));
         } else if due {
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(14.0)).color(ON_ACCENT)).fill(accent()).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
+            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_ACCENT)).fill(accent()).corner_radius(6).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
                 self.start_weekly(&ctx);
             }
-            f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(11.5)).color(ink));
+            f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(12.0)).color(ink));
             f.label(RichText::new("New weekend results").font(bold(12.0)).color(accent()));
         } else if let Some(l) = last {
             f.add_space(4.0);
-            f.label(RichText::new(format!("Last pull {l}")).font(body(11.5)).color(idle));
+            f.label(RichText::new(format!("Last pull {l}")).font(body(12.0)).color(idle));
         }
     }
 
@@ -267,7 +267,7 @@ impl App {
         let tx = rect.left() + 14.0;
         let maxw = width - 28.0;
         // both lines stay on one line each: a longer text ends in an ellipsis
-        let title_g = one_line(ui, title, semi(14.0), TEXT_PRIMARY, maxw);
+        let title_g = one_line(ui, title, semi(13.0), TEXT_PRIMARY, maxw);
         // per-board provenance: which feeds the numbers on this board come from
         let srcs = self.lib.entries.get(m).and_then(|e| e.s.boards.iter().find(|b| b.id == board)).map(|b| b.sources.join(" + ")).unwrap_or_default();
         let badge = if srcs.is_empty() { badge.to_string() } else { format!("{badge} · {srcs}") };
@@ -302,7 +302,7 @@ impl App {
         }
         p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), head(34.0), TEXT_PRIMARY);
         let tx = rect.left() + 14.0;
-        ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(14.0), TEXT_PRIMARY);
+        ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(13.0), TEXT_PRIMARY);
         ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), accent());
         press_overlay(ui, &resp, 20.0, true);
         resp
@@ -311,7 +311,7 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(14.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(if lt() { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if lt() { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }
@@ -391,10 +391,10 @@ impl App {
             ui.spacing_mut().item_spacing.x = 8.0;
             let w = ui.available_width();
             // names shrink to fit the side (full -> short -> code) so the row never widens the screen
-            let chars = (((w * 0.38 - 44.0) / (bold(14.0).size * 0.72)).floor() as usize).clamp(3, 12);
+            let chars = (((w * 0.38 - 44.0) / (bold(13.0).size * 0.72)).floor() as usize).clamp(3, 12);
             ui.allocate_ui_with_layout(Vec2::new(w * 0.38, 40.0), Layout::right_to_left(Align::Center), |ui| {
                 self.crest(ui, m, 0, 30.0);
-                ui.label(RichText::new(fit_name(&s.home, &s.home_short, chars)).font(bold(14.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(fit_name(&s.home, &s.home_short, chars)).font(bold(13.0)).color(TEXT_PRIMARY));
                 dot8(ui, hc);
             });
             ui.allocate_ui_with_layout(Vec2::new(w * 0.2, 40.0), Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
@@ -403,7 +403,7 @@ impl App {
             ui.allocate_ui_with_layout(Vec2::new(w * 0.38, 40.0), Layout::left_to_right(Align::Center), |ui| {
                 self.crest(ui, m, 1, 30.0);
                 dot8(ui, ac);
-                ui.label(RichText::new(fit_name(&s.away, &s.away_short, chars)).font(bold(14.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(fit_name(&s.away, &s.away_short, chars)).font(bold(13.0)).color(TEXT_PRIMARY));
             });
         });
         ui.horizontal_wrapped(|ui| {
@@ -469,7 +469,7 @@ impl App {
                 ui.label(RichText::new(if st.running { "Building" } else if st.step == "done" { "Saved match" } else { "Last build" }).font(bold(13.0)).color(if st.running { accent() } else { sub() }));
                 ui.label(RichText::new(step_text(&st.step, &st.detail)).font(body(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE }));
             });
-            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(14.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
+            if st.running && ui.add(egui::Button::new(RichText::new("Cancel").font(semi(13.0)).color(if dark { TEXT_PRIMARY } else { BG_BASE })).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, if dark { TEXT_PRIMARY } else { BG_BASE })).corner_radius(6).min_size(Vec2::new(96.0, 48.0))).clicked() {
                 matchhub::cancel::request();
             }
             let cur = STEPS.iter().position(|s| *s == st.step).unwrap_or(if st.step == "done" { STEPS.len() } else { 0 });

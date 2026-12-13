@@ -50,7 +50,7 @@ impl App {
             });
             ui.add_space(16.0);
             ui.label(RichText::new("How the win model works").font(head(22.0)).color(TEXT_PRIMARY));
-            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a forecast of any other kind, and every board lists the models, sources and fallbacks behind it.").font(body(14.5)).color(TEXT_SECONDARY));
+            ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a forecast of any other kind, and every board lists the models, sources and fallbacks behind it.").font(body(15.0)).color(TEXT_SECONDARY));
             ui.add_space(24.0);
             ui.vertical_centered_justified(|ui| {
                 if cta(ui, "Get started", true) {
@@ -101,7 +101,7 @@ impl App {
                     section_title(ui, "Saved pages to import", lt());
                     for f in imports.iter().take(6) {
                         let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-                        if ui.add(egui::Button::new(RichText::new(format!("⤓  {name}")).font(body(14.0))).min_size(Vec2::new(ui.available_width(), 48.0))).clicked() && !running {
+                        if ui.add(egui::Button::new(RichText::new(format!("⤓  {name}")).font(body(13.0))).min_size(Vec2::new(ui.available_width(), 48.0))).clicked() && !running {
                             self.open_on_done = true;
                             library::spawn_build(self.root.clone(), Source::WhoScored(f.display().to_string()), self.prefs.online(), self.prefs.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                         }
@@ -117,7 +117,7 @@ impl App {
                     let offline = !blocked && ["could not reach", "dns", "timed out", "network"].iter().any(|k| lower.contains(k));
                     card(lt()).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(if blocked { "The site blocked the request" } else if offline { "Could not reach the site" } else { "Build failed" }).font(bold(14.0)).color(if lt() { RATING_LOW } else { RATING_LOW }));
+                        ui.label(RichText::new(if blocked { "The site blocked the request" } else if offline { "Could not reach the site" } else { "Build failed" }).font(bold(13.0)).color(if lt() { RATING_LOW } else { RATING_LOW }));
                         ui.label(RichText::new(msg.chars().take(220).collect::<String>()).font(body(12.0)).color(sub()));
                         ui.horizontal(|ui| {
                             if ghost(ui, "Retry", lt()) && !running && !inp.trim().is_empty() {
@@ -320,7 +320,7 @@ impl App {
                 ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("No matches yet").font(head(26.0)).color(fg()));
-                    ui.label(RichText::new("Build a match from Home or open the sample to see its boards here").font(body(14.0)).color(sub()));
+                    ui.label(RichText::new("Build a match from Home or open the sample to see its boards here").font(body(13.0)).color(sub()));
                     ui.add_space(12.0);
                     if cta(ui, "Go to Home", true) {
                         self.go_home();
@@ -351,14 +351,14 @@ impl App {
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         // destructive: a second tap confirms, Cancel backs out
                                         if self.confirm_delete == Some(i) {
-                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(14.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
+                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(13.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(6).min_size(Vec2::new(0.0, 48.0))).clicked() {
                                                 del = Some(i);
                                                 self.confirm_delete = None;
                                             }
                                             if ghost(ui, "Cancel", lt()) {
                                                 self.confirm_delete = None;
                                             }
-                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(14.0)).color(if lt() { RATING_LOW } else { RATING_LOW })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
+                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(13.0)).color(if lt() { RATING_LOW } else { RATING_LOW })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
                                             self.confirm_delete = Some(i);
                                         }
                                     });
@@ -401,7 +401,7 @@ impl App {
             ScrollArea::vertical().id_salt("opening").show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.add_space(18.0);
-                ui.label(RichText::new(title).font(head(28.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(title).font(head(30.0)).color(TEXT_PRIMARY));
                 if !line.is_empty() {
                     ui.label(RichText::new(line).font(body(13.0)).color(TEXT_SECONDARY));
                 }
@@ -410,9 +410,9 @@ impl App {
                     Some(e) => {
                         card(true).show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new("This report could not be built").font(head(20.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new("This report could not be built").font(head(22.0)).color(TEXT_PRIMARY));
                             ui.add_space(6.0);
-                            ui.label(RichText::new(e.chars().take(600).collect::<String>()).font(body(13.5)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new(e.chars().take(600).collect::<String>()).font(body(13.0)).color(TEXT_SECONDARY));
                             ui.add_space(12.0);
                             if cta(ui, "Retry", true) {
                                 if let Some(m) = self.opening.clone() {
@@ -433,9 +433,9 @@ impl App {
                         let running = self.build.lock().unwrap().running;
                         card(true).show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(RichText::new(if running { "Building the report…" } else { "Waiting for the build…" }).font(head(20.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new(if running { "Building the report…" } else { "Waiting for the build…" }).font(head(22.0)).color(TEXT_PRIMARY));
                             ui.add_space(4.0);
-                            ui.label(RichText::new("The packet is on this Mac: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.5)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new("The packet is on this Mac: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.0)).color(TEXT_SECONDARY));
                             ui.add_space(10.0);
                             self.build_status(ui, true);
                         });
@@ -464,7 +464,7 @@ impl App {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
                 self.match_header(ui, m, "Full match");
                 ui.add_space(8.0);
-                ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(&e.s.headline).font(head(26.0)).color(TEXT_PRIMARY));
                 super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
                 ui.add_space(4.0);
                 self.momentum_strip(ui, m, 70.0);
@@ -529,7 +529,7 @@ impl App {
                         ui.set_width(left_w - 12.0);
                         self.match_header(ui, m, "Full match");
                         ui.add_space(8.0);
-                        ui.label(RichText::new(&e.s.headline).font(head(24.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(&e.s.headline).font(head(26.0)).color(TEXT_PRIMARY));
                         super::super::style::definition_chip(ui, "box entry followed by a shot = shot later in the same possession", true);
                         ui.add_space(4.0);
                         self.momentum_strip(ui, m, 90.0);
@@ -657,7 +657,7 @@ impl App {
                 ui.add_space(8.0);
                 for sec in &rep.sections {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(&sec.title).font(head(24.0)).color(fg()));
+                    ui.label(RichText::new(&sec.title).font(head(26.0)).color(fg()));
                     // section rule: the signature tick, line paint on a chalk hairline
                     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
                     ui.painter().line_segment([egui::pos2(r.left(), r.center().y), egui::pos2(r.right(), r.center().y)], Stroke::new(1.0, BORDER_SUBTLE));
@@ -747,7 +747,7 @@ impl App {
                                 ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), TEXT_PRIMARY);
                                 // text column takes what is left after the value; on narrow screens the value moves under the text
                                 let v = p.vaep;
-                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(head(18.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
+                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(head(19.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
                                 let reserve = 96.0 * text_scale_pct() as f32 / 100.0;
                                 let narrow = ui.available_width() - reserve < 170.0;
                                 let col_w = if narrow { ui.available_width() } else { ui.available_width() - reserve };
@@ -820,7 +820,7 @@ impl App {
                 ui.add_space(40.0);
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("Nothing to compare yet").font(head(26.0)).color(TEXT_PRIMARY));
-                    ui.label(RichText::new("Compare needs one built match: it lines up its two teams side by side").font(body(14.0)).color(TEXT_SECONDARY));
+                    ui.label(RichText::new("Compare needs one built match: it lines up its two teams side by side").font(body(13.0)).color(TEXT_SECONDARY));
                     ui.add_space(12.0);
                     if cta(ui, "Go to Home", true) {
                         self.go_home();
@@ -848,7 +848,7 @@ impl App {
                 }
                 if teams.len() < 2 && !self.compare.players_mode {
                     ui.add_space(24.0);
-                    ui.label(RichText::new("Match mode needs one built match: it lines up its two teams side by side").font(body(14.0)).color(TEXT_SECONDARY));
+                    ui.label(RichText::new("Match mode needs one built match: it lines up its two teams side by side").font(body(13.0)).color(TEXT_SECONDARY));
                     return;
                 }
                 if self.compare.players_mode {
@@ -1226,14 +1226,14 @@ impl App {
                     ("StatsBomb Open Data", "Training data for the in-house xG, PSxG, xT and VAEP models. Attributed on those boards."),
                     ("ClubElo · football-data.co.uk · Understat", "Context and calibration sources supported by the pipeline."),
                 ] {
-                    ui.label(RichText::new(n).font(semi(14.0)).color(fg()));
-                    ui.label(RichText::new(d).font(body(12.5)).color(sub()));
+                    ui.label(RichText::new(n).font(semi(13.0)).color(fg()));
+                    ui.label(RichText::new(d).font(body(12.0)).color(sub()));
                 }
                 section_title(ui, "Personal use", lt());
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let mut v = self.prefs.personal_fetch;
-                    if ui.checkbox(&mut v, RichText::new("Allow fetching from WhoScored, FotMob and SofaScore on this device").font(body(14.0))).changed() {
+                    if ui.checkbox(&mut v, RichText::new("Allow fetching from WhoScored, FotMob and SofaScore on this device").font(body(13.0))).changed() {
                         self.prefs.personal_fetch = v;
                         self.save_prefs();
                     }
@@ -1242,7 +1242,7 @@ impl App {
                 section_title(ui, "Scrape relay (GitHub Actions)", lt());
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("WhoScored blocks plain requests, so links are scraped by a headless browser in your repository's scrape-whoscored workflow (built on ricardoherediaj/football-analytics-tutorials). The app reads finished matches from the repo and, with a token, starts the run itself.").font(body(12.5)).color(sub()));
+                    ui.label(RichText::new("WhoScored blocks plain requests, so links are scraped by a headless browser in your repository's scrape-whoscored workflow (built on ricardoherediaj/football-analytics-tutorials). The app reads finished matches from the repo and, with a token, starts the run itself.").font(body(12.0)).color(sub()));
                     ui.label(RichText::new("Repository (owner/name)").font(semi(13.0)));
                     ui.horizontal_wrapped(|ui| {
                         let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
@@ -1307,7 +1307,7 @@ impl App {
                     ui.label(RichText::new("Per screen (overrides the choice above)").font(semi(13.0)).color(fg()));
                     for (key, name) in [("home", "Home"), ("matches", "Matches"), ("report", "Report"), ("settings", "Settings")] {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(name).font(body(14.0)).color(fg()));
+                            ui.label(RichText::new(name).font(body(13.0)).color(fg()));
                             let cur = self.prefs.screen_theme.get(key).cloned().unwrap_or_default();
                             for (v, label) in [("", "Auto"), ("light", "Light"), ("dark", "Dark")] {
                                 if chip(ui, label, cur == v, lt()) {
@@ -1340,7 +1340,7 @@ impl App {
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let mut v = self.prefs.reduced_motion;
-                    if ui.checkbox(&mut v, RichText::new("Reduce motion (no entrance animations on boards and lists)").font(body(14.0))).changed() {
+                    if ui.checkbox(&mut v, RichText::new("Reduce motion (no entrance animations on boards and lists)").font(body(13.0))).changed() {
                         self.prefs.reduced_motion = v;
                         self.save_prefs();
                     }
@@ -1381,7 +1381,7 @@ impl App {
                     }
                 }
                 section_title(ui, "Metric version log", lt());
-                ui.label(RichText::new(format!("App metric_version {}", matchhub::METRIC_VERSION)).font(body(12.5)));
+                ui.label(RichText::new(format!("App metric_version {}", matchhub::METRIC_VERSION)).font(body(12.0)));
                 for e in &self.lib.entries {
                     ui.label(RichText::new(format!("{} v {} · metric {} · built {}", e.s.home, e.s.away, e.s.metric_version, &e.s.built_at[..16.min(e.s.built_at.len())])).font(body(12.0)).color(sub()));
                 }

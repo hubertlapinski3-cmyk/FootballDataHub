@@ -76,10 +76,10 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     self.club_crest(ui, &f.home, 22.0);
-                    ui.label(RichText::new(&f.home).font(semi(14.0)).color(fg()));
+                    ui.label(RichText::new(&f.home).font(semi(13.0)).color(fg()));
                     ui.label(RichText::new("v").font(body(12.0)).color(sub()));
                     self.club_crest(ui, &f.away, 22.0);
-                    ui.label(RichText::new(&f.away).font(semi(14.0)).color(fg()));
+                    ui.label(RichText::new(&f.away).font(semi(13.0)).color(fg()));
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("{} · {}", kickoff_text(&f.kickoff), f.competition)).font(body(12.0)).color(sub()));

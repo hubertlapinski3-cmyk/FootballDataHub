@@ -84,7 +84,7 @@ fn tag(n: &Next) -> String {
 fn pos_pill(ui: &mut Ui, pos: Pos) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(38.0, 18.0), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(BUTTON_RADIUS), if is_dark() { BG_SIDEBAR } else { LIGHT_SIDEBAR });
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, pos.label(), semi(10.5), accent());
+    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, pos.label(), semi(11.0), accent());
 }
 
 impl App {
@@ -305,7 +305,7 @@ impl App {
             if self.fantasy.rated.is_empty() {
                 ui.add_space(12.0);
                 let msg = if running { "Reading the Bundesliga matches…".to_string() } else { err.unwrap_or_else(|| "No Bundesliga players yet".into()) };
-                ui.label(RichText::new(msg).font(body(14.0)).color(sub()));
+                ui.label(RichText::new(msg).font(body(13.0)).color(sub()));
                 return;
             }
             let wide = self.class != Class::Compact && ui.available_width() >= 1000.0;
@@ -459,7 +459,7 @@ impl App {
                             });
                         });
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(head(24.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(head(26.0)).color(TEXT_PRIMARY));
                             ui.add(egui::Label::new(RichText::new("projected points").font(body(12.0)).color(TEXT_SECONDARY)).truncate());
                         });
                         if let Some(n) = next.first() {
@@ -550,7 +550,7 @@ impl App {
                     pos_pill(&mut pill, p.pos);
                     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 52.0, r.center().y - 11.0), Vec2::splat(22.0))));
                     self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 22.0);
-                    let g = one_line(ui, &p.name, semi(14.0), TEXT_PRIMARY, cols[0].1 - 84.0);
+                    let g = one_line(ui, &p.name, semi(13.0), TEXT_PRIMARY, cols[0].1 - 84.0);
                     pt.galley(egui::pos2(x + 80.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                 }
                 x += cols[0].1;
@@ -560,7 +560,7 @@ impl App {
                     let mut nx = x + 8.0;
                     for n in next.iter().take(3) {
                         let t = format!("{}{}", if n.estimated { "~" } else { "" }, tag(n));
-                        let g = pt.layout_no_wrap(t, semi(10.5), TEXT_SECONDARY);
+                        let g = pt.layout_no_wrap(t, semi(11.0), TEXT_SECONDARY);
                         let w = g.size().x + 10.0;
                         let br = Rect::from_min_size(egui::pos2(nx, r.center().y - 9.0), Vec2::new(w, 18.0));
                         pt.rect_filled(br, CornerRadius::same(BUTTON_RADIUS), BG_SURFACE);
@@ -573,7 +573,7 @@ impl App {
                     x += cols[1].1;
                     ci = 2;
                 }
-                let num = |x: f32, w: f32, v: f64| pt.text(egui::pos2(x + w - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{v:.1}"), head(14.5), TEXT_PRIMARY);
+                let num = |x: f32, w: f32, v: f64| pt.text(egui::pos2(x + w - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{v:.1}"), head(15.0), TEXT_PRIMARY);
                 num(x, cols[ci].1, p.pts_90);
                 x += cols[ci].1;
                 ci += 1;
@@ -680,7 +680,7 @@ impl App {
             ui.horizontal(|ui| {
                 self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 32.0);
                 ui.vertical(|ui| {
-                    ui.add(egui::Label::new(RichText::new(&p.name).font(head(17.0)).color(fg())).truncate());
+                    ui.add(egui::Label::new(RichText::new(&p.name).font(head(15.0)).color(fg())).truncate());
                     ui.horizontal(|ui| {
                         pos_pill(ui, p.pos);
                         ui.label(RichText::new(format!("{} · {} matches · {:.0} min", p.team, p.matches, p.minutes)).font(body(12.0)).color(sub()));
@@ -688,10 +688,10 @@ impl App {
                 });
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(format!("{} points · {:.1} per 90 · floor {:.1} · ceiling {:.1}", p.total, p.pts_90, p.floor_pts_90, p.ceiling_pts_90)).font(body(12.5)).color(sub()));
+            ui.label(RichText::new(format!("{} points · {:.1} per 90 · floor {:.1} · ceiling {:.1}", p.total, p.pts_90, p.floor_pts_90, p.ceiling_pts_90)).font(body(12.0)).color(sub()));
             let cur = self.fantasy.keep.start.get(&p.id).copied().unwrap_or(100);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Start chance").font(body(12.5)).color(sub()));
+                ui.label(RichText::new("Start chance").font(body(12.0)).color(sub()));
                 egui::ComboBox::from_id_salt(("fantasy_start", p.id)).selected_text(fx::START_CHOICES.iter().find(|c| c.0 == cur).map(|c| format!("{}% {}", c.0, c.1)).unwrap_or_default()).width(130.0).show_ui(ui, |ui| {
                     for (pct, label) in fx::START_CHOICES {
                         if ui.selectable_label(cur == pct, format!("{pct}% {label}")).clicked() {
@@ -705,25 +705,25 @@ impl App {
                     }
                 });
                 if let Some(r) = self.fantasy.proj.get(p.id, 1) {
-                    ui.label(RichText::new(format!("xP {:.0}", r.expected_pts)).font(semi(12.5)).color(fg()));
+                    ui.label(RichText::new(format!("xP {:.0}", r.expected_pts)).font(semi(12.0)).color(fg()));
                 }
             });
             ui.add_space(8.0);
-            ui.label(RichText::new("Point sources").font(bold(12.5)).color(TEXT_SECONDARY));
+            ui.label(RichText::new("Point sources").font(bold(12.0)).color(TEXT_SECONDARY));
             let b = fx::breakdown(&p.tally, p.pos);
             let max = b.iter().map(|x| x.1.abs()).max().unwrap_or(1).max(1) as f32;
             for (panel, v) in b {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (lr, _) = ui.allocate_exact_size(Vec2::new(112.0, 20.0), Sense::hover());
-                    ui.painter().text(lr.left_center(), egui::Align2::LEFT_CENTER, panel.label(), body(12.5), sub());
+                    ui.painter().text(lr.left_center(), egui::Align2::LEFT_CENTER, panel.label(), body(12.0), sub());
                     let (tr, _) = ui.allocate_exact_size(Vec2::new((ui.available_width() - 48.0).max(40.0), 20.0), Sense::hover());
                     let track = Rect::from_center_size(tr.center(), Vec2::new(tr.width(), 6.0));
                     ui.painter().rect_filled(track, CornerRadius::same(3), BG_SURFACE);
                     let w = track.width() * v.abs() as f32 / max;
                     ui.painter().rect_filled(Rect::from_min_size(track.min, Vec2::new(w, 6.0)), CornerRadius::same(3), if panel == Panel::Deductions { RATING_LOW } else { TEXT_SECONDARY });
                     let (vr, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
-                    ui.painter().text(vr.right_center(), egui::Align2::RIGHT_CENTER, format!("{v:+}"), semi(12.5), fg());
+                    ui.painter().text(vr.right_center(), egui::Align2::RIGHT_CENTER, format!("{v:+}"), semi(12.0), fg());
                 });
             }
             // the rules behind the numbers, biggest first
@@ -758,7 +758,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.spacing_mut().interact_size.y = 22.0;
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new("Squad & Auto-11").font(bold(14.0)).color(accent()));
+            ui.label(RichText::new("Squad & Auto-11").font(bold(13.0)).color(accent()));
             ui.label(RichText::new(format!("{} of {} players · 2 GK, up to 6 DEF, 6 MID and 4 FOR, 3 per club at most", squad.len(), fx::SQUAD_SIZE)).font(body(12.0)).color(sub()));
             ui.horizontal_wrapped(|ui| {
                 if cta(ui, "Auto-Build Optimal Squad", true) {
@@ -946,13 +946,13 @@ impl App {
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
                             let code = format!("{}{code}", if pr.estimated { "~" } else { "" });
                             if compact {
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(14.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(11.0), TEXT_SECONDARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(15.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
                                 self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
                                 pt.text(egui::pos2(x + 26.0, r.center().y), egui::Align2::LEFT_CENTER, code, body(11.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(14.5), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(15.0), TEXT_PRIMARY);
                             }
                         }
                         None => {
@@ -961,7 +961,7 @@ impl App {
                     }
                     x += cw;
                 }
-                pt.text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{sum:.0}"), head(14.5), accent());
+                pt.text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{sum:.0}"), head(15.0), accent());
             }
             // the best eleven with Stars in each matchday
             let pool: Vec<fx::PoolPlayer> = squad.iter().map(|p| self.fantasy_pool_player(p)).collect();
@@ -972,9 +972,9 @@ impl App {
             let mut x = r.left() + cols[0].1;
             for (k, val) in v.iter().enumerate() {
                 x += cols[k + 1].1;
-                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), head(14.5), TEXT_PRIMARY);
+                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), head(15.0), TEXT_PRIMARY);
             }
-            ui.painter().text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), head(14.5), accent());
+            ui.painter().text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), head(15.0), accent());
         });
     }
 
@@ -997,7 +997,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.spacing_mut().interact_size.y = 22.0;
             ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(RichText::new("Transfer sandbox").font(bold(14.0)).color(accent()));
+            ui.label(RichText::new("Transfer sandbox").font(bold(13.0)).color(accent()));
             ui.horizontal(|ui| {
                 if chip(ui, &format!("Normal ({} per matchday)", fx::NORMAL_TRANSFER_LIMIT), !self.fantasy.wildcard, true) {
                     self.fantasy.wildcard = false;
@@ -1039,7 +1039,7 @@ impl App {
             });
             for (i, (o, n)) in self.fantasy.swaps.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} → {}", name(*o), name(*n))).font(semi(12.5)).color(fg()));
+                    ui.label(RichText::new(format!("{} → {}", name(*o), name(*n))).font(semi(12.0)).color(fg()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add(egui::Button::new(RichText::new("Drop").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
                             drop_at = Some(i);
@@ -1051,7 +1051,7 @@ impl App {
                 ui.add_space(4.0);
                 let c = if res.delta_xp >= 0.0 { RATING_HIGH } else { RATING_LOW };
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(head(24.0)).color(c));
+                    ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(head(26.0)).color(c));
                     ui.label(RichText::new("3-MD ΔxP").font(body(12.0)).color(sub()));
                 });
                 ui.label(RichText::new(format!("MD+1 {:+.0} · MD+2 {:+.0} · MD+3 {:+.0} · squad {:.1}M of {:.1}M", res.after[0] - res.before[0], res.after[1] - res.before[1], res.after[2] - res.before[2], res.value, budget)).font(body(12.0)).color(sub()));
@@ -1093,7 +1093,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.spacing_mut().interact_size.y = 20.0;
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new("Model Accuracy").font(bold(14.0)).color(accent()));
+            ui.label(RichText::new("Model Accuracy").font(bold(13.0)).color(accent()));
             if self.fantasy.cards.is_empty() {
                 ui.label(RichText::new("No scored matchday yet. The projections are saved before each kickoff and scored once the matches are in.").font(body(12.0)).color(sub()));
                 return;
@@ -1102,12 +1102,12 @@ impl App {
             let mae = self.fantasy.cards.iter().map(|c| c.mae).sum::<f64>() / n;
             let (hits, picks): (usize, usize) = self.fantasy.cards.iter().fold((0, 0), |a, c| (a.0 + c.star_hits, a.1 + c.star_picks));
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{mae:.1}")).font(head(24.0)).color(fg()));
+                ui.label(RichText::new(format!("{mae:.1}")).font(head(26.0)).color(fg()));
                 ui.add(egui::Label::new(RichText::new(format!("MAE · Stars {hits}/{picks} · {} matchdays", self.fantasy.cards.len())).font(body(12.0)).color(sub())).truncate());
             });
             for c in self.fantasy.cards.iter().take(3) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("Matchday {}", c.key)).font(semi(12.5)).color(fg()));
+                ui.label(RichText::new(format!("Matchday {}", c.key)).font(semi(12.0)).color(fg()));
                 ui.label(RichText::new(format!("MAE {:.1} · r {} · Stars {}/{} · best XI predicted {:.0}, actual {:.0}", c.mae, c.pearson.map(|r| format!("{r:.2}")).unwrap_or_else(|| "—".into()), c.star_hits, c.star_picks, c.xi_predicted, c.xi_actual)).font(body(12.0)).color(sub()));
                 let list = |v: &[(u64, f64)]| v.iter().map(|(id, d)| format!("{} {d:.0}", name(*id))).collect::<Vec<_>>().join(", ");
                 ui.add(egui::Label::new(RichText::new(format!("Over: {}", list(&c.over))).font(body(12.0)).color(sub())).truncate());

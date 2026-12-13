@@ -77,7 +77,7 @@ impl App {
                     ui.add(egui::Label::new(RichText::new(&meta.title).font(head(size)).color(TEXT_PRIMARY)).truncate());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if show_fill && ui.add(egui::Button::new(RichText::new(if self.viewer.zoom > 1.01 { "Fit" } else { "Fill" }).font(semi(14.0)).color(accent())).fill(Color32::TRANSPARENT).min_size(Vec2::splat(48.0))).clicked() {
+                    if show_fill && ui.add(egui::Button::new(RichText::new(if self.viewer.zoom > 1.01 { "Fit" } else { "Fill" }).font(semi(13.0)).color(accent())).fill(Color32::TRANSPARENT).min_size(Vec2::splat(48.0))).clicked() {
                         // ease to the new zoom (see the animation step below) instead of snapping
                         self.viewer.target_zoom = Some(if self.viewer.zoom > 1.01 { 1.0 } else { fill_zoom });
                         self.viewer.target_pan = Vec2::ZERO;
@@ -314,7 +314,7 @@ impl App {
         let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink(16.0)));
         su.add_space(12.0);
         su.horizontal(|ui| {
-            ui.label(RichText::new("Provenance").font(head(24.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("Provenance").font(head(26.0)).color(TEXT_PRIMARY));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if chip(ui, "Close", false, true) {
                     self.viewer.show_manifest = false;
@@ -334,7 +334,7 @@ impl App {
             };
             if !how.is_empty() {
                 ui.label(RichText::new("How to read").font(bold(12.0)).color(TEXT_SECONDARY));
-                ui.label(RichText::new(how).font(body(14.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(how).font(body(15.0)).color(TEXT_PRIMARY));
                 ui.label(RichText::new(if docked { "Scroll to zoom · click a mark for details" } else { "Pinch to zoom · tap a mark for details" }).font(body(12.0)).color(TEXT_MUTED));
                 ui.add_space(8.0);
             }

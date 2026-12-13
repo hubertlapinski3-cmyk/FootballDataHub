@@ -182,7 +182,7 @@ pub fn paint_status(p: &egui::Painter, left_center: egui::Pos2, status: &str, ch
         return 0.0;
     }
     let c = if status == "d" { RATING_MID } else { RATING_LOW };
-    let g = p.layout_no_wrap(label, semi(10.5), c);
+    let g = p.layout_no_wrap(label, semi(11.0), c);
     let w = g.size().x + 12.0;
     let rect = egui::Rect::from_min_size(egui::pos2(left_center.x, left_center.y - 9.0), Vec2::new(w, 18.0));
     p.rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, if status == "d" { 38 } else { 20 }));
@@ -308,6 +308,42 @@ pub fn body(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// `2500` reads as `2,500` in chrome text (table figures keep their own formatter).
+pub fn count(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The type scale. Nine steps, each with one job: a screen picks a step, it does not invent a size.
+/// Text steps are snapped in the screens; the shared chrome below reads the steps by name.
+pub mod scale {
+    /// Badges, chip labels, table headers.
+    pub const MICRO: f32 = 11.0;
+    /// Meta lines, captions, quiet figures.
+    pub const SMALL: f32 = 12.0;
+    /// Default UI text: rows, labels, table cells.
+    pub const BODY: f32 = 13.0;
+    /// Long-form reading, control labels, tabs, figures in the condensed face.
+    pub const LEAD: f32 = 15.0;
+    /// Card and panel titles.
+    pub const TITLE: f32 = 19.0;
+    /// Headline figures: a leaderboard value, a projected points total.
+    pub const FIGURE: f32 = 22.0;
+    /// Screen titles.
+    pub const PAGE: f32 = 26.0;
+    /// The score on a hub plate.
+    pub const SCORE: f32 = 30.0;
+    /// The wordmark.
+    pub const BRAND: f32 = 34.0;
+}
+
 /// The egui `Visuals` of one theme. This is the only place surfaces are assigned to egui (see DESIGN.md,
 /// "Visuals mapping"). Both themes are always set, so a theme egui picks on its own never shows egui defaults.
 pub fn visuals(dark: bool) -> egui::Visuals {
@@ -376,10 +412,10 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
         s.spacing.interact_size.y = if dense { 36.0 } else { 48.0 };
         s.spacing.button_padding = Vec2::new(16.0, 8.0);
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
-        s.text_styles.insert(egui::TextStyle::Body, body(15.0));
-        s.text_styles.insert(egui::TextStyle::Button, semi(15.0));
-        s.text_styles.insert(egui::TextStyle::Small, body(12.0));
-        s.text_styles.insert(egui::TextStyle::Heading, head(28.0));
+        s.text_styles.insert(egui::TextStyle::Body, body(scale::BODY));
+        s.text_styles.insert(egui::TextStyle::Button, semi(scale::BODY));
+        s.text_styles.insert(egui::TextStyle::Small, body(scale::SMALL));
+        s.text_styles.insert(egui::TextStyle::Heading, head(scale::PAGE));
     });
 }
 
@@ -410,14 +446,14 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     let (fill, text) = if enabled { (accent(), if is_dark() { ON_ACCENT } else { LIGHT_BASE }) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
-    let btn = egui::Button::new(RichText::new(label).font(semi(15.0)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     ui.add_enabled(enabled, btn).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
     let c = if dark { TEXT_PRIMARY } else { LIGHT_TEXT };
-    let btn = egui::Button::new(RichText::new(label).font(semi(14.0)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     ui.add(btn).clicked()
 }
 
@@ -425,11 +461,11 @@ pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
 /// accent fill with bold dark text and no border.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let (fill, text, stroke, font) = if active {
-        (selected(), if dark { TEXT_PRIMARY } else { LIGHT_TEXT }, Stroke::new(1.0, accent()), semi(12.5))
+        (selected(), if dark { TEXT_PRIMARY } else { LIGHT_TEXT }, Stroke::new(1.0, accent()), semi(scale::SMALL))
     } else if dark {
-        (BG_SURFACE, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE), semi(12.5))
+        (BG_SURFACE, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE), semi(scale::SMALL))
     } else {
-        (LIGHT_SURFACE, LIGHT_TEXT2, Stroke::new(1.0, LIGHT_BORDER), semi(12.5))
+        (LIGHT_SURFACE, LIGHT_TEXT2, Stroke::new(1.0, LIGHT_BORDER), semi(scale::SMALL))
     };
     let btn = egui::Button::new(RichText::new(label).font(font).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
     ui.add(btn).clicked()
@@ -445,8 +481,8 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(RichText::new(label).font(semi(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
-                ui.label(RichText::new(value).font(head(16.0)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }));
+                ui.label(RichText::new(label).font(semi(scale::MICRO)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
+                ui.label(RichText::new(value).font(head(scale::LEAD)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }));
             });
         });
 }
@@ -455,7 +491,7 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
 pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        ui.label(RichText::new(text).font(body(11.0)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
+        ui.label(RichText::new(text).font(body(scale::MICRO)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
     });
 }
 
@@ -476,7 +512,7 @@ pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
         let w = ui.available_width();
         ui.allocate_ui_with_layout(Vec2::new(w, 48.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(title).font(head(24.0)).color(c)).truncate());
+            ui.add(egui::Label::new(RichText::new(title).font(head(scale::PAGE)).color(c)).truncate());
         });
     });
     back
@@ -502,7 +538,7 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
 
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     ui.add_space(24.0);
-    ui.label(RichText::new(t).font(semi(15.0)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
+    ui.label(RichText::new(t).font(semi(scale::BODY)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
     ui.add_space(8.0);
 }
 
@@ -546,7 +582,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
             let col = if on { TEXT_PRIMARY } else { TEXT_SECONDARY };
-            let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(15.0)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, control_h(ui))));
+            let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(scale::LEAD)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, control_h(ui))));
             if on {
                 let y = r.rect.bottom() - 4.0;
                 ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, accent()));

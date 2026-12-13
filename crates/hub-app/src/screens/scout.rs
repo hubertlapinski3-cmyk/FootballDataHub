@@ -434,7 +434,7 @@ impl App {
         }
         let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
-            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("No scouting data yet").font(head(26.0)).color(TEXT_PRIMARY));
             let running = self.data.task.lock().unwrap().running;
             let err = self.data.task.lock().unwrap().error.clone();
             ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
@@ -464,10 +464,10 @@ impl App {
         let rows = self.data.leaderboard();
         let total = rows.len();
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("{total} players · {} · per 90", ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(8.0);
         if rows.is_empty() {
-            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("No players match these filters").font(body(13.0)).color(TEXT_PRIMARY));
             return;
         }
         let shown = self.data.s_rows.min(total);
@@ -498,14 +498,14 @@ impl App {
                     zebra(ui, r, zi);
                     let pt = ui.painter();
                     pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
-                    let g = one_line(ui, &p.short, semi(14.0), TEXT_PRIMARY, name_w - bw - 10.0);
+                    let g = one_line(ui, &p.short, semi(13.0), TEXT_PRIMARY, name_w - bw - 10.0);
                     pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.12), g, TEXT_PRIMARY);
                     let g2 = one_line(ui, &p.team, body(11.0), TEXT_SECONDARY, name_w - 8.0);
                     pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.56), g2, TEXT_SECONDARY);
                     // role badge
                     let br = egui::Rect::from_min_size(egui::pos2(r.right() - bw - 4.0, r.top() + row_h * 0.14), Vec2::new(bw, bh));
                     pt.rect_filled(br, bh / 2.0, BG_SIDEBAR);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), accent());
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(11.0), accent());
                     if resp.clicked() {
                         open = Some(p.id);
                     }
@@ -557,15 +557,15 @@ impl App {
                             for (k2, (_head_label, metric)) in COLUMNS.iter().enumerate() {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, row_h), Sense::click());
                                 let pt = ui.painter();
-                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(16.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
                                 // one percentile badge leads (the first metric); the rest are quiet meta text
                                 let pc = p.percentile_of(metric);
                                 if k2 == 0 {
                                     let br = egui::Rect::from_min_size(egui::pos2(r.right() - 8.0 - 32.0 * k, r.top() + row_h * 0.62), Vec2::new(32.0 * k, 16.0 * k));
                                     pt.rect_filled(br, crate::style::TAG_RADIUS as f32 * k, alpha(rating_col(pc), 38));
-                                    pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
+                                    pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(11.0), rating_col(pc));
                                 } else {
-                                    pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.76), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(10.5), TEXT_MUTED);
+                                    pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.76), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(11.0), TEXT_MUTED);
                                 }
                                 if resp.clicked() {
                                     open = Some(p.id);
@@ -600,7 +600,7 @@ impl App {
     fn scout_view_wide(&mut self, ui: &mut Ui) {
         let Some(ix) = self.data.scout_index() else {
             ui.add_space(24.0);
-            ui.label(RichText::new("No scouting data yet").font(head(24.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("No scouting data yet").font(head(26.0)).color(TEXT_PRIMARY));
             let (running, err) = {
                 let t = self.data.task.lock().unwrap();
                 (t.running, t.error.clone())
@@ -648,10 +648,10 @@ impl App {
         let table_w = ui.available_width();
         let rows = self.data.leaderboard();
         let total = rows.len();
-        ui.label(RichText::new(format!("{total} players · {} · per 90", ix.season)).font(body(12.5)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
         if rows.is_empty() {
-            ui.label(RichText::new("No players match these filters").font(body(14.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("No players match these filters").font(body(13.0)).color(TEXT_PRIMARY));
         } else {
             // as many figure columns as fit at a readable width; the rest of the room goes to names and clubs
             let (fixed, metric_w) = (220.0 + 170.0 + 130.0 + 64.0, 112.0);
@@ -665,7 +665,7 @@ impl App {
             let mut x = hr.left();
             for (i, l) in ["Player", "Club", "League", "Min"].iter().enumerate() {
                 let right = i == 3;
-                ui.painter().text(egui::pos2(if right { x + widths[i] - 8.0 } else { x + 8.0 }, hr.center().y), if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, *l, semi(12.5), TEXT_SECONDARY);
+                ui.painter().text(egui::pos2(if right { x + widths[i] - 8.0 } else { x + 8.0 }, hr.center().y), if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER }, *l, semi(12.0), TEXT_SECONDARY);
                 x += widths[i];
             }
             for (j, (label, _)) in cols.iter().enumerate() {
@@ -674,7 +674,7 @@ impl App {
                 let resp = ui.interact(cell, ui.scope_id().with(("sort", j)), Sense::click());
                 let on = self.data.s_sort == j;
                 let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
-                ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.5), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
+                ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
                 if resp.clicked() {
                     sort_to = Some(j);
                 }
@@ -697,7 +697,7 @@ impl App {
                     pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                     let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
                     pt.rect_filled(br, 9.0, BG_SIDEBAR);
-                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(10.5), accent());
+                    pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(11.0), accent());
                     if let Some((st, ch)) = self.availability_of(p) {
                         if gw + 8.0 + 30.0 + 8.0 + 70.0 < widths[0] {
                             paint_status(&pt, egui::pos2(br.right() + 6.0, r.center().y), &st, ch);
@@ -709,11 +709,11 @@ impl App {
                         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
                         self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug(&p.league), 20.0);
                     }
-                    let g = one_line(ui, &p.team, body(13.5), TEXT_SECONDARY, widths[1] - 40.0);
+                    let g = one_line(ui, &p.team, body(13.0), TEXT_SECONDARY, widths[1] - 40.0);
                     pt.galley(egui::pos2(x + 34.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
                     x += widths[1];
                     let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
-                    let g = one_line(ui, lg, body(13.5), TEXT_SECONDARY, widths[2] - 12.0);
+                    let g = one_line(ui, lg, body(13.0), TEXT_SECONDARY, widths[2] - 12.0);
                     pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
                     x += widths[2];
                     pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), TEXT_PRIMARY);
@@ -725,10 +725,10 @@ impl App {
                         let right = if j == 0 {
                             let br = egui::Rect::from_min_size(egui::pos2(x + w - 8.0 - 32.0, r.center().y - 9.0), Vec2::new(32.0, 18.0));
                             pt.rect_filled(br, crate::style::TAG_RADIUS as f32, alpha(rating_col(pc), 38));
-                            pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(10.5), rating_col(pc));
+                            pt.text(br.center(), egui::Align2::CENTER_CENTER, format!("{pc:.0}"), semi(11.0), rating_col(pc));
                             br.left() - 8.0
                         } else {
-                            pt.text(egui::pos2(x + w - 8.0, r.center().y + 7.0), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(10.5), TEXT_MUTED);
+                            pt.text(egui::pos2(x + w - 8.0, r.center().y + 7.0), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(11.0), TEXT_MUTED);
                             x + w - 8.0
                         };
                         pt.text(egui::pos2(right, r.center().y - 6.0), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
@@ -782,7 +782,7 @@ impl App {
                 ui.horizontal(|ui| {
                     self.club_crest_in(ui, &row.team, matchhub::crests::country_of_slug(&row.league), 44.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(&row.team).font(head(18.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(&row.team).font(head(19.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new(League::from_slug(&row.league).map(|l| l.name()).unwrap_or(&row.league)).font(body(12.0)).color(TEXT_SECONDARY));
                     });
                 });

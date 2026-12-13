@@ -152,7 +152,7 @@ impl App {
                 ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data (—)".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) })).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(6.0);
                 if rows.is_empty() {
-                    ui.label(RichText::new("No matches of this competition in this season yet").font(body(14.0)).color(TEXT_SECONDARY));
+                    ui.label(RichText::new("No matches of this competition in this season yet").font(body(13.0)).color(TEXT_SECONDARY));
                     return;
                 }
                 let total_w = RANK_W + CLUB_W + COL_W * tables::COLUMNS.len() as f32;
@@ -202,7 +202,7 @@ impl App {
                                 6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
                                 _ => (row.text(k), TEXT_PRIMARY),
                             };
-                            p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(16.0) } else { body(14.0) }, col);
+                            p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(15.0) } else { body(13.0) }, col);
                         }
                         if resp.clicked() {
                             open = Some(row.team.clone());
@@ -232,7 +232,7 @@ impl App {
                             ui.set_width(cw - 34.0);
                             ui.label(RichText::new(label).font(semi(11.5)).color(TEXT_SECONDARY));
                             ui.label(RichText::new(value).font(head(26.0)).color(TEXT_PRIMARY));
-                            ui.label(RichText::new(sub).font(body(11.5)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new(sub).font(body(12.0)).color(TEXT_SECONDARY));
                         });
                     });
                 }
@@ -343,7 +343,7 @@ impl App {
             let crest_r = Rect::from_min_size(egui::pos2(x + 6.0, rect.center().y - 10.0), Vec2::splat(20.0));
             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
             self.club_crest(&mut cui, &r.opp, 20.0);
-            let g = super::one_line(ui, &r.opp, semi(14.0), TEXT_PRIMARY, cols[2].1 - 40.0);
+            let g = super::one_line(ui, &r.opp, semi(13.0), TEXT_PRIMARY, cols[2].1 - 40.0);
             pt.galley(egui::pos2(x + 32.0, rect.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
             x += cols[2].1;
             pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.home { "H" } else { "A" }, semi(12.0), TEXT_SECONDARY);
