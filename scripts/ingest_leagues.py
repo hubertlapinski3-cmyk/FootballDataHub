@@ -88,12 +88,21 @@ def blocked_reason(status, body: str):
     return None
 
 
-def fixtures_url(league: dict) -> str:
-    """The Fixtures page of the same stage: the page the site's own month call comes from."""
-    if league.get("season_id") and league.get("stage_id"):
+def stage_ids(league: dict) -> list:
+    """Every stage of the season the league file names: the regular season plus any split or play-offs."""
+    stages = [str(s.get("stage_id")) for s in league.get("stages") or [] if s.get("stage_id")]
+    if not stages and league.get("stage_id"):
+        stages = [str(league["stage_id"])]
+    return stages
+
+
+def fixtures_url(league: dict, stage=None) -> str:
+    """The Fixtures page of one stage: the page the site's own month call comes from."""
+    stage = str(stage or (stage_ids(league) or [""])[0])
+    if league.get("season_id") and stage:
         return (
             f"https://www.whoscored.com/regions/{league['region_id']}/tournaments/{league['tournament_id']}"
-            f"/seasons/{league['season_id']}/stages/{league['stage_id']}/Fixtures"
+            f"/seasons/{league['season_id']}/stages/{stage}/Fixtures"
         )
     url = league["url"].split("/show/")[0].rstrip("/")
     return url if url.endswith("/Fixtures") else url + "/Fixtures"
@@ -211,6 +220,12 @@ def selftest() -> int:
     pro = {"region_id": 22, "tournament_id": 18, "season_id": 11160, "stage_id": 25564, "url": "x/show/y"}
     assert fixtures_url(pro) == "https://www.whoscored.com/regions/22/tournaments/18/seasons/11160/stages/25564/Fixtures"
     assert fixtures_url({"url": "https://www.whoscored.com/regions/252/tournaments/2/england-premier-league"}).endswith("/england-premier-league/Fixtures")
+    # a season can be played over several stages: every one of them is discovered
+    assert stage_ids(pro) == ["25564"]
+    split = {**pro, "stages": [{"stage_id": 25564, "name": "Regular season"}, {"stage_id": 25565, "name": "Play-offs"}]}
+    assert stage_ids(split) == ["25564", "25565"]
+    assert stage_ids({}) == []
+    assert fixtures_url(split, 25565).endswith("/stages/25565/Fixtures")
     cfg = json.loads((HERE / "leagues.json").read_text())
     assert len(cfg["leagues"]) == 10 and len({l["slug"] for l in cfg["leagues"]}) == 10
     assert [l["slug"] for l in cfg["leagues"]][-3:] == ["champions-league", "europa-league", "conference-league"]
@@ -221,50 +236,68 @@ def selftest() -> int:
         m = re.search(r"(?i)/regions/(\d+)/tournaments/(\d+)", l["url"])
         assert m and (int(m.group(1)), int(m.group(2))) == (l["region_id"], l["tournament_id"]), l["slug"]
         assert l["url"].startswith("https://www.whoscored.com/"), l["slug"]
-        if "stage_id" in l:
-            assert f"/stages/{l['stage_id']}/" in l["url"] and f"/seasons/{l['season_id']}/" in l["url"], l["slug"]
+        assert l.get("season_id") and l.get("stage_id"), f"{l['slug']} has no season/stage id"
+        assert stage_ids(l)[0] == str(l["stage_id"]), f"{l['slug']} stages must start with stage_id"
+        assert all(s.get("name") for s in l.get("stages") or []), f"{l['slug']} stage without a name"
+        if f"/stages/{l['stage_id']}/" in l["url"]:
+            assert f"/seasons/{l['season_id']}/" in l["url"], l["slug"]
     print("selftest ok")
     return 0
 
 
 def discover(page, league: dict, months: list):
-    """Match ids from the Fixtures page and its own month feed; returns (ids, {month: block reason})."""
-    url = fixtures_url(league)
-    tokens = watch_headers(page)
-    page.goto(url, timeout=60_000, wait_until="domcontentloaded")
-    page.wait_for_timeout(3000)
-    html = page.content()
-    ids = match_ids_from_html(html)
-    stage = league.get("stage_id") or stage_id_from_html(html)
-    print(
-        f"  {league['slug']}: fixtures page {len(ids)} ids, "
-        f"model-last-mode {'seen' if tokens.get('model-last-mode') else 'absent'}"
-    )
-    blocked: dict = {}
-    if not months:
-        return ids, blocked
-    if not stage:
-        print(f"  {league['slug']}: no stage id on the Fixtures page; backfill limited to this month", file=sys.stderr)
-        return ids, blocked
-    headers = feed_headers(url, tokens.get("model-last-mode", ""))
-    for ym in months:
-        u = f"/tournamentsfeed/{stage}/Fixtures/?d={ym}&isAggregate=false"
-        try:
-            status, body = parse_feed_reply(page.evaluate(FEED_JS, [u, headers]))
-            why = blocked_reason(status, body)
-            if why:
-                blocked[ym] = why
-                print(f"  {league['slug']} {ym}: feed {why}", file=sys.stderr)
-                continue
-            month_ids = match_ids_from_feed(body)
-            new = [i for i in month_ids if i not in ids]
-            ids += new
-            print(f"  {league['slug']} {ym}: {len(month_ids)} ids (feed), {len(new)} new")
-        except Exception as e:  # a missing month is not fatal, but it is reported
-            blocked[ym] = str(e)
-            print(f"  {league['slug']} {ym}: feed error: {e}", file=sys.stderr)
-        time.sleep(1.5)
-    return ids, blocked
+    """Match ids from every stage's Fixtures page and month feed.
+
+    Returns (ids, {month: block reason}, months recovered by the DOM walk)."""
+    ids, blocked, recovered = [], {}, []
+    stages = stage_ids(league) or [None]
+    for stage in stages:
+        url = fixtures_url(league, stage)
+        label = league["slug"] if len(stages) == 1 else f"{league['slug']} stage {stage}"
+        tokens = watch_headers(page)
+        page.goto(url, timeout=60_000, wait_until="domcontentloaded")
+        page.wait_for_timeout(3000)
+        html = page.content()
+        page_ids = match_ids_from_html(html)
+        ids += [i for i in page_ids if i not in ids]
+        stage = stage or stage_id_from_html(html)
+        print(
+            f"  {label}: fixtures page {len(page_ids)} ids, "
+            f"model-last-mode {'seen' if tokens.get('model-last-mode') else 'absent'}"
+        )
+        if not months:
+            continue
+        if not stage:
+            print(f"  {label}: no stage id on the Fixtures page; backfill limited to this month", file=sys.stderr)
+            continue
+        headers = feed_headers(url, tokens.get("model-last-mode", ""))
+        stage_blocked = {}
+        for ym in months:
+            u = f"/tournamentsfeed/{stage}/Fixtures/?d={ym}&isAggregate=false"
+            try:
+                status, body = parse_feed_reply(page.evaluate(FEED_JS, [u, headers]))
+                why = blocked_reason(status, body)
+                if why:
+                    stage_blocked[ym] = why
+                    print(f"  {label} {ym}: feed {why}", file=sys.stderr)
+                    continue
+                month_ids = match_ids_from_feed(body)
+                new = [i for i in month_ids if i not in ids]
+                ids += new
+                print(f"  {label} {ym}: {len(month_ids)} ids (feed), {len(new)} new")
+            except Exception as e:  # a missing month is not fatal, but it is reported
+                stage_blocked[ym] = str(e)
+                print(f"  {label} {ym}: feed error: {e}", file=sys.stderr)
+            time.sleep(1.5)
+        if stage_blocked:
+            print(f"  {label}: {len(stage_blocked)} month(s) blocked; reading the Fixtures page instead", file=sys.stderr)
+            extra = discover_from_dom(page, url, ids)
+            ids += [i for i in extra if i not in ids]
+            if extra:
+                recovered += sorted(stage_blocked)
+            else:
+                blocked.update(stage_blocked)
+    return ids, blocked, recovered
 
 
 
@@ -326,23 +359,16 @@ def main() -> int:
             d = out / lg["slug"]
             d.mkdir(parents=True, exist_ok=True)
             try:
-                ids, blocked = discover(page, lg, months if args.backfill else [])
+                ids, blocked, recovered = discover(page, lg, months if args.backfill else [])
             except Exception as e:
                 print(f"{lg['slug']}: discovery failed: {e}", file=sys.stderr)
                 failed += 1
                 continue
+            if recovered:
+                print(f"{lg['slug']}: {len(recovered)} blocked month(s) recovered from the DOM")
             if blocked:
-                print(
-                    f"{lg['slug']}: {len(blocked)} month(s) blocked; reading the Fixtures page month by month",
-                    file=sys.stderr,
-                )
-                extra = discover_from_dom(page, fixtures_url(lg), ids)
-                ids += [i for i in extra if i not in ids]
-                if extra:
-                    blocked = {}  # the DOM walk recovered the months the feed refused
                 blocked_open += len(blocked)
-                if blocked:
-                    print(f"{lg['slug']}: still blocked: {', '.join(sorted(blocked))}", file=sys.stderr)
+                print(f"{lg['slug']}: still blocked: {', '.join(sorted(blocked))}", file=sys.stderr)
             new = [i for i in ids if not (d / f"{i}.json.gz").exists()]
             print(f"{lg['slug']}: {len(ids)} candidate ids, {len(new)} new")
             for i in new:
