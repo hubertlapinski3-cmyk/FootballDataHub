@@ -134,7 +134,7 @@ impl App {
     }
 
     /// Latest built matches, then the league strip with catalog matches: the right half of a wide Home.
-    /// The matches already built: the newest four as cards.
+    /// Home: the newest built match as a score plate (crests, the score, the chances), the rest as rows.
     fn home_latest(&mut self, ui: &mut Ui) {
         section_title(ui, "Latest built matches", lt());
         if self.lib.entries.is_empty() {
@@ -142,22 +142,71 @@ impl App {
             return;
         }
         let mut open = None;
-        let cols = crate::layout::columns(ui.available_width(), 320.0, 16.0);
-        let shown = self.lib.entries.len().min(4);
-        let tw = crate::layout::column_w(ui.available_width(), cols, 16.0) - 32.0;
-        let idx: Vec<usize> = (0..shown).collect();
-        for row in idx.chunks(cols) {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for &i in row {
-                    if self.match_card(ui, i, tw) {
-                        open = Some(i);
+        let mut report = false;
+        let e = self.lib.entries[0].clone();
+        {
+            let r = card(lt()).show(ui, |ui| {
+                ui.set_width(ui.available_width() - 40.0);
+                ui.horizontal(|ui| {
+                    self.crest(ui, 0, 0, 36.0);
+                    ui.add(egui::Label::new(RichText::new(&e.s.home).font(head(19.0)).color(fg())).truncate());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        self.crest(ui, 0, 1, 36.0);
+                        ui.add(egui::Label::new(RichText::new(&e.s.away).font(head(19.0)).color(fg())).truncate());
+                    });
+                });
+                ui.add_space(4.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(scale::SCORE)).color(fg()));
+                });
+                ui.add_space(2.0);
+                // the chances, as the pair of bars the boards use, either side of the halfway line
+                let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
+                pill_bars(ui.painter(), bar, bar.top() + 4.0, e.s.npxg[0], e.s.npxg[1]);
+                // each figure sits under its own half of the bar
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{:.2}", e.s.npxg[0])).font(semi(11.0)).color(TEXT_SECONDARY));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(format!("{:.2}", e.s.npxg[1])).font(semi(11.0)).color(TEXT_SECONDARY));
+                    });
+                });
+                ui.add_space(6.0);
+                let pv = self.ppda_variant();
+                let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
+                ui.label(RichText::new(format!("{} · {} · PPDA {}–{} · {} boards", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date, f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1)), e.s.boards.len())).font(body(12.0)).color(sub()));
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if cta(ui, "Open match hub", true) {
+                        open = Some(0);
                     }
-                }
+                    if ghost(ui, "Report", lt()) {
+                        report = true;
+                    }
+                });
             });
-            ui.add_space(8.0);
+            let resp = r.response.interact(Sense::click());
+            press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
+            if resp.clicked() {
+                open = Some(0);
+            }
         }
-        if let Some(i) = open {
+        // the rest: a line each, not another row of identical cards
+        for i in 1..self.lib.entries.len().min(4) {
+            let e = self.lib.entries[i].clone();
+            ui.add_space(4.0);
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            if resp.hovered() {
+                ui.painter().rect_filled(r, CONTROL_RADIUS as f32, alpha(accent(), 14));
+            }
+            let line = format!("{}  {}–{}  {} · {}", super::fit_name(&e.s.home, &e.s.home_short, 12), e.s.score[0], e.s.score[1], super::fit_name(&e.s.away, &e.s.away_short, 12), e.s.date);
+            ui.painter().text(egui::pos2(r.left() + 2.0, r.center().y), egui::Align2::LEFT_CENTER, line, body(13.0), fg());
+            if resp.clicked() {
+                open = Some(i);
+            }
+        }
+        if report {
+            self.push(Screen::Report(0));
+        } else if let Some(i) = open {
             self.push(Screen::Hub(i));
         }
     }
