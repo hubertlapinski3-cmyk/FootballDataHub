@@ -341,7 +341,12 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
         let end_y = e["endY"].as_f64().map(|v| v * PITCH_W / 100.0).or(qval(&q, "PassEndY").map(|v| v * PITCH_W / 100.0));
         let is_gk = player.map(|p| gk_ids.contains(&p)).unwrap_or(false);
         // shots are types 13 to 16; the feed's own flag is an extra, never required (a penalty awarded is a foul, not a shot)
-        let is_shot = matches!(tname, "Goal" | "SavedShot" | "MissedShots" | "ShotOnPost") || e["isShot"].as_bool().unwrap_or(false);
+        // a shell without an event stream carries no coordinates: never invent a shot at (0, 0)
+        let has_position = e["x"].is_number() && e["y"].is_number();
+        if !has_position && matches!(tname, "Goal" | "SavedShot" | "MissedShots" | "ShotOnPost") {
+            continue;
+        }
+        let is_shot = has_position && (matches!(tname, "Goal" | "SavedShot" | "MissedShots" | "ShotOnPost") || e["isShot"].as_bool().unwrap_or(false));
         let restart = if has(&q, "CornerTaken") {
             Some(Restart::Corner)
         } else if has(&q, "FreekickTaken") || has(&q, "IndirectFreekickTaken") {
@@ -506,6 +511,9 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
         periods: vec![],
         fallbacks: vec![],
     };
+    if v["dataLevel"].as_str() == Some("incidents") {
+        m.fallbacks.push("WhoScored's new match page carries incidents and lineups only: no shot, pass or xG events".into());
+    }
     super::finalize(&mut m, false);
     Ok(m)
 }

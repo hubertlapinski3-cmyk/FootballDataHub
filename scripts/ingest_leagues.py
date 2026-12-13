@@ -66,6 +66,168 @@ def stage_id_from_html(html: str):
     return m.group(1) if m else None
 
 
+def parse_js_literal(text: str, i: int):
+    """Parse one JS literal (array, string, number, bool, null) at text[i]; sparse slots become None."""
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    c = text[i]
+    if c == "[":
+        out, i = [], i + 1
+        while True:
+            while i < len(text) and text[i] in " \t\r\n":
+                i += 1
+            if text[i] == "]":
+                return out, i + 1
+            if text[i] == ",":  # a hole in a sparse array
+                out.append(None)
+                i += 1
+                continue
+            value, i = parse_js_literal(text, i)
+            out.append(value)
+            while i < len(text) and text[i] in " \t\r\n":
+                i += 1
+            if text[i] == ",":
+                i += 1
+            elif text[i] == "]":
+                return out, i + 1
+    if c in "'\"":
+        quote, i, buf = c, i + 1, []
+        while i < len(text):
+            if text[i] == "\\":
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if text[i] == quote:
+                return "".join(buf), i + 1
+            buf.append(text[i])
+            i += 1
+        raise ValueError("unterminated string")
+    m = re.match(r"-?\d+(?:\.\d+)?", text[i:])
+    if m:
+        return (float(m.group()) if "." in m.group() else int(m.group())), i + len(m.group())
+    for literal, value in (("true", True), ("false", False), ("null", None), ("undefined", None)):
+        if text.startswith(literal, i):
+            return value, i + len(literal)
+    raise ValueError(f"unexpected {text[i:i + 20]!r}")
+
+
+def scrappers_payload(html: str):
+    """The new shell's `initialMatchDataForScrappers`: [] when the page carries no such block."""
+    if "initialMatchDataForScrappers" not in html:
+        return None
+    i = html.index("initialMatchDataForScrappers")
+    i = html.index(":", i) + 1
+    try:
+        value, _ = parse_js_literal(html, i)
+    except Exception:
+        return None
+    return value
+
+
+def _roster(entries: list) -> list:
+    """Players of one side: starters and substitutes, with the minutes they came on or went off."""
+    out, seen = [], set()
+    for e in entries or []:
+        if not isinstance(e, list) or len(e) < 4:
+            continue
+        pid, name = e[3], str(e[0])
+        if pid in seen:
+            continue
+        seen.add(pid)
+        on_t = off_t = None
+        for r in e[2] or []:
+            if not isinstance(r, list) or len(r) < 6:
+                continue
+            if r[2] == "subst-in":
+                on_t = r[5]
+            elif r[2] == "subst-out":
+                off_t = r[5]
+        out.append({
+            "playerId": pid,
+            "name": name,
+            "shirtNo": 0,
+            "position": "Sub" if on_t is not None else "MC",
+            "isFirstEleven": on_t is None,
+            "subbedInExpandedMinute": on_t,
+            "subbedOutExpandedMinute": off_t,
+        })
+    return out
+
+
+def matchcentre_from_scrappers(val, match_id: str, competition: str = "", season: str = ""):
+    """Map the new shell onto the packet schema: score, lineups and incidents (it has no event stream).
+
+    The shell ships `[[meta, incidents, lineups], 0]`: no passes, shots or coordinates, so only goals,
+    cards and substitutions become events. Boards that need an event stream stay empty, honestly."""
+    try:
+        core = val[0]
+        meta, rows_block, lineups = core[0], core[1], core[2]
+    except Exception:
+        return None
+    if not isinstance(meta, list) or len(meta) < 10 or not isinstance(lineups, list) or len(lineups) < 12:
+        return None
+    home_id, away_id, home, away = meta[0], meta[1], meta[2], meta[3]
+    home, away = str(home), str(away)
+    m = re.match(r"(\d{2})/(\d{2})/(\d{4})", str(meta[4] or ""))
+    iso = f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
+    score = str(meta[9] or "0 : 0")
+    try:
+        hg, ag = [int(x.strip()) for x in score.split(":")]
+    except Exception:
+        hg = ag = 0
+    rows = rows_block
+    if rows and isinstance(rows[0], list) and rows[0] and isinstance(rows[0][0], list):
+        rows = rows[0]
+    events = []
+    for row in rows or []:
+        if not isinstance(row, list) or len(row) < 3:
+            continue
+        minute = row[0] if isinstance(row[0], (int, float)) else 0
+        for side_id, items in ((home_id, row[1] or []), (away_id, row[2] or [])):
+            for it in items:
+                if not isinstance(it, list) or len(it) < 7:
+                    continue
+                kind, pid = it[2], it[6]
+                base = {
+                    "minute": int(minute),
+                    "second": 0,
+                    "period": {"value": 1 if minute <= 45 else 2},
+                    "teamId": side_id,
+                    "playerId": pid,
+                }
+                if kind == "goal":
+                    events.append({**base, "type": {"value": 16, "displayName": "Goal"}, "outcomeType": {"value": 1}})
+                elif kind in ("yellow", "red"):
+                    events.append({**base, "type": {"value": 17, "displayName": "Card"},
+                                   "qualifiers": [{"type": {"value": 0, "displayName": "Yellow Card" if kind == "yellow" else "Red Card"}}]})
+                elif kind == "subst" and len(it) >= 8:
+                    events.append({**base, "type": {"value": 18, "displayName": "PlayerOff"}})
+                    events.append({**base, "playerId": it[7], "type": {"value": 19, "displayName": "PlayerOn"}})
+    status = str(meta[7] or "").strip()
+    return {
+        "matchId": int(match_id),
+        "startDate": iso,
+        "elapsed": status or "Sched",
+        "dataLevel": "incidents",
+        "competitionName": competition,
+        "seasonName": season,
+        "home": {"teamId": home_id, "name": home, "scores": {"fulltime": hg},
+                 "players": _roster(lineups[9]) + _roster(lineups[10])},
+        "away": {"teamId": away_id, "name": away, "scores": {"fulltime": ag},
+                 "players": _roster(lineups[11]) + _roster(lineups[12])},
+        "events": events,
+    }
+
+
+def extract_match(html: str, match_id: str, legacy, competition: str = "", season: str = ""):
+    """Pick the extractor per page: the old matchCentreData first, then the new shell's scrappers payload."""
+    data = legacy(html) if legacy else None
+    if data:
+        return data
+    payload = scrappers_payload(html)
+    return matchcentre_from_scrappers(payload, match_id, competition, season) if payload else None
+
+
 def backfill_start(start_year: int) -> datetime.date:
     """Earliest month a season can open in: July of the season's first year (\"2026-27\" opens July 2026)."""
     return datetime.date(start_year, 7, 1)
@@ -226,6 +388,20 @@ def selftest() -> int:
     assert stage_ids(split) == ["25564", "25565"]
     assert stage_ids({}) == []
     assert fixtures_url(split, 25565).endswith("/stages/25565/Fixtures")
+    # the new shell: score, incidents and lineups map onto the packet schema (no event stream, no coordinates)
+    fixture = (HERE / "fixtures" / "ekstraklasa_scrappers.html").read_text()
+    payload = scrappers_payload(fixture)
+    assert payload is not None, "fixture must carry initialMatchDataForScrappers"
+    mc = matchcentre_from_scrappers(payload, "1985052", "Ekstraklasa", "2026-27")
+    assert mc["home"]["name"] == "Radomiak Radom" and mc["away"]["name"] == "Wieczysta Krakow"
+    assert (mc["home"]["scores"]["fulltime"], mc["away"]["scores"]["fulltime"]) == (2, 1)
+    assert mc["startDate"] == "2026-07-24" and mc["elapsed"] == "FT"
+    names = [e["type"]["displayName"] for e in mc["events"]]
+    assert names.count("Goal") == 3 and names.count("Card") >= 8, names
+    assert all("x" not in e for e in mc["events"]), "no invented coordinates"
+    assert len(mc["home"]["players"]) >= 11 and len(mc["away"]["players"]) >= 11
+    assert extract_match(fixture, "1985052", None)["matchId"] == 1985052
+    assert extract_match("<html>no match data</html>", "1", None) is None
     cfg = json.loads((HERE / "leagues.json").read_text())
     assert len(cfg["leagues"]) == 10 and len({l["slug"] for l in cfg["leagues"]}) == 10
     assert [l["slug"] for l in cfg["leagues"]][-3:] == ["champions-league", "europa-league", "conference-league"]
@@ -318,20 +494,25 @@ def main() -> int:
     from football_match_report.io.whoscored import UA, _extract_match_centredata
     from playwright.sync_api import sync_playwright
 
-    def fetch_match(page, url):
+    def fetch_match(page, url, match_id, competition, season):
         """Same extraction as scrape_whoscored.fetch_match, on the open page (one browser for the whole run)."""
         resp = page.goto(url, timeout=60_000, wait_until="domcontentloaded")
         try:
-            page.wait_for_function("document.documentElement.innerHTML.includes('matchCentreData')", timeout=30_000)
+            # the old shell embeds matchCentreData; the new one embeds initialMatchDataForScrappers
+            page.wait_for_function(
+                "document.documentElement.innerHTML.includes('matchCentreData')"
+                " || document.documentElement.innerHTML.includes('initialMatchDataForScrappers')",
+                timeout=30_000,
+            )
         except Exception:
             pass
         page.wait_for_timeout(1500)
         html = page.content()
-        data = _extract_match_centredata(html)
+        data = extract_match(html, match_id, _extract_match_centredata, competition, season)
         if data is None:
             low = html.lower()
             wall = any(k in low for k in ("incapsula", "captcha", "access denied", "request unsuccessful"))
-            raise RuntimeError(f"HTTP {resp.status if resp else '?'}: " + ("bot wall" if wall else "no matchCentreData (not played yet or layout change)"))
+            raise RuntimeError(f"HTTP {resp.status if resp else '?'}: " + ("bot wall" if wall else "no match data (not played yet or layout change)"))
         return data
 
     cfg = json.loads((HERE / "leagues.json").read_text())
@@ -375,7 +556,7 @@ def main() -> int:
                 if args.max_matches and fetched >= args.max_matches:
                     break
                 try:
-                    data = fetch_match(page, f"https://www.whoscored.com/Matches/{i}/Live")
+                    data = fetch_match(page, f"https://www.whoscored.com/Matches/{i}/Live", i, lg["name"], cfg["season"])
                     data["matchId"] = int(i)
                     if not data.get("events") or not is_finished(data):
                         scheduled += 1

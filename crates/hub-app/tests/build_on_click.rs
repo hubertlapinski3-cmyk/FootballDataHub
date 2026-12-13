@@ -24,8 +24,9 @@ fn dortmund_report_builds_on_click() {
         return;
     };
     let id = std::env::var("DATAHUB_MATCH_ID").unwrap_or_else(|_| "ws-1995514".to_string());
-    let root = temp_root("dortmund");
-    let rel = format!("matches/bundesliga/{id}.json.gz");
+    let league = std::env::var("DATAHUB_LEAGUE").unwrap_or_else(|_| "bundesliga".to_string());
+    let root = temp_root("click");
+    let rel = format!("matches/{league}/{id}.json.gz");
     let dst = root.join("catalog").join(&rel);
     std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
     std::fs::copy(&packet, &dst).unwrap();
@@ -33,11 +34,11 @@ fn dortmund_report_builds_on_click() {
     let entry = CatalogMatch {
         id: id.clone(),
         date: "2026-12-12".into(),
-        home: "Borussia Dortmund".into(),
-        away: "Augsburg".into(),
-        home_short: "Borussia Dortmund".into(),
-        away_short: "Augsburg".into(),
-        score: [4, 2],
+        home: id.clone(),
+        away: "away".into(),
+        home_short: id.clone(),
+        away_short: "away".into(),
+        score: [0, 0],
         url: rel,
         bytes: 0,
     };
