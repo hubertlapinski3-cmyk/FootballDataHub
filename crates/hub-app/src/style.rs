@@ -486,7 +486,7 @@ pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
 pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
     let k = r.center();
-    let st = Stroke::new(2.4, c);
+    let st = Stroke::new(1.5, c);
     let p = ui.painter();
     if resp.is_pointer_button_down_on() {
         p.circle_filled(k, 22.0, alpha(TEXT_PRIMARY, 24));

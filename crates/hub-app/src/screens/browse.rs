@@ -1439,64 +1439,68 @@ fn draw_icon(ui: &Ui, r: egui::Rect, kind: &str) {
     draw_icon_col(ui, r, kind, accent());
 }
 
-/// Simple vector icons (no icon font or emoji needed on device).
+/// Simple vector icons (no icon font or emoji needed on device). One set, drawn on an 18px box at a
+/// 1.5 stroke: every icon scales with the rect it is given, so a 18 and a 22 never mix strokes.
 pub fn draw_icon_col(ui: &Ui, r: egui::Rect, kind: &str, colr: Color32) {
     let p = ui.painter();
-    let st = Stroke::new(2.4, colr);
+    let k = r.width() / 18.0;
+    let st = Stroke::new(1.5 * k, colr);
     let c = r.center();
+    let r = egui::Rect::from_center_size(c, Vec2::splat(18.0 * k));
     match kind {
         "list" => {
             for i in 0..3 {
-                let y = r.top() + 7.0 + i as f32 * 7.0;
-                p.circle_filled(egui::pos2(r.left() + 5.0, y), 2.2, colr);
-                p.line_segment([egui::pos2(r.left() + 11.0, y), egui::pos2(r.right() - 2.0, y)], st);
+                let y = r.top() + 5.4 * k + i as f32 * 5.4 * k;
+                p.circle_filled(egui::pos2(r.left() + 3.6 * k, y), 1.4 * k, colr);
+                p.line_segment([egui::pos2(r.left() + 8.2 * k, y), egui::pos2(r.right() - 1.8 * k, y)], st);
             }
         }
         "scout" => {
             // magnifier: lens and handle
-            p.circle_stroke(egui::pos2(c.x - 2.0, c.y - 2.0), 7.0, st);
-            p.line_segment([egui::pos2(c.x + 3.0, c.y + 3.0), egui::pos2(r.right() - 3.0, r.bottom() - 3.0)], st);
+            p.circle_stroke(egui::pos2(c.x - 1.8 * k, c.y - 1.8 * k), 5.4 * k, st);
+            p.line_segment([egui::pos2(c.x + 2.4 * k, c.y + 2.4 * k), egui::pos2(r.right() - 2.4 * k, r.bottom() - 2.4 * k)], st);
         }
         "star" => {
             // five-point star
-            let pts: Vec<egui::Pos2> = (0..10).map(|i| { let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0; c + Vec2::angled(a) * if i % 2 == 0 { 11.0 } else { 4.8 } }).collect();
+            let pts: Vec<egui::Pos2> = (0..10).map(|i| { let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0; c + Vec2::angled(a) * if i % 2 == 0 { 8.6 * k } else { 3.8 * k } }).collect();
             p.add(egui::Shape::closed_line(pts, st));
         }
         "grid" => {
+            // four outlined squares, same stroke as every other icon
             for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                let a = egui::pos2(r.left() + 3.0 + dx * 12.0, r.top() + 3.0 + dy * 12.0);
-                p.rect_filled(egui::Rect::from_min_size(a, Vec2::splat(10.0)), 2.0, colr);
+                let a = egui::pos2(r.left() + 2.2 * k + dx * 8.6 * k, r.top() + 2.2 * k + dy * 8.6 * k);
+                p.rect_stroke(egui::Rect::from_min_size(a, Vec2::splat(6.6 * k)), 1.6 * k, st, egui::StrokeKind::Middle);
             }
         }
         "home" => {
             let c = r.center();
-            p.add(egui::Shape::convex_polygon(vec![egui::pos2(c.x, r.top() + 1.0), egui::pos2(r.right() - 1.0, c.y - 1.0), egui::pos2(r.left() + 1.0, c.y - 1.0)], Color32::TRANSPARENT, st));
-            p.rect_stroke(egui::Rect::from_min_max(egui::pos2(r.left() + 4.0, c.y - 1.0), egui::pos2(r.right() - 4.0, r.bottom() - 1.0)), 2.0, st, egui::StrokeKind::Middle);
+            p.add(egui::Shape::convex_polygon(vec![egui::pos2(c.x, r.top() + 1.4 * k), egui::pos2(r.right() - 1.4 * k, c.y - 1.4 * k), egui::pos2(r.left() + 1.4 * k, c.y - 1.4 * k)], Color32::TRANSPARENT, st));
+            p.rect_stroke(egui::Rect::from_min_max(egui::pos2(r.left() + 3.6 * k, c.y - 1.4 * k), egui::pos2(r.right() - 3.6 * k, r.bottom() - 1.4 * k)), 1.6 * k, st, egui::StrokeKind::Middle);
         }
         "share" => {
             // tray with an arrow leaving it
-            p.line_segment([egui::pos2(c.x, r.top() + 2.0), egui::pos2(c.x, c.y + 3.0)], st);
-            p.line_segment([egui::pos2(c.x - 5.0, r.top() + 7.0), egui::pos2(c.x, r.top() + 2.0)], st);
-            p.line_segment([egui::pos2(c.x + 5.0, r.top() + 7.0), egui::pos2(c.x, r.top() + 2.0)], st);
-            p.line_segment([egui::pos2(r.left() + 3.0, c.y + 1.0), egui::pos2(r.left() + 3.0, r.bottom() - 2.0)], st);
-            p.line_segment([egui::pos2(r.left() + 3.0, r.bottom() - 2.0), egui::pos2(r.right() - 3.0, r.bottom() - 2.0)], st);
-            p.line_segment([egui::pos2(r.right() - 3.0, r.bottom() - 2.0), egui::pos2(r.right() - 3.0, c.y + 1.0)], st);
+            p.line_segment([egui::pos2(c.x, r.top() + 1.6 * k), egui::pos2(c.x, c.y + 2.4 * k)], st);
+            p.line_segment([egui::pos2(c.x - 4.2 * k, r.top() + 5.6 * k), egui::pos2(c.x, r.top() + 1.6 * k)], st);
+            p.line_segment([egui::pos2(c.x + 4.2 * k, r.top() + 5.6 * k), egui::pos2(c.x, r.top() + 1.6 * k)], st);
+            p.line_segment([egui::pos2(r.left() + 2.4 * k, c.y + 0.8 * k), egui::pos2(r.left() + 2.4 * k, r.bottom() - 1.6 * k)], st);
+            p.line_segment([egui::pos2(r.left() + 2.4 * k, r.bottom() - 1.6 * k), egui::pos2(r.right() - 2.4 * k, r.bottom() - 1.6 * k)], st);
+            p.line_segment([egui::pos2(r.right() - 2.4 * k, r.bottom() - 1.6 * k), egui::pos2(r.right() - 2.4 * k, c.y + 0.8 * k)], st);
         }
         "info" => {
-            p.circle_stroke(c, r.width() / 2.0 - 2.0, st);
-            p.circle_filled(egui::pos2(c.x, c.y - 5.0), 1.8, colr);
-            p.line_segment([egui::pos2(c.x, c.y - 1.0), egui::pos2(c.x, c.y + 6.0)], st);
+            p.circle_stroke(c, r.width() / 2.0 - 1.6 * k, st);
+            p.circle_filled(egui::pos2(c.x, c.y - 4.0 * k), 1.3 * k, colr);
+            p.line_segment([egui::pos2(c.x, c.y - 0.8 * k), egui::pos2(c.x, c.y + 4.8 * k)], st);
         }
         "compare" => {
-            p.line_segment([egui::pos2(r.left() + 3.0, c.y - 5.0), egui::pos2(r.right() - 3.0, c.y - 5.0)], st);
-            p.line_segment([egui::pos2(r.right() - 9.0, c.y - 10.0), egui::pos2(r.right() - 3.0, c.y - 5.0)], st);
-            p.line_segment([egui::pos2(r.left() + 3.0, c.y + 5.0), egui::pos2(r.right() - 3.0, c.y + 5.0)], st);
-            p.line_segment([egui::pos2(r.left() + 9.0, c.y + 10.0), egui::pos2(r.left() + 3.0, c.y + 5.0)], st);
+            p.line_segment([egui::pos2(r.left() + 2.4 * k, c.y - 4.0 * k), egui::pos2(r.right() - 2.4 * k, c.y - 4.0 * k)], st);
+            p.line_segment([egui::pos2(r.right() - 7.2 * k, c.y - 7.6 * k), egui::pos2(r.right() - 2.4 * k, c.y - 4.0 * k)], st);
+            p.line_segment([egui::pos2(r.left() + 2.4 * k, c.y + 4.0 * k), egui::pos2(r.right() - 2.4 * k, c.y + 4.0 * k)], st);
+            p.line_segment([egui::pos2(r.left() + 7.2 * k, c.y + 7.6 * k), egui::pos2(r.left() + 2.4 * k, c.y + 4.0 * k)], st);
         }
         _ => {
             for i in 0..8 {
                 let a = i as f32 * std::f32::consts::TAU / 8.0;
-                p.line_segment([c + Vec2::angled(a) * 8.0, c + Vec2::angled(a) * 12.5], Stroke::new(2.4, colr));
+                p.line_segment([c + Vec2::angled(a) * 6.4 * k, c + Vec2::angled(a) * 10.0 * k], st);
             }
             p.circle_stroke(c, 7.5, st);
             p.circle_filled(c, 2.5, colr);

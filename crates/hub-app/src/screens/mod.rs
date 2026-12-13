@@ -158,7 +158,7 @@ impl App {
                 ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, if dark { BG_HOVER } else { LIGHT_HOVER });
             }
             let c = if active { if dark { TEXT_PRIMARY } else { BG_BASE } } else { idle };
-            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 26.0, r.center().y), Vec2::splat(20.0)), icon, c);
+            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
             ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(14.0) } else { body(14.0) }, ink);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
