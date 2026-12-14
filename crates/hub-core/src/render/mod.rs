@@ -2,7 +2,11 @@ pub mod boards1;
 pub mod boards2;
 pub mod boards3;
 pub mod frame;
+pub mod pdf;
 pub mod pitch;
+pub mod scout;
+pub mod team;
+pub mod portrait;
 pub mod svg;
 
 use crate::model::Side;
@@ -26,14 +30,25 @@ pub struct Board {
     /// JSON vector scene for native, interactive rendering in the app
     #[serde(skip)]
     pub scene: String,
+    /// Feeds whose events this board draws (empty when it has nothing to draw).
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// True when the data this board needs is absent: the app hides it instead of showing zeros.
+    #[serde(default)]
+    pub empty: bool,
 }
 
 impl Board {
     pub fn new(id: &str, title: &str, s: svg::Svg) -> Board {
-        let (w, h) = (s.w, s.h);
         let how = s.how.clone();
-        let scene = serde_json::to_string(&s.scene).unwrap_or_default();
-        Board { id: id.to_string(), title: title.to_string(), section: section_of(id).into(), how, width: w, height: h, svg: s.finish(crate::theme::BG), scene }
+        // phone layout: pitch-and-panel boards are recomposed into one portrait column
+        let portrait = portrait::reflow(&s.scene);
+        let (w, h) = match &portrait {
+            Some(p) => (p.w as f64, p.h as f64),
+            None => (s.w, s.h),
+        };
+        let scene = serde_json::to_string(portrait.as_ref().unwrap_or(&s.scene)).unwrap_or_default();
+        Board { id: id.to_string(), title: title.to_string(), section: section_of(id).into(), how, width: w, height: h, svg: s.finish(crate::theme::BG), scene, sources: vec![], empty: false }
     }
 }
 
@@ -56,7 +71,7 @@ pub fn all_boards(c: &Ctx, store: &[TeamMatchRow]) -> Vec<Board> {
     use boards3::*;
     let mut v = vec![xg_flow(c)];
     v.extend(goal_origins(c));
-    v.push(win_odds(c));
+    v.push(win_probability(c));
     v.push(set_pieces(c));
     v.push(corridors(c));
     v.push(shot_anatomy(c));
@@ -105,7 +120,39 @@ pub fn all_boards(c: &Ctx, store: &[TeamMatchRow]) -> Vec<Board> {
     for p in ps {
         v.push(player_card(c, p));
     }
+    // Which feeds each board draws on, and whether it has anything to draw at all.
+    for b in v.iter_mut() {
+        let (sources, empty) = coverage(c.m, &b.id);
+        b.sources = sources;
+        b.empty = empty;
+    }
     v
+}
+
+/// Feeds behind a board's data and whether it is empty. Boards are grouped by what they need:
+/// shots, passes, defensive actions, or any event at all.
+fn coverage(m: &crate::model::Match, id: &str) -> (Vec<String>, bool) {
+    use crate::model::Kind;
+    let n: u32 = id.get(0..2).and_then(|x| x.parse().ok()).unwrap_or(0);
+    let kinds: &[Kind] = match n {
+        1 | 2 | 6 | 7 | 24 => &[Kind::Shot],
+        5 | 8 | 9 | 10 | 17 | 21 | 26 | 27 | 28 | 31 => &[Kind::Pass],
+        11 | 12 | 13 | 14 | 18 | 19 | 23 | 25 => &[Kind::Tackle, Kind::Interception, Kind::Block, Kind::Clearance, Kind::Recovery, Kind::Aerial, Kind::Challenge],
+        _ => &[],
+    };
+    let picked: Vec<&crate::model::Event> = if kinds.is_empty() {
+        m.events.iter().collect()
+    } else {
+        m.events.iter().filter(|e| kinds.contains(&e.kind)).collect()
+    };
+    let mut sources: Vec<String> = vec![];
+    for e in &picked {
+        let s = if e.source.is_empty() { "whoscored" } else { e.source.as_str() };
+        if !sources.iter().any(|x| x == s) {
+            sources.push(s.to_string());
+        }
+    }
+    (sources, picked.is_empty())
 }
 
 fn fontdb() -> &'static std::sync::Arc<resvg::usvg::fontdb::Database> {

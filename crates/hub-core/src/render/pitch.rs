@@ -62,6 +62,8 @@ impl Pitch {
         self.draw_with(s, theme::PITCH_LINE, 1.6);
     }
     pub fn draw_with(&self, s: &mut Svg, col: &str, sw: f64) {
+        // the pitch, its zones, marks and the label above it move and scale as one piece on a phone
+        s.region(self.x0 - 8.0, self.y0 - 26.0, self.w + 16.0, self.h + 34.0);
         let l = self.lmin;
         self.seg(s, &[(l, 0.0), (105.0, 0.0), (105.0, 68.0), (l, 68.0), (l, 0.0)], col, sw);
         if l <= 52.5 {
@@ -96,7 +98,7 @@ impl Pitch {
     }
     pub fn label_attack(&self, s: &mut Svg) {
         match self.orient {
-            Orient::Up => s.t(self.x0 + self.w / 2.0, self.y0 - 12.0, "ATTACK", 13.0, 700, theme::TEXT, super::svg::Anchor::Middle),
+            Orient::Up => s.t(self.x0 + self.w / 2.0, self.y0 - 12.0, "ATTACK ↑", 13.0, 700, theme::TEXT, super::svg::Anchor::Middle),
             Orient::Right => s.t(self.x0 + self.w / 2.0, self.y0 - 12.0, "ATTACK →", 13.0, 700, theme::TEXT, super::svg::Anchor::Middle),
         }
     }

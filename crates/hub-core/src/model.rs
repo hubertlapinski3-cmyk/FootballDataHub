@@ -153,6 +153,26 @@ pub struct ShotInfo {
     pub psxg: Option<f64>,
 }
 
+impl ShotInfo {
+    /// The xG a reader should see: the source's own value when the shot carries one (SofaScore, or
+    /// StatsBomb or FotMob), else the in-house model.
+    pub fn xg_headline(&self) -> f64 {
+        self.xg_ext.unwrap_or(self.xg)
+    }
+
+    /// True when the headline comes from the source rather than from our model, so labels can say which.
+    pub fn xg_from_source(&self) -> bool {
+        self.xg_ext.is_some()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CardKind {
+    Yellow,
+    SecondYellow,
+    Red,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Event {
     pub id: u64,
@@ -178,6 +198,12 @@ pub struct Event {
     pub possession: u32,
     pub sequence: u32,
     pub related_player: Option<u64>,
+    /// the colour of a `Kind::Card` event
+    #[serde(default)]
+    pub card: Option<CardKind>,
+    /// Feed this event came from: "whoscored" (default) or a merged source such as "sofascore".
+    #[serde(default)]
+    pub source: String,
 }
 
 impl Event {
@@ -202,9 +228,16 @@ pub struct Player {
     pub role: Role,
     pub starter: bool,
     pub age: Option<f64>,
+    /// NaN for a substitute who never came on. serde writes NaN as null, so null reads back as NaN.
+    #[serde(deserialize_with = "nan_from_null")]
     pub on_t: f64,
     pub off_t: Option<f64>,
     pub replaced: Option<u64>,
+}
+
+/// NaN survives a round trip as null: read it back as NaN so unused substitutes keep their sentinel.
+fn nan_from_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

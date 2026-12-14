@@ -14,6 +14,8 @@ pub struct Ctx<'a> {
     pub creator: String,
     pub logo: Option<String>,
     pub footer_tag: String,
+    /// Season scouting index (all leagues): when present, player cards rank against its role pools.
+    pub scout: Option<&'a crate::catalog::ScoutIndex>,
 }
 
 impl<'a> Ctx<'a> {
@@ -63,7 +65,7 @@ fn code3(n: &str) -> String {
     s.to_uppercase()
 }
 
-fn crest(s: &mut Svg, cx: f64, cy: f64, r: f64, data: &Option<String>, name: &str, col: &str, key: &str) {
+pub fn crest(s: &mut Svg, cx: f64, cy: f64, r: f64, data: &Option<String>, name: &str, col: &str, key: &str) {
     match data {
         Some(href) => s.image_keyed(cx - r, cy - r, 2.0 * r, 2.0 * r, href, Some(key)),
         None => {
@@ -77,28 +79,18 @@ fn crest(s: &mut Svg, cx: f64, cy: f64, r: f64, data: &Option<String>, name: &st
 
 pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     let w = s.w;
-    s.rrect(18.0, 14.0, w - 36.0, 120.0, 10.0, "#0e0b14", "#2a2633", 1.0);
-    // creator logo
-    match &c.logo {
-        Some(h) => s.image(36.0, 30.0, 82.0, 82.0, h),
-        None => {
-            s.circle(77.0, 71.0, 40.0, "none", "#d9d9e0", 2.0, "");
-            s.h(77.0, 84.0, "T", 40.0, "#d9d9e0", Anchor::Middle);
-            s.t(77.0, 101.0, "TACTICAL", 7.5, 600, "#d9d9e0", Anchor::Middle);
-        }
-    }
-    s.t(138.0, 44.0, "MATCH VISUAL", 13.0, 700, theme::TEXT, Anchor::Start);
+    s.rrect(18.0, 14.0, w - 36.0, 120.0, 10.0, crate::theme::PANEL, crate::theme::LINE, 1.0);
     // headline auto-shrink to fit left area
     let right_w = 520.0;
-    let max_w = w - 138.0 - right_w - 30.0;
+    let max_w = w - 36.0 - right_w - 30.0;
     let mut size = 44.0;
     while text_w(title, size, true) > max_w && size > 24.0 {
         size -= 2.0;
     }
-    // HighlightText-style headline: team names inside the sentence carry their colours
-    let runs = highlight_runs(title, &[(c.name(Side::Home), c.col(Side::Home).to_string()), (c.short(Side::Home), c.col(Side::Home).to_string()), (c.name(Side::Away), c.col(Side::Away).to_string()), (c.short(Side::Away), c.col(Side::Away).to_string())]);
-    s.text_runs(138.0, 88.0, &runs, size, 700, Anchor::Start, HEAD);
-    s.t(138.0, 114.0, subtitle, 13.0, 400, theme::MUTED, Anchor::Start);
+    // team colours never colour text: the headline reads in the text colour
+    let runs = vec![(title.to_string(), theme::TEXT.to_string())];
+    s.text_runs(36.0, 88.0, &runs, size, 700, Anchor::Start, HEAD);
+    s.t(36.0, 114.0, subtitle, 13.0, 400, theme::MUTED, Anchor::Start);
     // teams + score
     let rx = w - 60.0;
     let cy = 52.0;
@@ -108,8 +100,11 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     crest(s, rx - 20.0, cy, 20.0, &c.crests[1], &c.name(Side::Away), &ac, "crest:1");
     let hn = fit_name(c.m, Side::Home, 15.0, 112.0);
     let an = fit_name(c.m, Side::Away, 15.0, 112.0);
-    s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, &hc, Anchor::End);
-    s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, &ac, Anchor::Start);
+    // names in the text colour; the series dot (A left, B right) is the only colour beside a name
+    s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, theme::TEXT, Anchor::End);
+    s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, theme::TEXT, Anchor::Start);
+    s.circle(rx - 335.0 - text_w(&hn, 15.0, true) - 12.0, cy + 1.0, 4.0, theme::SERIES[0], "none", 0.0, "");
+    s.circle(rx - 160.0 - 12.0, cy + 1.0, 4.0, theme::SERIES[1], "none", 0.0, "");
     let score = format!("{} — {}", c.m.team(Side::Home).score, c.m.team(Side::Away).score);
     s.h(rx - 247.0, cy + 10.0, &score, 30.0, theme::TEXT, Anchor::Middle);
     let scope_s = match scope {
@@ -118,16 +113,15 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
         Scope::Player(t) => format!("PLAYER VIEW · {}", c.name(t).to_uppercase()),
     };
     s.t(rx - 470.0, 104.0, &scope_s, 10.5, 700, theme::MUTED, Anchor::Start);
-    s.t(rx, 104.0, &format!("CREATED BY {}", c.creator.to_uppercase()), 10.5, 700, theme::MUTED, Anchor::End);
-    // team-colour rule
-    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, &hc, "");
-    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, &ac, "");
+    // series rule: A left, B right
+    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[0], "");
+    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[1], "");
 }
 
-pub fn footer(s: &mut Svg, c: &Ctx, how: &str) {
+pub fn footer(s: &mut Svg, _c: &Ctx, how: &str) {
     s.how = how.to_string();
+    s.scene.footer_start = s.scene.prims.len();
     let h = s.h;
-    let w = s.w;
     // wrap the how-to-read sentence at ~170 chars
     let mut lines = vec![];
     let mut cur = String::new();
@@ -146,20 +140,19 @@ pub fn footer(s: &mut Svg, c: &Ctx, how: &str) {
     }
     let n = lines.len() as f64;
     for (i, l) in lines.iter().enumerate() {
-        s.t(36.0, h - 24.0 - (n - 1.0 - i as f64) * 18.0, l, 13.0, 400, "#cfcdd8", Anchor::Start);
+        s.t(36.0, h - 24.0 - (n - 1.0 - i as f64) * 18.0, l, 13.0, 400, crate::theme::TEXT, Anchor::Start);
     }
-    s.t(w - 36.0, h - 56.0 - (n - 1.0) * 18.0, &c.footer_tag, 11.0, 500, theme::GREY, Anchor::End);
 }
 
 pub fn panel(s: &mut Svg, x: f64, y: f64, w: f64, h: f64) {
-    s.rrect(x, y, w, h, 8.0, "#0f0c15", "#2a2633", 1.0);
+    s.rrect(x, y, w, h, 8.0, crate::theme::PANEL, crate::theme::LINE, 1.0);
 }
 
 pub fn legend_item(s: &mut Svg, x: f64, y: f64, kind: &str, col: &str, label: &str) -> f64 {
     // a legend entry whose key matches a layer becomes a tap-to-toggle control in the app
     let key = label.split(" (").next().unwrap_or(label).to_string();
     if s.scene.layers.iter().any(|l| *l == key) {
-        let w = 22.0 + text_w(label, 12.5, false);
+        let w = 24.0 + text_w(label, 12.5, false);
         s.legend_hit(&key, x - 4.0, y - 18.0, w + 8.0, 26.0);
     }
     let saved = s.layer.take();
@@ -171,13 +164,13 @@ pub fn legend_item(s: &mut Svg, x: f64, y: f64, kind: &str, col: &str, label: &s
         "triangle" => s.triangle(x + 6.0, y - 5.0, 7.0, col, "none", 0.0),
         "star" => s.star(x + 6.0, y - 5.0, 8.0, col, "none"),
         "cross" => s.cross(x + 6.0, y - 5.0, 5.0, col, 2.4),
-        "line" => s.line(x, y - 5.0, x + 18.0, y - 5.0, col, 3.0, ""),
-        "dash" => s.line(x, y - 5.0, x + 18.0, y - 5.0, col, 2.0, r#"stroke-dasharray="4 3""#),
+        "line" => s.line(x, y - 5.0, x + 16.0, y - 5.0, col, 3.0, ""),
+        "dash" => s.line(x, y - 5.0, x + 16.0, y - 5.0, col, 2.0, r#"stroke-dasharray="4 3""#),
         _ => {}
     }
-    s.t(x + 22.0, y, label, 12.5, 500, theme::TEXT, Anchor::Start);
+    s.t(x + 24.0, y, label, 12.5, 500, theme::TEXT, Anchor::Start);
     s.layer = saved;
-    x + 22.0 + text_w(label, 12.5, false) + 24.0
+    x + 24.0 + text_w(label, 12.5, false) + 24.0
 }
 
 /// Split `text` into (run, colour) pairs, colouring every occurrence of the given names.

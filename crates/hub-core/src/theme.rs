@@ -6,14 +6,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 
-pub const BG: &str = "#0b0a12";
-pub const BG2: &str = "#140c18";
-pub const PANEL: &str = "#100d17";
-pub const LINE: &str = "#2a2633";
-pub const TEXT: &str = "#f2f2f5";
-pub const MUTED: &str = "#a7a5b2";
-pub const GREY: &str = "#6b6878";
-pub const PITCH_LINE: &str = "#e8e8ee";
+// Steel Sky Dark: the board layer's single root. Nothing under render/ holds a hex value of its own.
+pub const BG: &str = "#0F172A"; // --bg-base
+pub const BG2: &str = "#162032"; // --bg-sidebar
+pub const PANEL: &str = "#1E293B"; // --bg-surface
+pub const PANEL_HI: &str = "#334155"; // --bg-hover
+pub const LINE: &str = "#334155"; // --border-subtle
+pub const TEXT: &str = "#F1F5F9"; // --text-primary
+pub const MUTED: &str = "#94A3B8"; // --text-secondary
+pub const GREY: &str = "#94A3B8";
+pub const FAINT: &str = "#64748B"; // muted: large text and labels only
+pub const PITCH_LINE: &str = "#334155"; // pitch lines stay at --border-subtle
+pub const ACCENT: &str = "#38BDF8"; // --accent, also series A
+pub const ACCENT_HOVER: &str = "#7DD3FC";
+pub const LIVE: &str = "#38BDF8";
+/// Series by position: A (left), B (right), then C, D, E.
+pub const SERIES: [&str; 5] = ["#38BDF8", "#F43F5E", "#A78BFA", "#F59E0B", "#2DD4BF"];
+pub const RATING_LOW: &str = "#E11D48";
+pub const RATING_MID: &str = "#F59E0B";
+pub const RATING_HIGH: &str = "#4ADE80";
+pub const WIN: &str = "#4ADE80";
+pub const DRAW: &str = "#94A3B8";
+pub const LOSS: &str = "#E11D48";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb(pub f64, pub f64, pub f64);
@@ -184,7 +198,7 @@ impl MatchTheme {
     }
     /// Sequential scale from background to the team colour (t in 0..1).
     pub fn seq(&self, s: Side, t: f64) -> String {
-        Rgb::hex("#120d16").unwrap().mix(Rgb::hex(self.c(s)).unwrap(), t.clamp(0.0, 1.0)).to_hex()
+        Rgb::hex(PANEL).unwrap().mix(Rgb::hex(self.c(s)).unwrap(), t.clamp(0.0, 1.0)).to_hex()
     }
     /// Diverging scale: -1 away .. 0 near-black .. +1 home.
     pub fn div(&self, v: f64) -> String {
@@ -234,18 +248,46 @@ const SEMANTIC: [(&str, &str, &str); 11] = [
     ("through", "#f97316", "#f472b6"),
     ("touch", "#38bdf8", "#a78bfa"),
     ("defending", "#ec4899", "#fb923c"),
-    ("blocked", "#b8b6c2", "#9ca3af"),
+    ("blocked", MUTED, "#9ca3af"),
 ];
 
 const FALLBACK_SET: [&str; 4] = ["#fde100", "#22d3ee", "#f5f5f5", "#84cc16"];
 
-/// Ensure contrast >= 3:1 against the background by raising OKLCH lightness.
+/// Minimum contrast of a team colour against the board surface (`PANEL`, #1E293B), so dark kit primaries stay readable.
+pub const CONTRAST_FLOOR: f64 = 3.5;
+
+/// How a board colours its two sides.
+/// `MatchTeamColors`: each side takes its club's colour (single-match boards: Match hub, Viewer), raised to
+/// `CONTRAST_FLOOR` against the surface. `CompareSeries`: the left side is series A and the right side series B,
+/// whatever the clubs wear (Compare boards).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BoardColorMode {
+    #[default]
+    MatchTeamColors,
+    CompareSeries,
+}
+
+impl BoardColorMode {
+    /// Series colour of a slot: 0 = left (A), 1 = right (B).
+    pub fn series(slot: usize) -> &'static str {
+        SERIES[slot.min(1)]
+    }
+    /// The colour a side takes in this mode: its own (team) colour, or the series colour of its position.
+    pub fn side_colour(self, slot: usize, team_hex: &str) -> String {
+        match self {
+            BoardColorMode::MatchTeamColors => team_hex.to_string(),
+            BoardColorMode::CompareSeries => Self::series(slot).to_string(),
+        }
+    }
+}
+
+/// Ensure contrast >= `CONTRAST_FLOOR` against the board surface by raising OKLCH lightness.
 fn normalise(c: Rgb) -> Rgb {
-    let bg = Rgb::hex(BG).unwrap();
+    let bg = Rgb::hex(PANEL).unwrap();
     let (mut l, mut ch, h) = c.oklch();
     let mut out = c;
     let mut guard = 0;
-    while out.contrast(bg) < 3.0 && guard < 40 {
+    while out.contrast(bg) < CONTRAST_FLOOR && guard < 60 {
         l = (l + 0.03).min(0.98);
         ch = ch.min(0.25);
         out = Rgb::from_oklch(l, ch, h);
@@ -320,8 +362,12 @@ fn candidates(t: &Team, ov: Option<&TeamOverride>, crest: Option<&Path>) -> Vec<
 }
 
 pub fn resolve(m: &Match, overrides: &Overrides, crests: [Option<&Path>; 2]) -> MatchTheme {
+    resolve_mode(m, overrides, crests, BoardColorMode::MatchTeamColors)
+}
+
+pub fn resolve_mode(m: &Match, overrides: &Overrides, crests: [Option<&Path>; 2], mode: BoardColorMode) -> MatchTheme {
     let mut decisions = vec![];
-    let bg = Rgb::hex(BG).unwrap();
+    let bg = Rgb::hex(PANEL).unwrap();
     let mut picked: Vec<(Rgb, String, Vec<(Rgb, String)>)> = vec![];
     for (i, s) in Side::both().iter().enumerate() {
         let t = m.team(*s);
@@ -338,21 +384,28 @@ pub fn resolve(m: &Match, overrides: &Overrides, crests: [Option<&Path>; 2]) -> 
         }
         let n = normalise(chosen.0);
         if n != chosen.0 {
-            decisions.push(format!("{}: lightened {} -> {} for 3:1 contrast on dark background", t.name, chosen.0.to_hex(), n.to_hex()));
+            decisions.push(format!("{}: lightened {} -> {} for {}:1 contrast on the board surface", t.name, chosen.0.to_hex(), n.to_hex(), CONTRAST_FLOOR));
         }
         picked.push((n, chosen.1, cands));
     }
-    // Clash handling: home keeps primary, away moves.
-    let home = picked[0].0;
-    let mut away = picked[1].0;
+    // Clash handling: home keeps primary, away moves. Compare series skip it: A and B are always apart.
+    let (mut home, mut away) = (picked[0].0, picked[1].0);
     let mut away_src = picked[1].1.clone();
+    let mut home_src = picked[0].1.clone();
+    if mode == BoardColorMode::CompareSeries {
+        home = Rgb::hex(BoardColorMode::series(0)).unwrap();
+        away = Rgb::hex(BoardColorMode::series(1)).unwrap();
+        home_src = "series A".into();
+        away_src = "series B".into();
+        decisions.push("compare board: series A left, series B right".into());
+    }
     let de = delta_e2000(home, away);
-    if de < 25.0 {
+    if de < 25.0 && mode == BoardColorMode::MatchTeamColors {
         let mut options: Vec<(Rgb, String)> = picked[1].2.iter().filter(|(c, s)| s != &picked[1].1 && c.oklch().1 >= 0.04).cloned().collect();
         for f in FALLBACK_SET {
             options.push((Rgb::hex(f).unwrap(), "fallback-set".into()));
         }
-        if let Some((c, s)) = options.into_iter().map(|(c, s)| (normalise(c), s)).find(|(c, _)| delta_e2000(home, *c) >= 25.0 && c.contrast(bg) >= 3.0) {
+        if let Some((c, s)) = options.into_iter().map(|(c, s)| (normalise(c), s)).find(|(c, _)| delta_e2000(home, *c) >= 25.0 && c.contrast(bg) >= CONTRAST_FLOOR) {
             decisions.push(format!("away switched to {} ({}): ΔE {:.1} vs home", c.to_hex(), s, de));
             away = c;
             away_src = s;
@@ -378,7 +431,7 @@ pub fn resolve(m: &Match, overrides: &Overrides, crests: [Option<&Path>; 2]) -> 
     };
     MatchTheme {
         bg: BG.into(),
-        home: tt(home, picked[0].1.clone()),
+        home: tt(home, home_src),
         away: tt(away, away_src),
         semantic: Semantic {
             goal: sem["goal"].clone(),
@@ -416,6 +469,21 @@ mod tests {
     fn contrast_normalisation() {
         let dark_blue = Rgb::hex("#001489").unwrap();
         let n = normalise(dark_blue);
-        assert!(n.contrast(Rgb::hex(BG).unwrap()) >= 3.0);
+        assert!(n.contrast(Rgb::hex(PANEL).unwrap()) >= CONTRAST_FLOOR);
+        // every dark kit primary reaches the floor against the board surface #1E293B
+        for kit in ["#001489", "#1d3b8b", "#7a0019", "#0b0b0b", "#1b1464", "#0a3d1f", "#8b0000", "#1e293b"] {
+            let n = normalise(Rgb::hex(kit).unwrap());
+            assert!(n.contrast(Rgb::hex("#1E293B").unwrap()) >= CONTRAST_FLOOR, "{kit} -> {}", n.to_hex());
+        }
+    }
+    #[test]
+    fn compare_series_are_positional_and_readable() {
+        assert_eq!(BoardColorMode::series(0), "#38BDF8");
+        assert_eq!(BoardColorMode::series(1), "#F43F5E");
+        assert_eq!(BoardColorMode::CompareSeries.side_colour(1, "#123456"), "#F43F5E");
+        assert_eq!(BoardColorMode::MatchTeamColors.side_colour(1, "#123456"), "#123456");
+        for slot in 0..2 {
+            assert!(Rgb::hex(BoardColorMode::series(slot)).unwrap().contrast(Rgb::hex(PANEL).unwrap()) >= CONTRAST_FLOOR);
+        }
     }
 }

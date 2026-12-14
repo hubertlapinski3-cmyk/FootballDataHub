@@ -1,0 +1,43 @@
+{
+ "events": [
+  {
+   "id": "2001",
+   "uid": "s:600~l:700~e:2001",
+   "date": "2026-12-07T20:00Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "2001",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "83",
+        "displayName": "Barcelona"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "86",
+        "displayName": "Real Madrid"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

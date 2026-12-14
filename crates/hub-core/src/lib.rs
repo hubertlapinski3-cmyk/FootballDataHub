@@ -1,16 +1,27 @@
 //! Data Hub core: ingest -> enrich -> models -> derive -> theme -> boards -> report.
 //! Platform-agnostic: used by the CLI and by the Android/desktop app.
 
+pub mod cancel;
+pub mod crests;
+pub mod entities;
+pub mod fantasy;
+pub mod feeds;
+pub mod definitions;
+pub mod catalog;
 pub mod derive;
 pub mod fonts;
+pub mod ingest;
 pub mod ml;
 pub mod model;
 pub mod net;
 pub mod narrative;
+pub mod reep;
 pub mod render;
+pub mod scrape;
 pub mod sim;
 pub mod sources;
 pub mod store;
+pub mod tables;
 pub mod theme;
 
 use anyhow::{Context, Result};
@@ -32,6 +43,8 @@ pub enum Input {
     WhoScored(String),
     /// StatsBomb open-data root + match id.
     StatsBomb(PathBuf, u64),
+    /// A match packet from the league catalog (gzip JSON of the parsed `Match`): no scraping at all.
+    Packet(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -43,11 +56,19 @@ pub struct BuildOptions {
     pub store_path: Option<PathBuf>,
     pub logo: Option<PathBuf>,
     pub relay: Option<sources::whoscored::Relay>,
+    /// Browser-engine fallback for challenge pages (Android WebView); None on desktop.
+    pub browser: Option<sources::whoscored::Browser>,
+    /// Season scouting index for season-long role percentiles on player cards; None ranks within the match.
+    pub scout: Option<std::sync::Arc<catalog::ScoutIndex>>,
+    /// Single-match boards use each club's colours; Compare boards use the left/right series colours.
+    pub board_colors: theme::BoardColorMode,
+    /// PPDA definition used for the analysis and the PPDA boards
+    pub ppda_variant: derive::metrics::PpdaVariant,
 }
 
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { cache_dir: PathBuf::from(".hub_cache"), online: true, overrides: None, creator: "Data Hub".into(), store_path: None, logo: None, relay: None }
+        BuildOptions { cache_dir: PathBuf::from(".hub_cache"), online: true, overrides: None, creator: "Data Hub".into(), store_path: None, logo: None, relay: None, browser: None, scout: None, board_colors: theme::BoardColorMode::MatchTeamColors, ppda_variant: Default::default() }
     }
 }
 
@@ -91,8 +112,9 @@ fn fetch_crest(url: &str, cache: &Path, key: &str) -> Option<PathBuf> {
 
 pub fn load_match(input: &Input, opts: &BuildOptions, progress: &mut dyn FnMut(&str)) -> Result<Match> {
     match input {
-        Input::WhoScored(s) => sources::whoscored::load(s, &opts.cache_dir, if opts.online { opts.relay.as_ref() } else { None }, progress),
+        Input::WhoScored(s) => sources::whoscored::load(s, &opts.cache_dir, if opts.online { opts.relay.as_ref() } else { None }, if opts.online { opts.browser.as_ref() } else { None }, progress),
         Input::StatsBomb(root, id) => sources::statsbomb::load(root, *id),
+        Input::Packet(p) => catalog::read_packet(p),
     }
 }
 
@@ -101,6 +123,14 @@ pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: 
     let mut m = load_match(input, opts, &mut |msg: &str| progress(&format!("ingest: {msg}"), 0.05)).context("ingest")?;
     progress("enrich", 0.15);
     sources::enrich::enrich(&mut m, &opts.cache_dir, opts.online);
+    // ages the event feed lacks come from the bundled Reep register (CC0)
+    let (got, want) = reep::fill_ages(&mut m);
+    if want > 0 {
+        m.fallbacks.retain(|f| !f.contains("player ages unavailable"));
+        if got < want {
+            m.fallbacks.push(format!("ages for {} of {} players not found in the Reep register", want - got, want));
+        }
+    }
     let ov = theme::load_overrides(opts.overrides.as_deref());
     for t in m.teams.iter_mut() {
         if let Some(o) = ov.teams.get(&t.source_id).or_else(|| ov.teams.iter().find(|(k, _)| k.eq_ignore_ascii_case(&t.name)).map(|(_, v)| v)) {
@@ -117,7 +147,7 @@ pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: 
     let win = sim::simulate(&m, 20_000);
     let live = sim::live_curve(&m, 1.0);
     progress("derive", 0.45);
-    let a = derive::metrics::analyse(&m, values, win, live);
+    let a = derive::metrics::analyse_with(&m, values, win, live, opts.ppda_variant);
 
     // crests (online or local override path)
     let mut crest_paths: [Option<PathBuf>; 2] = [None, None];
@@ -134,7 +164,7 @@ pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: 
     if crest_paths.iter().any(|c| c.is_none()) {
         m.fallbacks.push("crest unavailable for at least one team: monogram disc used".into());
     }
-    let th = theme::resolve(&m, &ov, [crest_paths[0].as_deref(), crest_paths[1].as_deref()]);
+    let th = theme::resolve_mode(&m, &ov, [crest_paths[0].as_deref(), crest_paths[1].as_deref()], opts.board_colors);
     let crests = [crest_paths[0].as_deref().and_then(render::crest_data_uri), crest_paths[1].as_deref().and_then(render::crest_data_uri)];
 
     progress("render", 0.6);
@@ -153,6 +183,7 @@ pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: 
         creator: opts.creator.clone(),
         logo: opts.logo.as_deref().and_then(render::crest_data_uri),
         footer_tag: "FULL VISUAL REDESIGN · REAL MATCH DATA".into(),
+        scout: opts.scout.as_deref(),
     };
     let boards = render::all_boards(&ctx, &all_rows);
     progress("report", 0.9);

@@ -1,0 +1,15 @@
+{
+  "season": "2026-27",
+  "leagues": [
+    {"slug": "premier-league", "name": "Premier League", "url": "https://www.whoscored.com/regions/252/tournaments/2/england-premier-league", "region_id": 252, "tournament_id": 2, "season_id": 11141, "stage_id": 25544, "stages": [{"stage_id": 25544, "name": "Regular season"}]},
+    {"slug": "la-liga", "name": "La Liga", "url": "https://www.whoscored.com/regions/206/tournaments/4/spain-laliga", "region_id": 206, "tournament_id": 4, "season_id": 11213, "stage_id": 25662, "stages": [{"stage_id": 25662, "name": "Regular season"}]},
+    {"slug": "bundesliga", "name": "Bundesliga", "url": "https://www.whoscored.com/regions/81/tournaments/3/germany-bundesliga", "region_id": 81, "tournament_id": 3, "season_id": 11217, "stage_id": 25666, "stages": [{"stage_id": 25666, "name": "Regular season"}]},
+    {"slug": "serie-a", "name": "Serie A", "url": "https://www.whoscored.com/regions/108/tournaments/5/italy-serie-a", "region_id": 108, "tournament_id": 5, "season_id": 11126, "stage_id": 25518, "stages": [{"stage_id": 25518, "name": "Regular season"}]},
+    {"slug": "ligue-1", "name": "Ligue 1", "url": "https://www.whoscored.com/regions/74/tournaments/22/france-ligue-1", "region_id": 74, "tournament_id": 22, "season_id": 11150, "stage_id": 25554, "stages": [{"stage_id": 25554, "name": "Regular season"}]},
+    {"slug": "pro-league", "name": "Belgian Pro League", "url": "https://www.whoscored.com/regions/22/tournaments/18/seasons/11160/stages/25564/show/belgium-jupiler-pro-league-2026-2027", "region_id": 22, "tournament_id": 18, "season_id": 11160, "stage_id": 25564, "stages": [{"stage_id": 25564, "name": "Regular season"}]},
+    {"slug": "ekstraklasa", "name": "Ekstraklasa", "url": "https://www.whoscored.com/regions/176/tournaments/76/seasons/11155/stages/25559/show/poland-ekstraklasa-2026-2027", "region_id": 176, "tournament_id": 76, "season_id": 11155, "stage_id": 25559, "stages": [{"stage_id": 25559, "name": "Regular season"}]},
+    {"slug": "champions-league", "name": "Champions League", "url": "", "enabled": false, "note": "Fill url (and season_id/stage_id) with the 2026-27 WhoScored page, then set enabled to true. Kept apart from the seven leagues and their percentiles."},
+    {"slug": "europa-league", "name": "Europa League", "url": "", "enabled": false, "note": "Fill url (and season_id/stage_id) with the 2026-27 WhoScored page, then set enabled to true. Kept apart from the seven leagues and their percentiles."},
+    {"slug": "conference-league", "name": "Conference League", "url": "", "enabled": false, "note": "Fill url (and season_id/stage_id) with the 2026-27 WhoScored page, then set enabled to true. Kept apart from the seven leagues and their percentiles."}
+  ]
+}

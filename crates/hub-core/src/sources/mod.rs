@@ -1,5 +1,9 @@
 pub mod enrich;
 pub mod statsbomb;
+pub mod espn;
+pub mod football_data;
+pub mod fpl;
+pub mod opta_ids;
 pub mod whoscored;
 
 use crate::model::*;
@@ -140,6 +144,8 @@ fn infer_carries(m: &mut Match) {
                         possession: 0,
                         sequence: 0,
                         related_player: None,
+                        card: None,
+                source: "whoscored".into(),
                     });
                     next += 1;
                 }

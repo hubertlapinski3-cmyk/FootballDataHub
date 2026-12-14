@@ -6,8 +6,19 @@ use super::*;
 use crate::ml::Values;
 use crate::model::*;
 use crate::sim::{LiveCurve, WinSim};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+/// A packet's event source as a caption would print it.
+fn source_label(s: &str) -> String {
+    match s {
+        "sofascore" => "SofaScore".into(),
+        "fotmob" => "FotMob".into(),
+        "statsbomb" => "StatsBomb".into(),
+        "" => "source".into(),
+        other => other.to_string(),
+    }
+}
 
 pub const HIGH_REGAIN_X: f64 = 63.0; // attacking 40%
 pub const HIGH_TURNOVER_X: f64 = 70.0; // x >= 66.7% of length
@@ -129,6 +140,57 @@ pub struct GkStats {
     pub shots_faced: Vec<usize>,
 }
 
+/// Which public PPDA definition is computed (see `definitions`, card `ppda`). Both count the pressing team's
+/// tackles, interceptions, challenges and fouls in the pressing zone; they differ in the opponent passes counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PpdaVariant {
+    /// Trainor (2014): all opponent passes in the zone, completed or not.
+    #[default]
+    Standard,
+    /// Hudl StatsBomb: completed opponent passes only.
+    Hudl,
+}
+
+impl PpdaVariant {
+    pub const ALL: [PpdaVariant; 2] = [PpdaVariant::Standard, PpdaVariant::Hudl];
+    pub fn idx(self) -> usize {
+        self as usize
+    }
+    /// Setting value stored in preferences.
+    pub fn key(self) -> &'static str {
+        match self {
+            PpdaVariant::Standard => "standard",
+            PpdaVariant::Hudl => "hudl",
+        }
+    }
+    pub fn from_key(k: &str) -> PpdaVariant {
+        if k == "hudl" { PpdaVariant::Hudl } else { PpdaVariant::Standard }
+    }
+    /// Variant id in the football-docs metric card.
+    pub fn card_id(self) -> &'static str {
+        match self {
+            PpdaVariant::Standard => "ppda.trainor-2014",
+            PpdaVariant::Hudl => "ppda.statsbomb-hudl",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            PpdaVariant::Standard => "Standard (Trainor 2014)",
+            PpdaVariant::Hudl => "Hudl StatsBomb",
+        }
+    }
+    pub fn passes_counted(self) -> &'static str {
+        match self {
+            PpdaVariant::Standard => "all opponent passes",
+            PpdaVariant::Hudl => "completed opponent passes only",
+        }
+    }
+    /// "Standard (Trainor 2014): all opponent passes"
+    pub fn label(self) -> String {
+        format!("{}: {}", self.name(), self.passes_counted())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct TeamStats {
     pub name: String,
@@ -136,6 +198,11 @@ pub struct TeamStats {
     pub own_goals_for: usize,
     pub npxg: f64,
     pub xg: f64,
+    /// Sum of the sources' own per-shot xG, present only when every shot carries one: a packet whose
+    /// shots all come from SofaScore has a source total boards can put first, with ours beside it.
+    pub xg_src: Option<f64>,
+    pub npxg_src: Option<f64>,
+    pub xg_src_name: Option<String>,
     pub xgot: f64,
     pub xg_on_target: f64,
     pub shots: Vec<usize>,
@@ -181,6 +248,8 @@ pub struct TeamStats {
     pub touches: usize,
     pub touches_ft: usize,
     pub ppda: Option<f64>,
+    /// PPDA by variant, indexed by `PpdaVariant::idx` (both are always computed; `ppda` follows the chosen one)
+    pub ppda_variants: [Option<f64>; 2],
     pub ppda_h1: Option<f64>,
     pub ppda_h2: Option<f64>,
     pub ppda_bins: Vec<(String, Option<f64>)>,
@@ -227,6 +296,30 @@ pub struct TeamStats {
     pub crosses: (usize, usize),
     pub carries: usize,
     pub xpts_turnover: f64,
+}
+
+impl TeamStats {
+    /// xG to show for this team: the source's own total when every shot carries one, else our model.
+    pub fn xg_headline(&self) -> f64 {
+        self.xg_src.unwrap_or(self.xg)
+    }
+
+    pub fn npxg_headline(&self) -> f64 {
+        self.npxg_src.unwrap_or(self.npxg)
+    }
+
+    /// True when the headline is the source's number, so a caption can say so.
+    pub fn xg_is_source(&self) -> bool {
+        self.xg_src.is_some()
+    }
+
+    /// Who the headline comes from: "SofaScore", or "our model" when it is ours.
+    pub fn xg_label(&self) -> &str {
+        match &self.xg_src_name {
+            Some(n) if self.xg_src.is_some() => n,
+            _ => "our model",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -337,6 +430,8 @@ pub struct Check {
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Analysis {
+    /// the PPDA definition `TeamStats::ppda`, its halves and bins were computed with
+    pub ppda_variant: PpdaVariant,
     #[serde(skip)]
     pub possessions: Vec<Possession>,
     #[serde(skip)]
@@ -391,9 +486,9 @@ fn is_loss(e: &Event) -> bool {
     e.restart.is_none() && ((e.kind == Kind::Pass && !e.success) || e.kind == Kind::Dispossessed || (e.kind == Kind::BadTouch && !e.success) || (e.kind == Kind::TakeOn && !e.success))
 }
 
-fn ppda(m: &Match, press: Side, filter: impl Fn(&Event) -> bool) -> Option<f64> {
+fn ppda(m: &Match, press: Side, variant: PpdaVariant, filter: impl Fn(&Event) -> bool) -> Option<f64> {
     let opp = press.other();
-    let passes = m.events.iter().filter(|e| e.side == opp && e.kind == Kind::Pass && e.x <= 63.0 && filter(e)).count();
+    let passes = m.events.iter().filter(|e| e.side == opp && e.kind == Kind::Pass && e.x <= 63.0 && (variant == PpdaVariant::Standard || e.success) && filter(e)).count();
     let defs = m
         .events
         .iter()
@@ -432,10 +527,14 @@ fn iqr(v: &mut [f64]) -> Option<f64> {
 }
 
 pub fn analyse(m: &Match, values: Values, win: WinSim, live: LiveCurve) -> Analysis {
+    analyse_with(m, values, win, live, PpdaVariant::default())
+}
+
+pub fn analyse_with(m: &Match, values: Values, win: WinSim, live: LiveCurve, variant: PpdaVariant) -> Analysis {
     let ev = &m.events;
     let poss = super::possession::build(m);
     let dur = m.duration() / 60.0;
-    let mut a = Analysis { values, win, live, duration_min: dur, ..Default::default() };
+    let mut a = Analysis { values, win, live, duration_min: dur, ppda_variant: variant, ..Default::default() };
     let vals = &a.values;
 
     // possession lookup
@@ -469,6 +568,9 @@ pub fn analyse(m: &Match, values: Values, win: WinSim, live: LiveCurve) -> Analy
         let opp = s.other();
         // --- shots
         let mut frame: HashMap<String, usize> = HashMap::new();
+        // the source's own per-shot xG, kept beside ours: the headline is the sum of the values a reader
+        // sees on the shot map, so a shot the source left blank falls back to ours and is counted
+        let (mut src_xg, mut src_npxg, mut src_n, mut missing, mut src_name) = (0.0, 0.0, 0usize, 0usize, None::<String>);
         let sp_of: HashMap<usize, StartType> = poss.iter().filter(|p| p.side == s).flat_map(|p| p.shots.iter().map(move |&q| (q, p.start_type))).collect();
         for (i, e) in ev.iter().enumerate() {
             if e.side != s || e.kind != Kind::Shot || e.period > 4 {
@@ -481,6 +583,18 @@ pub fn analyse(m: &Match, values: Values, win: WinSim, live: LiveCurve) -> Analy
             let goal = sh.outcome == ShotOutcome::Goal;
             t.shots.push(i);
             t.xg += sh.xg;
+            src_xg += sh.xg_headline();
+            if !sh.penalty {
+                src_npxg += sh.xg_headline();
+            }
+            if sh.xg_from_source() {
+                src_n += 1;
+                if src_name.is_none() {
+                    src_name = Some(source_label(&e.source));
+                }
+            } else {
+                missing += 1;
+            }
             if goal {
                 t.goals += 1;
             }
@@ -534,6 +648,11 @@ pub fn analyse(m: &Match, values: Values, win: WinSim, live: LiveCurve) -> Analy
             }
         }
         t.own_goals_for = ev.iter().filter(|e| e.side == opp && e.shot.as_ref().map(|x| x.own_goal).unwrap_or(false)).count();
+        if !t.shots.is_empty() && src_n > 0 {
+            t.xg_src = Some(src_xg);
+            t.npxg_src = Some(src_npxg);
+            t.xg_src_name = src_name.map(|n| if missing == 0 { n } else { format!("{n} + our model for {missing}") });
+        }
         let mut fz: Vec<(String, usize)> = frame.into_iter().collect();
         fz.sort_by(|a, b| (a.0 == "Other zones").cmp(&(b.0 == "Other zones")).then(b.1.cmp(&a.1)));
         t.frame_zones = fz;
@@ -682,14 +801,15 @@ pub fn analyse(m: &Match, values: Values, win: WinSim, live: LiveCurve) -> Analy
         t.secs_to_final_third = if ft_t.is_empty() { 0.0 } else { ft_t.iter().sum::<f64>() / ft_t.len() as f64 };
 
         // --- PPDA
-        t.ppda = ppda(m, s, |_| true);
-        t.ppda_h1 = ppda(m, s, |e| e.period == 1);
-        t.ppda_h2 = ppda(m, s, |e| e.period >= 2);
+        t.ppda_variants = [ppda(m, s, PpdaVariant::Standard, |_| true), ppda(m, s, PpdaVariant::Hudl, |_| true)];
+        t.ppda = t.ppda_variants[variant.idx()];
+        t.ppda_h1 = ppda(m, s, variant, |e| e.period == 1);
+        t.ppda_h2 = ppda(m, s, variant, |e| e.period >= 2);
         let has_et = ev.iter().any(|e| e.period >= 3);
         let labels = ["0–15'", "15–30'", "30–45'", "45–60'", "60–75'", "75–90'", "90–105'", "105–120'"];
         let nb = if has_et { 8 } else { 6 };
         for b in 0..nb {
-            let v = ppda(m, s, |e| ppda_bin(e) == b);
+            let v = ppda(m, s, variant, |e| ppda_bin(e) == b);
             let mut lab = labels[b].to_string();
             if b == 5 && !has_et {
                 let last = ev.iter().filter(|e| e.period == 2).map(|e| e.minute).max().unwrap_or(90) + 1;

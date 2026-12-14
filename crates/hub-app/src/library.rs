@@ -14,6 +14,12 @@ pub struct BoardMeta {
     pub how: String,
     pub width: f64,
     pub height: f64,
+    /// Feeds this board draws on, e.g. ["whoscored", "sofascore"].
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// No data for this board: the hub hides it instead of showing zeros.
+    #[serde(default)]
+    pub empty: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,13 +38,48 @@ pub struct PlayerMeta {
     pub xa: f64,
     pub vaep: f64,
     pub board: String,
+    /// Event-derived figures for the player comparison; absent in summaries built before they existed.
+    #[serde(default)]
+    pub extra: Option<PlayerExtra>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PlayerExtra {
+    pub passes: usize,
+    pub pass_pct: f64,
+    pub prog_passes: usize,
+    pub line_breaks: usize,
+    pub xgchain: f64,
+    pub box_entries: usize,
+    pub ft_receptions: usize,
+    pub take_ons_won: usize,
+    pub positive_xt: f64,
+    pub recoveries: usize,
+    pub aerials_won: usize,
+    pub aerials: usize,
+    pub def_actions: usize,
+    pub key_passes: usize,
+}
+
+impl TeamCompare {
+    /// PPDA by definition; a summary built before the variants were stored answers for the one it was built with.
+    pub fn ppda_for(&self, v: matchhub::derive::metrics::PpdaVariant) -> Option<f64> {
+        self.ppda_v[v.idx()].or(if v == matchhub::derive::metrics::PpdaVariant::Standard && self.ppda_v == [None, None] { self.ppda } else { None })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TeamCompare {
     pub name: String,
     pub goals: usize,
+    /// Headline xG: the source's own total when every shot carries one, else our model.
     pub xg: f64,
+    /// Our model's total, always present, so a row can show it beside the headline.
+    #[serde(default)]
+    pub xg_model: f64,
+    /// "SofaScore" when the headline is a source's number, empty when it is ours.
+    #[serde(default)]
+    pub xg_from: String,
     pub npxg: f64,
     pub xgot: f64,
     pub shots: usize,
@@ -51,6 +92,9 @@ pub struct TeamCompare {
     pub field_tilt: f64,
     pub possession: f64,
     pub ppda: Option<f64>,
+    /// PPDA by definition, `PpdaVariant::idx` order (Standard, Hudl): lets the setting change the numbers without a rebuild
+    #[serde(default)]
+    pub ppda_v: [Option<f64>; 2],
     pub tackles: usize,
     pub interceptions: usize,
     pub blocks: usize,
@@ -62,6 +106,13 @@ pub struct TeamCompare {
     pub aerials: (usize, usize),
     pub transitions: usize,
     pub counterpress: (usize, usize),
+}
+
+impl Summary {
+    /// PPDA of a side under a definition (0 home, 1 away); an older summary answers for the one it was built with.
+    pub fn ppda_for(&self, v: matchhub::derive::metrics::PpdaVariant, side: usize) -> Option<f64> {
+        self.ppda_v[v.idx()][side].or(if self.ppda_v == [[None; 2]; 2] && (self.ppda_variant.is_empty() || self.ppda_variant == v.key()) { self.ppda[side] } else { None })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,7 +132,16 @@ pub struct Summary {
     pub on_primary: [String; 2],
     pub headline: String,
     pub npxg: [f64; 2],
+    /// Whose xG the chips are: "SofaScore" when the shots come from a source with its own model.
+    #[serde(default)]
+    pub xg_from: String,
     pub ppda: [Option<f64>; 2],
+    /// [variant][side]
+    #[serde(default)]
+    pub ppda_v: [[Option<f64>; 2]; 2],
+    /// the PPDA definition the boards of this match were built with (`PpdaVariant::key`)
+    #[serde(default)]
+    pub ppda_variant: String,
     pub xpts: [f64; 2],
     pub momentum: [Vec<f32>; 2],
     pub goals: Vec<(usize, f32, String)>,
@@ -93,6 +153,9 @@ pub struct Summary {
     pub fallbacks: Vec<String>,
     pub theme_decisions: Vec<String>,
     pub crest_files: [Option<String>; 2],
+    /// Stamp of the packet this report was built from: a newer packet means the report is stale.
+    #[serde(default)]
+    pub packet_stamp: String,
 }
 
 #[derive(Clone)]
@@ -101,13 +164,35 @@ pub struct Entry {
     pub s: Summary,
 }
 
+/// Bump when board colours change: boards are built once and cached, so they keep the colours they were
+/// built with. A new stamp moves the built matches aside (`matches.old-palette`, not deleted) so they
+/// are built again with the current theme constants.
+pub const PALETTE_STAMP: &str = "steel-sky-2";
+
+pub fn migrate_palette(root: &Path) {
+    let stamp = root.join("palette.stamp");
+    if std::fs::read_to_string(&stamp).map(|s| s.trim() == PALETTE_STAMP).unwrap_or(false) {
+        return;
+    }
+    let matches = root.join("matches");
+    if matches.exists() {
+        let old = root.join("matches.old-palette");
+        let _ = std::fs::remove_dir_all(&old);
+        let _ = std::fs::rename(&matches, &old);
+    }
+    let _ = std::fs::create_dir_all(root);
+    let _ = std::fs::write(&stamp, PALETTE_STAMP);
+}
+
 pub struct Library {
     pub root: PathBuf,
-    pub entries: Vec<Entry>,
+    /// shared, immutable match summaries: screens take cheap `Arc` handles, never deep copies
+    pub entries: Vec<std::sync::Arc<Entry>>,
 }
 
 impl Library {
     pub fn open(root: &Path) -> Library {
+        migrate_palette(root);
         let mut lib = Library { root: root.to_path_buf(), entries: vec![] };
         lib.reload();
         lib
@@ -122,7 +207,7 @@ impl Library {
                 let p = d.path().join("summary.json");
                 if let Ok(s) = std::fs::read_to_string(&p) {
                     if let Ok(s) = serde_json::from_str::<Summary>(&s) {
-                        v.push(Entry { dir: d.path(), s });
+                        v.push(std::sync::Arc::new(Entry { dir: d.path(), s }));
                     }
                 }
             }
@@ -143,8 +228,10 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
     TeamCompare {
         name: t.name.clone(),
         goals: t.goals + t.own_goals_for,
-        xg: t.xg,
-        npxg: t.npxg,
+        xg: t.xg_headline(),
+        xg_model: t.xg,
+        xg_from: if t.xg_is_source() { t.xg_label().to_string() } else { String::new() },
+        npxg: t.npxg_headline(),
         xgot: t.xgot,
         shots: t.shots.len(),
         big_chances: t.clear_chances.len(),
@@ -156,6 +243,7 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
         field_tilt: t.field_tilt,
         possession: t.possession_pct,
         ppda: t.ppda,
+        ppda_v: t.ppda_variants,
         tackles: t.tackles,
         interceptions: t.interceptions,
         blocks: t.blocks,
@@ -173,9 +261,14 @@ fn team_compare(a: &matchhub::derive::metrics::Analysis, s: Side) -> TeamCompare
 /// Data-driven one-line headline for the match hub.
 fn headline(o: &matchhub::BuildOutput) -> String {
     let a = &o.a;
-    let lead = if a.t(Side::Home).npxg >= a.t(Side::Away).npxg { Side::Home } else { Side::Away };
+    let lead = if a.t(Side::Home).npxg_headline() >= a.t(Side::Away).npxg_headline() { Side::Home } else { Side::Away };
     let t = a.t(lead);
     let shot_n = t.entries.iter().filter(|e| e.shot_followed).count();
+    // a page without a pass stream has no box entries to count: lead with the shots it does carry
+    if t.entries.is_empty() {
+        let goals = if t.goals == 1 { "1 goal".to_string() } else { format!("{} goals", t.goals) };
+        return format!("{} had {} shots, {} on target, {:.2} xG ({}), {goals}", t.name, t.shots.len(), t.on_target, t.xg_headline(), t.xg_label());
+    }
     format!("{} got into the box {} times, {} led to a shot", t.name, t.entries.len(), shot_n)
 }
 
@@ -183,9 +276,13 @@ fn headline(o: &matchhub::BuildOutput) -> String {
 pub struct BuildState {
     pub running: bool,
     pub step: String,
+    /// what the step is doing right now (page fetch, browser, relay wait, ...)
+    pub detail: String,
     pub frac: f32,
     pub error: Option<String>,
     pub done: Option<String>,
+    /// match id this build belongs to, so the row that started it can show its progress
+    pub target: Option<String>,
     pub log: Vec<String>,
 }
 
@@ -194,6 +291,74 @@ pub type Shared = Arc<Mutex<BuildState>>;
 pub enum Source {
     WhoScored(String),
     Sample,
+    /// A match of the league catalog: its packet is downloaded (when not cached) and built offline.
+    Packet(Box<PacketJob>),
+}
+
+pub struct PacketJob {
+    /// None when the packet is already on the device and no repository is configured.
+    pub remote: Option<matchhub::catalog::Remote>,
+    pub entry: matchhub::catalog::CatalogMatch,
+    /// Catalog directory holding this match's packet: the active data mode's store.
+    pub store: PathBuf,
+}
+
+/// Stamp of a packet file: its size and modification time, enough to notice a re-ingested match.
+pub fn packet_stamp(path: &Path) -> String {
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            let secs = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{}-{}", m.len(), secs)
+        }
+        Err(_) => String::new(),
+    }
+}
+
+/// Where a match's built report lives, keyed by the match id.
+pub fn report_dir(root: &Path, id: &str) -> PathBuf {
+    root.join("matches").join(id.replace(['/', ':'], "_"))
+}
+
+/// The packet stamp recorded in a built report, if it carries one.
+pub fn report_stamp(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("summary.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(v.get("packet_stamp").and_then(|x| x.as_str()).unwrap_or("").to_string())
+}
+
+/// True when the match has no report yet, or its report was built from a different packet.
+pub fn needs_build(root: &Path, id: &str, stamp: &str) -> bool {
+    match report_stamp(&report_dir(root, id)) {
+        None => true,
+        Some(s) => s.is_empty() || s != stamp,
+    }
+}
+
+static SCOUT: std::sync::OnceLock<Mutex<Option<Arc<matchhub::catalog::ScoutIndex>>>> = std::sync::OnceLock::new();
+
+/// The season scouting index every build ranks its player cards against (None until one is cached).
+pub fn set_scout(ix: Option<Arc<matchhub::catalog::ScoutIndex>>) {
+    *SCOUT.get_or_init(Default::default).lock().unwrap() = ix;
+}
+
+static PPDA_VARIANT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The PPDA definition new builds use (the Settings choice); set by the app.
+pub fn set_ppda_variant(v: matchhub::derive::metrics::PpdaVariant) {
+    PPDA_VARIANT.store(v.idx() as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn current_ppda() -> matchhub::derive::metrics::PpdaVariant {
+    matchhub::derive::metrics::PpdaVariant::ALL[(PPDA_VARIANT.load(std::sync::atomic::Ordering::Relaxed) as usize).min(1)]
+}
+
+fn current_scout() -> Option<Arc<matchhub::catalog::ScoutIndex>> {
+    SCOUT.get_or_init(Default::default).lock().unwrap().clone()
 }
 
 /// Write the bundled StatsBomb sample (Euro 2024 final) into the data dir.
@@ -222,11 +387,39 @@ pub fn ensure_sample(root: &Path) -> Result<PathBuf> {
     Ok(sb)
 }
 
-pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, state: Shared) -> Result<String> {
+pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, browser: Option<matchhub::sources::whoscored::Browser>, state: Shared) -> Result<String> {
     let models = matchhub::embedded_models();
+    let mut online = online;
+    let mut stamp = String::new();
     let input = match src {
         Source::WhoScored(s) => matchhub::Input::WhoScored(s),
         Source::Sample => matchhub::Input::StatsBomb(ensure_sample(root)?, 3943043),
+        Source::Packet(job) => {
+            let store = matchhub::catalog::CatalogStore::new(&job.store);
+            let path = match store.cached_packet(&job.entry) {
+                Some(p) => p,
+                None => {
+                    let Some(remote) = job.remote.as_ref() else {
+                        anyhow::bail!(
+                            "{} v {} is not downloaded and no repository is set in Settings",
+                            job.entry.home,
+                            job.entry.away
+                        );
+                    };
+                    {
+                        let mut g = state.lock().unwrap();
+                        g.step = "download".into();
+                        g.detail = format!("{} v {}", job.entry.home, job.entry.away);
+                        g.frac = 0.03;
+                    }
+                    store.packet(remote, &job.entry)?
+                }
+            };
+            stamp = self::packet_stamp(&path);
+            // the packet already carries what the nightly job fetched: build without any network
+            online = false;
+            matchhub::Input::Packet(path)
+        }
     };
     let overrides = root.join("theme_overrides.toml");
     let opts = matchhub::BuildOptions {
@@ -237,17 +430,25 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         store_path: Some(root.join("cache").join("team_match.jsonl")),
         logo: None,
         relay,
+        browser,
+        scout: current_scout(),
+        board_colors: matchhub::theme::BoardColorMode::MatchTeamColors,
+        ppda_variant: current_ppda(),
     };
     let st = state.clone();
     let mut progress = move |step: &str, f: f32| {
         let mut g = st.lock().unwrap();
-        g.step = step.to_string();
+        // "ingest: fetching WhoScored" -> step "ingest", detail "fetching WhoScored"
+        let (key, detail) = step.split_once(": ").unwrap_or((step, ""));
+        g.step = key.to_string();
+        g.detail = detail.to_string();
         g.frac = f;
         g.log.push(format!("{step} {:.0}%", f * 100.0));
     };
     let o = matchhub::build(&input, &opts, &models, &mut progress).context("build")?;
     let dir = root.join("matches").join(o.m.id.replace(['/', ':'], "_"));
     let _ = std::fs::remove_dir_all(&dir);
+    matchhub::cancel::check()?;
     matchhub::write_output(&o, &dir, false)?;
     let mut crest_files: [Option<String>; 2] = [None, None];
     for i in 0..2 {
@@ -280,6 +481,22 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
                 xa: p.inferred_xa,
                 vaep: p.vaep_off + p.vaep_def,
                 board: format!("31_player_{}_{}", if sd == Side::Home { "home" } else { "away" }, p.id),
+                extra: Some(PlayerExtra {
+                    passes: p.passes,
+                    pass_pct: if p.passes > 0 { p.passes_completed as f64 / p.passes as f64 } else { 0.0 },
+                    prog_passes: p.progressive_passes,
+                    line_breaks: p.line_breaks,
+                    xgchain: p.xgchain,
+                    box_entries: p.box_entries,
+                    ft_receptions: p.ft_receptions,
+                    take_ons_won: p.take_ons.0,
+                    positive_xt: p.positive_xt,
+                    recoveries: p.recoveries,
+                    aerials_won: p.aerials.0,
+                    aerials: p.aerials.1,
+                    def_actions: p.def_actions,
+                    key_passes: p.key_passes,
+                }),
             }
         })
         .collect();
@@ -299,12 +516,15 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         muted: [o.theme.home.muted.clone(), o.theme.away.muted.clone()],
         on_primary: [o.theme.home.on_primary.clone(), o.theme.away.on_primary.clone()],
         headline: headline(&o),
-        npxg: [o.a.t(Side::Home).npxg, o.a.t(Side::Away).npxg],
+        npxg: [o.a.t(Side::Home).npxg_headline(), o.a.t(Side::Away).npxg_headline()],
+        xg_from: if o.a.t(Side::Home).xg_is_source() { o.a.t(Side::Home).xg_label().to_string() } else { String::new() },
         ppda: [o.a.t(Side::Home).ppda, o.a.t(Side::Away).ppda],
+        ppda_v: [[o.a.t(Side::Home).ppda_variants[0], o.a.t(Side::Away).ppda_variants[0]], [o.a.t(Side::Home).ppda_variants[1], o.a.t(Side::Away).ppda_variants[1]]],
+        ppda_variant: o.a.ppda_variant.key().to_string(),
         xpts: [o.a.win.xpts_home, o.a.win.xpts_away],
         momentum: [o.a.momentum.home.iter().map(|v| *v as f32).collect(), o.a.momentum.away.iter().map(|v| *v as f32).collect()],
         goals,
-        boards: o.boards.iter().map(|b| BoardMeta { id: b.id.clone(), title: b.title.clone(), section: b.section.clone(), how: b.how.clone(), width: b.width, height: b.height }).collect(),
+        boards: o.boards.iter().map(|b| BoardMeta { id: b.id.clone(), title: b.title.clone(), section: b.section.clone(), how: b.how.clone(), width: b.width, height: b.height, sources: b.sources.clone(), empty: b.empty }).collect(),
         players,
         teams: [team_compare(&o.a, Side::Home), team_compare(&o.a, Side::Away)],
         built_at: chrono::Utc::now().to_rfc3339(),
@@ -312,18 +532,31 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         fallbacks: o.manifest.fallbacks.clone(),
         theme_decisions: o.theme.decisions.clone(),
         crest_files,
+        packet_stamp: stamp,
     };
     std::fs::write(dir.join("summary.json"), serde_json::to_string(&s)?)?;
+    {
+        let mut g = state.lock().unwrap();
+        g.step = "done".into();
+        g.detail.clear();
+        g.frac = 1.0;
+    }
     Ok(s.id)
 }
 
-pub fn spawn_build(root: PathBuf, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, state: Shared, ctx: egui::Context) {
+pub fn spawn_build(root: PathBuf, src: Source, online: bool, relay: Option<matchhub::sources::whoscored::Relay>, browser: Option<matchhub::sources::whoscored::Browser>, state: Shared, ctx: egui::Context) {
+    let target = match &src {
+        Source::Packet(j) => Some(j.entry.id.clone()),
+        Source::WhoScored(s) => Some(s.clone()),
+        Source::Sample => None,
+    };
     {
         let mut g = state.lock().unwrap();
-        *g = BuildState { running: true, step: "queued".into(), ..Default::default() };
+        *g = BuildState { running: true, step: "queued".into(), target, ..Default::default() };
     }
+    matchhub::cancel::reset();
     std::thread::spawn(move || {
-        let r = build_match(&root, src, online, relay, state.clone());
+        let r = build_match(&root, src, online, relay, browser, state.clone());
         let mut g = state.lock().unwrap();
         g.running = false;
         match r {
@@ -349,4 +582,78 @@ pub fn dir_size(p: &Path) -> u64 {
         }
     }
     n
+}
+
+#[cfg(test)]
+mod build_click_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("datahub_click_{}_{}", std::process::id(), name));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn missing_report_needs_a_build() {
+        let root = temp("missing");
+        assert!(needs_build(&root, "ws-1", "100-1"));
+        assert!(!report_dir(&root, "ws-1").exists(), "checking must not create the report");
+    }
+
+    #[test]
+    fn cached_report_opens_without_a_build() {
+        let root = temp("cached");
+        let dir = report_dir(&root, "ws-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("summary.json"), r#"{"packet_stamp":"100-1"}"#).unwrap();
+        assert!(!needs_build(&root, "ws-1", "100-1"));
+    }
+
+    #[test]
+    fn a_newer_packet_invalidates_the_report() {
+        let root = temp("stale");
+        let dir = report_dir(&root, "ws-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("summary.json"), r#"{"packet_stamp":"100-1"}"#).unwrap();
+        assert!(needs_build(&root, "ws-1", "120-2"), "a re-ingested packet rebuilds the boards");
+    }
+
+    #[test]
+    fn a_failing_build_keeps_a_readable_reason_and_no_report() {
+        let root = temp("failed");
+        let e = build_match(
+            &root,
+            Source::WhoScored("/nonexistent/whoscored-page.html".into()),
+            false,
+            None,
+            None,
+            Shared::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(!e.trim().is_empty(), "the viewer needs something to show");
+        assert!(
+            !root.join("matches").read_dir().map(|mut d| d.next().is_some()).unwrap_or(false),
+            "a failed build must leave no half-written report"
+        );
+    }
+}
+
+#[cfg(test)]
+mod palette_stamp_tests {
+    use super::*;
+    #[test]
+    fn stale_boards_move_aside_once() {
+        let d = std::env::temp_dir().join(format!("datahub_stamp_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("matches").join("m1")).unwrap();
+        migrate_palette(&d);
+        assert!(!d.join("matches").exists() && d.join("matches.old-palette").join("m1").exists());
+        std::fs::create_dir_all(d.join("matches")).unwrap();
+        migrate_palette(&d);
+        assert!(d.join("matches").exists(), "second run must leave matches alone");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

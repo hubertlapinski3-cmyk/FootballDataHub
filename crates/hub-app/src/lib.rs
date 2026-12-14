@@ -1,7 +1,13 @@
 //! Data Hub app: the viewing and browsing layer for the hub-core pipeline.
 //! One egui codebase for Android (NativeActivity via android-activity) and desktop.
 
+pub mod android_bridge;
+pub mod crest_fetch;
+pub mod data;
+pub mod history_fetch;
+pub mod layout;
 pub mod library;
+pub mod local_ingest;
 pub mod raster;
 pub mod scene;
 pub mod screens;
@@ -17,17 +23,29 @@ pub enum Screen {
     Home,
     Matches,
     Hub(usize),
+    /// A catalog match whose report is being built (or failed to build): progress, then the hub.
+    Opening(String),
     Viewer { m: usize, board: String },
     Report(usize),
     Players(usize),
     Player { m: usize, id: u64 },
+    /// League scout: the cross-league player explorer (also a mode of Players)
+    Scout,
+    /// A player's season card from the scouting index
+    ScoutPlayer(u64),
+    /// League tables of the competitions
+    Table,
+    /// Fantasy scouting: Bundesliga Fantasy Manager points, buys, squad
+    Fantasy,
+    /// A club's season in one competition: summary, match log, aggregate boards
+    Team { league: String, team: String },
     Compare,
     Settings,
 }
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Table | Screen::Team { .. } | Screen::Compare)
     }
 }
 
@@ -45,6 +63,28 @@ pub struct Prefs {
     /// Token used only to start relay runs / read a private relay repo. Stored in app-private storage.
     #[serde(default)]
     pub relay_token: String,
+    /// "dark" (violet, default) or "light". Older saved "system" values read as dark.
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    /// Per-screen override: key "home" | "matches" | "report" | "settings", value "light" | "dark" (absent = follow `theme`).
+    #[serde(default)]
+    pub screen_theme: std::collections::BTreeMap<String, String>,
+    /// In-app text size in percent (100..=150); 0 follows the system font scale.
+    #[serde(default)]
+    pub text_scale: u32,
+    /// PPDA definition: "standard" (Trainor 2014, all opponent passes) or "hudl" (completed opponent passes only).
+    #[serde(default)]
+    pub ppda_variant: String,
+    /// Where league data comes from: "download" (the data-catalog branch) or "mac" (fetch on this computer).
+    #[serde(default)]
+    pub data_mode: String,
+    /// Day (YYYY-MM-DD) of the last completed weekly update; empty = never.
+    #[serde(default)]
+    pub last_weekly: String,
+}
+
+fn default_theme() -> String {
+    "dark".into()
 }
 
 fn default_relay() -> String {
@@ -69,14 +109,29 @@ pub struct ViewerState {
     pub zoom: f32,
     pub pan: egui::Vec2,
     pub show_manifest: bool,
+    /// docked inspector on a computer: closed by default, the Info icon opens it
+    pub show_inspector: bool,
+    /// export bottom sheet (save / share) is open
+    pub show_export: bool,
     pub hidden: std::collections::HashSet<i32>,
     pub selected: Option<(usize, i32)>,
     pub opened_at: f64,
+    /// start a freshly opened tall board at its top edge
+    pub at_top: bool,
+    /// fling velocity in points per second, decayed each frame after release
+    pub pan_vel: egui::Vec2,
+    /// animated zoom: the view eases toward these instead of snapping
+    pub target_zoom: Option<f32>,
+    pub target_pan: egui::Vec2,
+    /// finger held on a mark: drag scrubs the tooltip across marks instead of panning
+    pub scrubbing: bool,
+    pub press_t0: Option<f64>,
+    pub press_pos: egui::Pos2,
 }
 
 impl ViewerState {
     pub fn fresh(now: f64) -> ViewerState {
-        ViewerState { zoom: 1.0, pan: egui::Vec2::ZERO, show_manifest: false, hidden: Default::default(), selected: None, opened_at: now }
+        ViewerState { zoom: 1.0, pan: egui::Vec2::ZERO, show_manifest: false, show_inspector: false, show_export: false, hidden: Default::default(), selected: None, opened_at: now, at_top: true, pan_vel: egui::Vec2::ZERO, target_zoom: None, target_pan: egui::Vec2::ZERO, scrubbing: false, press_t0: None, press_pos: egui::Pos2::ZERO }
     }
 }
 
@@ -86,6 +141,14 @@ pub struct CompareState {
     pub groups: [bool; 4],
     pub swipe: f32,
     pub ran: bool,
+    /// false = Teams (match-level side by side), true = Players (two players, any matches)
+    pub players_mode: bool,
+    /// Teams tab, Season mode: two clubs' season profiles (competition slug, club) instead of one match
+    pub season_mode: bool,
+    pub s_left: Option<(String, String)>,
+    pub s_right: Option<(String, String)>,
+    pub pl_left: Option<(usize, u64)>,
+    pub pl_right: Option<(usize, u64)>,
 }
 
 pub struct App {
@@ -99,6 +162,14 @@ pub struct App {
     pub toast: Option<(String, f64)>,
     pub viewer: ViewerState,
     pub compare: CompareState,
+    pub data: data::DataState,
+    pub crest_job: crest_fetch::Shared,
+    pub history_job: history_fetch::Shared,
+    pub fantasy: screens::FantasyUi,
+    /// Compare boards recoloured to the series colours, by (scene file, slot)
+    pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
+    /// window class of this frame: Compact (phone), Regular or Wide (computer)
+    pub class: layout::Class,
     pub theme_text: String,
     pub crest_tex: std::collections::HashMap<String, egui::TextureHandle>,
     pub last_dark: Option<bool>,
@@ -106,26 +177,54 @@ pub struct App {
     pub android: Option<winit::platform::android::activity::AndroidApp>,
     pub kb_shown: bool,
     pub open_on_done: bool,
-    pub report_cache: Option<(usize, matchhub::narrative::Report)>,
+    /// Catalog match the Opening screen belongs to (title, retry).
+    pub opening: Option<matchhub::catalog::CatalogMatch>,
+    /// Why the last on-click build failed: shown on the Opening screen with Retry.
+    pub build_error: Option<String>,
+    pub report_cache: Option<(usize, std::sync::Arc<matchhub::narrative::Report>)>,
+    /// analysis.json + the packet of the match the hub is showing, loaded once per match
+    pub hub_data: Option<(usize, std::sync::Arc<crate::screens::HubData>)>,
     pub manifest_cache: Option<(usize, serde_json::Value)>,
     pub scenes: scene::SceneCache,
     /// time the current screen appeared (drives staggered entrance motion)
     pub screen_t0: f64,
     pub now: f64,
     pub show_token: bool,
+    /// last failed build: (input that was built, message). Drives the error card with Retry.
+    pub failed: Option<(String, String)>,
+    /// match index awaiting a second tap to delete
+    pub confirm_delete: Option<usize>,
+    /// system font scale in percent (Android Configuration.fontScale), 100 on desktop
+    pub sys_text_scale: u32,
+    /// last look at catalog.json for a nightly run that finished while the app was open
+    last_data_poll: f64,
+    #[allow(dead_code)]
+    last_sys_poll: f64,
+    /// bottom of the window covered by the soft keyboard, in points
+    pub ime_bottom: f32,
+    /// board canvas that should be shielded from the system edge-back gesture (set by the viewer)
+    pub exclusion: Option<egui::Rect>,
+    applied_exclusion: Option<egui::Rect>,
 }
 
 impl App {
+    /// The PPDA definition shown on screen (Settings); numbers of every built match follow it at once.
+    pub fn ppda_variant(&self) -> matchhub::derive::metrics::PpdaVariant {
+        matchhub::derive::metrics::PpdaVariant::from_key(&self.prefs.ppda_variant)
+    }
+
     pub fn new(ctx: &egui::Context, root: PathBuf) -> App {
         style::install_fonts(ctx);
         let _ = std::fs::create_dir_all(&root);
         let prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        library::set_ppda_variant(matchhub::derive::metrics::PpdaVariant::from_key(&prefs.ppda_variant));
         let lib = Library::open(&root);
         let start = if prefs.onboarded { Screen::Home } else { Screen::Onboarding };
         if !root.join("theme_overrides.toml").exists() {
             let _ = std::fs::write(root.join("theme_overrides.toml"), DEFAULT_OVERRIDES);
         }
         let theme_text = std::fs::read_to_string(root.join("theme_overrides.toml")).unwrap_or_else(|_| DEFAULT_OVERRIDES.to_string());
+        let data = data::DataState::open(&root, &prefs.data_mode);
         App {
             raster: raster::Raster::new(ctx, 2),
             root,
@@ -136,20 +235,37 @@ impl App {
             input: String::new(),
             toast: None,
             viewer: ViewerState::fresh(0.0),
-            compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false },
+            compare: CompareState { left: None, right: None, groups: [true; 4], swipe: 0.0, ran: false, players_mode: false, season_mode: false, s_left: None, s_right: None, pl_left: None, pl_right: None },
+            data,
+            last_data_poll: 0.0,
+            class: layout::Class::Compact,
             theme_text,
             crest_tex: Default::default(),
+            crest_job: Default::default(),
+            history_job: Default::default(),
+            fantasy: Default::default(),
+            series_scenes: Default::default(),
             last_dark: None,
             #[cfg(target_os = "android")]
             android: None,
             kb_shown: false,
             open_on_done: true,
+            opening: None,
+            build_error: None,
             report_cache: None,
+            hub_data: None,
             manifest_cache: None,
             scenes: Default::default(),
             screen_t0: 0.0,
             now: 0.0,
             show_token: false,
+            failed: None,
+            confirm_delete: None,
+            sys_text_scale: 100,
+            last_sys_poll: -10.0,
+            ime_bottom: 0.0,
+            exclusion: None,
+            applied_exclusion: None,
         }
     }
 
@@ -186,10 +302,61 @@ impl App {
         if self.prefs.reduced_motion {
             return 1.0;
         }
-        let t = ((self.now - self.screen_t0) as f32 - i as f32 * 0.05) / 0.35;
+        // the same beat as every other transition (MOTION), one step per item
+        let t = ((self.now - self.screen_t0) as f32 - i as f32 * crate::style::MOTION) / (crate::style::MOTION * 3.0);
         let t = t.clamp(0.0, 1.0);
         1.0 - (1.0 - t).powi(3)
     }
+
+    /// Every couple of seconds, look for the catalog the nightly ingest rewrites: when it is newer than the
+    /// copy in memory, reload the data and the library so new matches appear without a restart.
+    fn poll_nightly(&mut self, ctx: &egui::Context) {
+        if self.now - self.last_data_poll < 2.0 {
+            return;
+        }
+        self.last_data_poll = self.now;
+        self.watch_data_now(ctx);
+    }
+
+    /// Reload the data and the library when catalog.json changed on disk; false when nothing changed.
+    pub fn watch_data_now(&mut self, ctx: &egui::Context) -> bool {
+        // the library is re-sorted on reload, so the open screen follows its match by id, not by index
+        let anchored = self.open_match_id();
+        if !self.data.poll_catalog() {
+            return false;
+        }
+        self.lib.reload();
+        if let Some(id) = anchored {
+            if let Some(pos) = self.lib.entries.iter().position(|e| e.s.id == id) {
+                if let Some(top) = self.stack.last_mut() {
+                    match top {
+                        Screen::Hub(m) | Screen::Report(m) | Screen::Players(m) => *m = pos,
+                        Screen::Viewer { m, .. } | Screen::Player { m, .. } => *m = pos,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.report_cache = None;
+        self.manifest_cache = None;
+        self.scenes.clear();
+        self.series_scenes.clear();
+        self.crest_tex.clear();
+        self.raster.clear();
+        let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
+        self.toast(ctx, &format!("New data from the nightly run: {total} league matches on the device"));
+        ctx.request_repaint();
+        true
+    }
+
+    /// Match id of the screen on top, when it shows one library entry.
+    fn open_match_id(&self) -> Option<String> {
+        match self.stack.last() {
+            Some(Screen::Hub(m)) | Some(Screen::Report(m)) | Some(Screen::Players(m)) | Some(Screen::Viewer { m, .. }) | Some(Screen::Player { m, .. }) => self.lib.entries.get(*m).map(|e| e.s.id.clone()),
+            _ => None,
+        }
+    }
+
     pub fn toast(&mut self, ctx: &egui::Context, msg: &str) {
         self.toast = Some((msg.to_string(), ctx.input(|i| i.time) + 3.5));
     }
@@ -203,14 +370,41 @@ impl App {
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);
         self.raster.poll(&ctx);
-        if !self.prefs.reduced_motion && self.now - self.screen_t0 < 1.5 {
+        self.poll_nightly(&ctx);
+        if !self.prefs.reduced_motion && self.now - self.screen_t0 < 1.0 {
             ctx.request_repaint();
         }
         let scr = self.screen();
-        let dark = scr.dark();
+        let global = match self.prefs.theme.as_str() {
+            "dark" => true,
+            "light" | "print" => false,
+            _ => true,
+        };
+        let key = match scr {
+            Screen::Home => "home",
+            Screen::Matches => "matches",
+            Screen::Report(_) => "report",
+            Screen::Settings => "settings",
+            _ => "",
+        };
+        let force = match self.prefs.screen_theme.get(key).map(|s| s.as_str()) {
+            Some("dark") => true,
+            Some("light") => false,
+            _ => global,
+        };
+        style::set_force_dark(force);
+        self.poll_system(&ctx);
+        self.poll_data(&ctx);
+        style::set_text_scale(if self.prefs.text_scale == 0 { self.sys_text_scale } else { self.prefs.text_scale });
+        self.exclusion = None;
+        let dark = scr.dark() || force;
         if self.last_dark != Some(dark) {
             style::apply_visuals(&ctx, dark);
             self.last_dark = Some(dark);
+        }
+        // Cmd or Ctrl + Shift + F opens Fantasy
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) && scr != Screen::Fantasy {
+            self.tab(Screen::Fantasy);
         }
         // Android back button / desktop Escape
         if ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)) && self.stack.len() > 1 {
@@ -226,6 +420,7 @@ impl App {
             self.report_cache = None;
             self.manifest_cache = None;
             self.scenes.clear();
+            self.build_error = None;
             // indices changed after reload: rebuild the navigation stack
             let base = if self.screen() == Screen::Onboarding { Screen::Onboarding } else { Screen::Home };
             self.stack = vec![base];
@@ -234,23 +429,53 @@ impl App {
                     self.push(Screen::Hub(i));
                 }
             }
+            self.opening = None;
         }
         if let Some(e) = err {
-            self.toast(&ctx, &format!("Build failed: {e}"));
+            if e.trim_end().ends_with("Cancelled") {
+                // the person pressed Cancel: not a failure, no banner
+                self.toast(&ctx, "Cancelled");
+                if matches!(self.screen(), Screen::Opening(_)) {
+                    self.opening = None;
+                    self.build_error = None;
+                    self.back();
+                }
+            } else if matches!(self.screen(), Screen::Opening(_)) {
+                // keep the door open: the viewer shows what went wrong and offers Retry
+                self.build_error = Some(e.to_string());
+                self.toast(&ctx, "The report could not be built");
+            } else {
+                self.failed = Some((self.input.clone(), e.to_string()));
+                self.toast(&ctx, &format!("Build failed: {e}"));
+            }
         }
-        let bg = if dark { style::BOARD_BG } else { style::WHITE };
-        let safe = ctx.content_rect();
+        let bg = if dark { style::BG_BASE } else { style::LIGHT_BASE };
+        let safe = self.safe_rect(&ctx);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(bg).inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
             let full = ui.max_rect();
             if dark {
-                style::gradient(ui, full, style::BOARD_BG, style::BOARD_BG2);
+                style::backdrop(ui, full);
             }
             let mut inner = full.intersect(safe);
-            let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
-            if top_level {
-                let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 68.0), inner.max);
-                inner.max.y = nav.top();
-                self.bottom_nav(ui, nav, &scr, dark);
+            // the window decides the layout: a MacBook window gets the sidebar and wide pages, a phone the column
+            self.class = layout::class_of(inner.width());
+            let class = self.class;
+            if class.sidebar() {
+                let side = egui::Rect::from_min_max(inner.min, egui::pos2(inner.left() + class.sidebar_w(), inner.bottom()));
+                self.sidebar(ui, side, &scr, dark);
+                let mut c = egui::Rect::from_min_max(egui::pos2(side.right() + class.pad(), inner.top() + 8.0), egui::pos2(inner.right() - class.pad(), inner.bottom()));
+                if c.width() > class.max_content() {
+                    let pad = (c.width() - class.max_content()) / 2.0;
+                    c = egui::Rect::from_min_max(egui::pos2(c.left() + pad, c.top()), egui::pos2(c.right() - pad, c.bottom()));
+                }
+                inner = c;
+            } else {
+                let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
+                if top_level {
+                    let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 80.0), inner.max);
+                    inner.max.y = nav.top();
+                    self.bottom_nav(ui, nav, &scr, dark);
+                }
             }
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             match scr {
@@ -258,10 +483,16 @@ impl App {
                 Screen::Home => self.home(&mut child),
                 Screen::Matches => self.matches(&mut child),
                 Screen::Hub(m) => self.hub(&mut child, m),
+                Screen::Opening(id) => self.opening(&mut child, &id),
                 Screen::Viewer { m, board } => self.board_viewer(&mut child, m, &board),
                 Screen::Report(m) => self.report(&mut child, m),
                 Screen::Players(m) => self.players(&mut child, m),
                 Screen::Player { m, id } => self.player(&mut child, m, id),
+                Screen::Scout => self.scout_screen(&mut child),
+                Screen::ScoutPlayer(id) => self.scout_player(&mut child, id),
+                Screen::Table => self.table_screen(&mut child),
+                Screen::Fantasy => self.fantasy_screen(&mut child),
+                Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),
             }
@@ -270,9 +501,9 @@ impl App {
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
                 egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -32.0]).show(&ctx, |ui| {
-                    egui::Frame::new().fill(egui::Color32::from_rgb(0x21, 0x1d, 0x2b)).corner_radius(14).inner_margin(14).show(ui, |ui| {
+                    egui::Frame::new().fill(style::BG_SIDEBAR).stroke(egui::Stroke::new(1.0, style::BORDER_SUBTLE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
                         ui.set_max_width(360.0);
-                        ui.label(egui::RichText::new(msg).color(egui::Color32::WHITE));
+                        ui.label(egui::RichText::new(msg).color(style::TEXT_PRIMARY));
                     });
                 });
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -284,6 +515,99 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
         self.soft_keyboard(&ctx);
+        self.apply_gesture_exclusion(&ctx);
+    }
+
+    /// Drawable area: the window minus system bars. Android reports the content rect in pixels;
+    /// when it claims the full window (edge-to-edge) fixed minimum insets keep the UI clear of
+    /// the status bar and the navigation bar.
+    #[allow(unused_variables)]
+    fn safe_rect(&self, ctx: &egui::Context) -> egui::Rect {
+        let full = ctx.content_rect();
+        #[cfg(target_os = "android")]
+        {
+            let ppp = ctx.pixels_per_point().max(0.5);
+            let mut top = 0.0f32;
+            let mut bottom = 0.0f32;
+            let mut left = 0.0f32;
+            let mut right = 0.0f32;
+            if let Some(a) = &self.android {
+                let r = a.content_rect();
+                if r.right > r.left && r.bottom > r.top {
+                    top = r.top as f32 / ppp;
+                    bottom = (full.bottom() - r.bottom as f32 / ppp).max(0.0);
+                    left = r.left as f32 / ppp;
+                    right = (full.right() - r.right as f32 / ppp).max(0.0);
+                }
+            }
+            // landscape cutouts and side navigation bars come in as left/right insets
+            return egui::Rect::from_min_max(egui::pos2(full.left() + left, full.top() + top.max(36.0)), egui::pos2(full.right() - right, full.bottom() - bottom.max(44.0).max(self.ime_bottom)));
+        }
+        #[cfg(not(target_os = "android"))]
+        full
+    }
+
+    /// System font scale (every 2 s, so a change in Android settings applies on return) and the
+    /// keyboard inset (every frame while the keyboard is up).
+    #[allow(unused_variables)]
+    fn poll_system(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "android")]
+        if let Some(a) = &self.android {
+            if self.now - self.last_sys_poll > 2.0 {
+                self.last_sys_poll = self.now;
+                if let Some(fs) = android_bridge::font_scale(a) {
+                    self.sys_text_scale = ((fs * 100.0).round() as u32).clamp(100, 160);
+                }
+            }
+            self.ime_bottom = if self.kb_shown { android_bridge::bottom_obscured_px(a).map(|px| px as f32 / ctx.pixels_per_point().max(0.5)).unwrap_or(0.0) } else { 0.0 };
+        }
+    }
+
+    /// Shield the left and right edges of an interactive board from the edge-back gesture
+    /// (Android caps exclusion at 200dp of height per edge).
+    #[allow(unused_variables)]
+    fn apply_gesture_exclusion(&mut self, ctx: &egui::Context) {
+        if self.exclusion == self.applied_exclusion {
+            return;
+        }
+        self.applied_exclusion = self.exclusion;
+        #[cfg(target_os = "android")]
+        if let Some(a) = &self.android {
+            let ppp = ctx.pixels_per_point();
+            let rects: Vec<[i32; 4]> = match self.exclusion {
+                Some(r) => {
+                    let mid = r.center().y;
+                    let (top, bot) = (((mid - 100.0).max(r.top()) * ppp) as i32, ((mid + 100.0).min(r.bottom()) * ppp) as i32);
+                    vec![[(r.left() * ppp) as i32, top, ((r.left() + 32.0) * ppp) as i32, bot], [((r.right() - 32.0) * ppp) as i32, top, (r.right() * ppp) as i32, bot]]
+                }
+                None => vec![],
+            };
+            let _ = android_bridge::set_gesture_exclusion(a, &rects);
+        }
+    }
+
+    /// Clipboard text on Android (JNI); `None` on desktop, where Ctrl+V reaches the text fields directly.
+    /// The built-in browser (Android WebView) as a page fetcher for challenge-protected pages.
+    /// `None` on desktop, where the relay or a saved page covers that case.
+    pub fn browser(&self) -> Option<matchhub::sources::whoscored::Browser> {
+        #[cfg(target_os = "android")]
+        {
+            let app = self.android.clone()?;
+            let f: matchhub::sources::whoscored::PageFetcher = std::sync::Arc::new(move |url: &str, progress: &mut dyn FnMut(&str)| {
+                android_bridge::webview_fetch(&app, url, "matchCentreData", 60, &|| matchhub::cancel::requested(), progress).map_err(|e| anyhow::anyhow!("{e}"))
+            });
+            Some(matchhub::sources::whoscored::Browser(f))
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
+
+    #[allow(unused_variables)]
+    pub fn clipboard_text(&self) -> Option<String> {
+        #[cfg(target_os = "android")]
+        return self.android.as_ref().and_then(android_bridge::get_clipboard_text);
+        #[cfg(not(target_os = "android"))]
+        None
     }
 
     #[allow(unused_variables)]
@@ -331,7 +655,33 @@ secondary = "#1D3B8B"
 "##;
 
 pub fn native_options() -> eframe::NativeOptions {
-    eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([412.0, 915.0]).with_title("Data Hub"), ..Default::default() }
+    #[cfg(target_os = "android")]
+    let size = [412.0, 915.0];
+    // a MacBook window: 1280 x 820 points fits every MacBook screen at its default scaling (the smallest is
+    // 1280 x 800 with the menu bar and dock), resizes freely, and never gets smaller than a phone
+    #[cfg(not(target_os = "android"))]
+    let size = [1280.0, 780.0];
+    eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub"), ..Default::default() }
+}
+
+/// Where the data lives on a computer: `DATAHUB_DIR`, else the platform's application-data folder
+/// (`~/Library/Application Support/Data Hub` on a Mac), else `./datahub_data`.
+pub fn default_data_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("DATAHUB_DIR") {
+        return PathBuf::from(d);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        if cfg!(target_os = "macos") {
+            return home.join("Library").join("Application Support").join("Data Hub");
+        }
+    }
+    if cfg!(target_os = "windows") {
+        if let Some(app) = std::env::var_os("APPDATA") {
+            return PathBuf::from(app).join("Data Hub");
+        }
+    }
+    PathBuf::from("datahub_data")
 }
 
 #[cfg(target_os = "android")]

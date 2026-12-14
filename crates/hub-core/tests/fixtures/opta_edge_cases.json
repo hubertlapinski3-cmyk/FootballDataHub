@@ -1,0 +1,763 @@
+{
+ "home": {
+  "teamId": 100,
+  "name": "Home FC",
+  "managerName": "H",
+  "scores": {
+   "fulltime": 2
+  },
+  "formations": [
+   {
+    "formationName": "442",
+    "startMinuteExpanded": 0,
+    "endMinuteExpanded": 95
+   }
+  ],
+  "players": [
+   {
+    "playerId": 1,
+    "name": "Hal Keeper",
+    "position": "GK",
+    "shirtNo": 1,
+    "isFirstEleven": true,
+    "age": 25
+   },
+   {
+    "playerId": 2,
+    "name": "Ian Defender",
+    "position": "DC",
+    "shirtNo": 4,
+    "isFirstEleven": true,
+    "age": 25
+   },
+   {
+    "playerId": 3,
+    "name": "Joe Striker",
+    "position": "FW",
+    "shirtNo": 9,
+    "isFirstEleven": true,
+    "age": 25
+   }
+  ]
+ },
+ "away": {
+  "teamId": 200,
+  "name": "Away FC",
+  "managerName": "A",
+  "scores": {
+   "fulltime": 0
+  },
+  "formations": [
+   {
+    "formationName": "442",
+    "startMinuteExpanded": 0,
+    "endMinuteExpanded": 95
+   }
+  ],
+  "players": [
+   {
+    "playerId": 11,
+    "name": "Abe Keeper",
+    "position": "GK",
+    "shirtNo": 1,
+    "isFirstEleven": true,
+    "age": 25
+   },
+   {
+    "playerId": 12,
+    "name": "Bob Defender",
+    "position": "DC",
+    "shirtNo": 4,
+    "isFirstEleven": true,
+    "age": 25
+   },
+   {
+    "playerId": 13,
+    "name": "Cal Striker",
+    "position": "FW",
+    "shirtNo": 9,
+    "isFirstEleven": true,
+    "age": 25
+   }
+  ]
+ },
+ "events": [
+  {
+   "eventId": 1,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 2,
+   "second": 1,
+   "expandedMinute": 2,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 40,
+   "y": 50,
+   "type": {
+    "value": 1
+   },
+   "endX": 65,
+   "endY": 50
+  },
+  {
+   "eventId": 2,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 3,
+   "second": 2,
+   "expandedMinute": 3,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 40,
+   "y": 50,
+   "type": {
+    "value": 1
+   },
+   "endX": 60,
+   "endY": 50
+  },
+  {
+   "eventId": 3,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 4,
+   "second": 3,
+   "expandedMinute": 4,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 70,
+   "y": 50,
+   "type": {
+    "value": 1
+   },
+   "endX": 92,
+   "endY": 50
+  },
+  {
+   "eventId": 4,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 6,
+   "second": 4,
+   "expandedMinute": 6,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 75,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 90,
+   "endY": 40,
+   "qualifiers": [
+    {
+     "type": {
+      "value": 210
+     }
+    },
+    {
+     "type": {
+      "value": 140
+     },
+     "value": "90"
+    },
+    {
+     "type": {
+      "value": 141
+     },
+     "value": "40"
+    }
+   ]
+  },
+  {
+   "eventId": 5,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 6,
+   "second": 5,
+   "expandedMinute": 6,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 92,
+   "y": 45,
+   "type": {
+    "value": 15
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 82
+     }
+    },
+    {
+     "type": {
+      "value": 20
+     }
+    },
+    {
+     "type": {
+      "value": 22
+     }
+    }
+   ],
+   "relatedEventId": 4
+  },
+  {
+   "eventId": 6,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 10,
+   "second": 6,
+   "expandedMinute": 10,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 92,
+   "y": 50,
+   "type": {
+    "value": 4
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 9
+     }
+    }
+   ]
+  },
+  {
+   "eventId": 7,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 10,
+   "second": 7,
+   "expandedMinute": 10,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 92,
+   "y": 50,
+   "type": {
+    "value": 4
+   }
+  },
+  {
+   "eventId": 8,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 11,
+   "second": 8,
+   "expandedMinute": 11,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 88,
+   "y": 50,
+   "type": {
+    "value": 16
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 9
+     }
+    },
+    {
+     "type": {
+      "value": 20
+     }
+    }
+   ]
+  },
+  {
+   "eventId": 9,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 40,
+   "second": 9,
+   "expandedMinute": 40,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 4,
+   "y": 50,
+   "type": {
+    "value": 16
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 28
+     }
+    },
+    {
+     "type": {
+      "value": 15
+     }
+    }
+   ]
+  },
+  {
+   "eventId": 10,
+   "teamId": 200,
+   "playerId": 13,
+   "minute": 50,
+   "second": 10,
+   "expandedMinute": 50,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 90,
+   "y": 45,
+   "type": {
+    "value": 13
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 214
+     }
+    },
+    {
+     "type": {
+      "value": 20
+     }
+    }
+   ]
+  },
+  {
+   "eventId": 11,
+   "teamId": 100,
+   "playerId": 1,
+   "minute": 51,
+   "second": 11,
+   "expandedMinute": 51,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 3,
+   "y": 50,
+   "type": {
+    "value": 10
+   }
+  },
+  {
+   "eventId": 12,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 52,
+   "second": 12,
+   "expandedMinute": 52,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 5,
+   "y": 50,
+   "type": {
+    "value": 10
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 94
+     }
+    }
+   ]
+  },
+  {
+   "eventId": 13,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 60,
+   "second": 13,
+   "expandedMinute": 60,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 50,
+   "y": 50,
+   "type": {
+    "value": 43
+   }
+  },
+  {
+   "eventId": 14,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 61,
+   "second": 14,
+   "expandedMinute": 61,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 50,
+   "y": 50,
+   "type": {
+    "value": 84
+   },
+   "qualifiers": [
+    {
+     "type": {
+      "value": 436
+     },
+     "value": "16"
+    }
+   ]
+  },
+  {
+   "eventId": 15,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 20,
+   "second": 15,
+   "expandedMinute": 20,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 20,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 30,
+   "endY": 30
+  },
+  {
+   "eventId": 16,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 21,
+   "second": 16,
+   "expandedMinute": 21,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 27,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 37,
+   "endY": 30
+  },
+  {
+   "eventId": 17,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 22,
+   "second": 17,
+   "expandedMinute": 22,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 34,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 44,
+   "endY": 30
+  },
+  {
+   "eventId": 18,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 23,
+   "second": 18,
+   "expandedMinute": 23,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 41,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 51,
+   "endY": 30
+  },
+  {
+   "eventId": 19,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 24,
+   "second": 19,
+   "expandedMinute": 24,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 48,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 58,
+   "endY": 30
+  },
+  {
+   "eventId": 20,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 25,
+   "second": 20,
+   "expandedMinute": 25,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 55,
+   "y": 30,
+   "type": {
+    "value": 1
+   },
+   "endX": 65,
+   "endY": 30
+  },
+  {
+   "eventId": 21,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 27,
+   "second": 21,
+   "expandedMinute": 27,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 30,
+   "y": 40,
+   "type": {
+    "value": 1
+   },
+   "endX": 40,
+   "endY": 40
+  },
+  {
+   "eventId": 22,
+   "teamId": 200,
+   "playerId": 12,
+   "minute": 28,
+   "second": 22,
+   "expandedMinute": 28,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 35,
+   "y": 40,
+   "type": {
+    "value": 1
+   },
+   "endX": 45,
+   "endY": 40
+  },
+  {
+   "eventId": 23,
+   "teamId": 200,
+   "playerId": 13,
+   "minute": 30,
+   "second": 23,
+   "expandedMinute": 30,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 80,
+   "y": 40,
+   "type": {
+    "value": 1
+   },
+   "endX": 85,
+   "endY": 40
+  },
+  {
+   "eventId": 24,
+   "teamId": 200,
+   "playerId": 13,
+   "minute": 31,
+   "second": 24,
+   "expandedMinute": 31,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 80,
+   "y": 40,
+   "type": {
+    "value": 1
+   },
+   "endX": 85,
+   "endY": 40
+  },
+  {
+   "eventId": 25,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 32,
+   "second": 25,
+   "expandedMinute": 32,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 70,
+   "y": 40,
+   "type": {
+    "value": 7
+   }
+  },
+  {
+   "eventId": 26,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 33,
+   "second": 26,
+   "expandedMinute": 33,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 72,
+   "y": 40,
+   "type": {
+    "value": 7
+   }
+  },
+  {
+   "eventId": 27,
+   "teamId": 100,
+   "playerId": 2,
+   "minute": 34,
+   "second": 27,
+   "expandedMinute": 34,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 1
+   },
+   "x": 75,
+   "y": 40,
+   "type": {
+    "value": 8
+   }
+  },
+  {
+   "eventId": 28,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 35,
+   "second": 28,
+   "expandedMinute": 35,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 70,
+   "y": 45,
+   "type": {
+    "value": 4
+   }
+  },
+  {
+   "eventId": 29,
+   "teamId": 100,
+   "playerId": 3,
+   "minute": 36,
+   "second": 29,
+   "expandedMinute": 36,
+   "period": {
+    "value": 1
+   },
+   "outcomeType": {
+    "value": 0
+   },
+   "x": 68,
+   "y": 45,
+   "type": {
+    "value": 45
+   }
+  }
+ ],
+ "startDate": "2026-11-08T15:00:00",
+ "competitionName": "Test League",
+ "seasonName": "2026/2027"
+}

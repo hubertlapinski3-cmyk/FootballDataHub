@@ -42,8 +42,47 @@ fn col(s: &str, o: f32) -> Option<Color32> {
     if s == "none" || s.is_empty() || s.starts_with("url(") {
         return None;
     }
-    let c = style::hex(s);
+    let c = on_paper(style::hex(s));
     Some(Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (o.clamp(0.0, 1.0) * 255.0) as u8))
+}
+
+/// The boards are baked with the neutrals of a dark page: near-white ink, a slate pitch line, near-black
+/// shadows. The app is one cream paper now, so every neutral is mapped onto the paper palette by lightness
+/// while anything with real colour (team colours, series, goals) is passed through untouched. This is a
+/// display transform only: no scene file, no built match and no board changes.
+fn on_paper(c: Color32) -> Color32 {
+    let chroma = c.r().max(c.g()).max(c.b()) as i32 - c.r().min(c.g()).min(c.b()) as i32;
+    if chroma >= 46 {
+        return c;
+    }
+    let lum = style::luminance(c);
+    if lum >= 0.5 {
+        TEXT_PRIMARY // the white ink of the dark page
+    } else if lum >= 0.28 {
+        TEXT_SECONDARY // captions and axis labels
+    } else if lum >= 0.08 {
+        mix(BG_SIDEBAR, BG_BASE, 45) // the slate pitch line and its frames
+    } else {
+        mix(BG_SIDEBAR, BG_BASE, 62) // shadows and the darkest rules
+    }
+}
+
+/// Boards sit on Darkroom: a saturated team colour that is too dark to read as text (crimson, navy) is
+/// blended toward the page colour until it clears a luminance floor. Near-neutral dark ink is left alone,
+/// because that is the label colour used on light fills.
+fn lift_dark_text(c: Color32) -> Color32 {
+    let chroma = c.r().max(c.g()).max(c.b()) as i32 - c.r().min(c.g()).min(c.b()) as i32;
+    if chroma < 40 || style::luminance(c) >= 0.22 {
+        return c;
+    }
+    let mut k = 0.0f32;
+    let mut out = c;
+    while k < 1.0 && style::luminance(out) < 0.22 {
+        k += 0.08;
+        let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * k).round() as u8;
+        out = Color32::from_rgba_unmultiplied(mix(c.r(), style::TEXT_PRIMARY.r()), mix(c.g(), style::TEXT_PRIMARY.g()), mix(c.b(), style::TEXT_PRIMARY.b()), c.a());
+    }
+    out
 }
 
 /// Back-out easing (overshoots slightly, like a broadcast graphic settling).
@@ -133,10 +172,13 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
     let tp = |x: f32, y: f32| Pos2::new(rect.min.x + x * s, rect.min.y + y * s);
     // board background (layer two visual language)
     let mut bg = Mesh::default();
-    bg.colored_vertex(rect.left_top(), BOARD_BG);
-    bg.colored_vertex(rect.right_top(), BOARD_BG);
-    bg.colored_vertex(rect.left_bottom(), BOARD_BG2);
-    bg.colored_vertex(rect.right_bottom(), BOARD_BG2);
+    // translucent violet: the screen backdrop shows through, so boards sit on the same ground as the app
+    let top = style::BG_BASE;
+    let bot = style::BG_SURFACE;
+    bg.colored_vertex(rect.left_top(), top);
+    bg.colored_vertex(rect.right_top(), top);
+    bg.colored_vertex(rect.left_bottom(), bot);
+    bg.colored_vertex(rect.right_bottom(), bot);
     bg.add_triangle(0, 1, 2);
     bg.add_triangle(1, 3, 2);
     painter.add(Shape::mesh(bg));
@@ -144,6 +186,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
     // motion: data marks enter in order with a short stagger
     let n_marks = sc.prims.iter().filter(|p| { let (l, t) = prim_layer_tip(p); l >= 0 || t >= 0 }).count().max(1) as f32;
     let mut mark_i = 0f32;
+    let mut fades: std::collections::HashMap<i32, f32> = Default::default();
     let visible = ui.clip_rect();
     for (pi, p) in sc.prims.iter().enumerate() {
         let (layer, tip) = prim_layer_tip(p);
@@ -159,8 +202,11 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
             }
             mark_i += 1.0;
             if let Some(h) = o.hidden {
-                if layer >= 0 && h.contains(&layer) {
-                    alpha *= 0.1;
+                if layer >= 0 {
+                    // toggled layers fade between full strength and a faint ghost over 0.18 s
+                    let on = !h.contains(&layer);
+                    let v = *fades.entry(layer).or_insert_with(|| ui.ctx().animate_bool_with_time(ui.scope_id().with(("layer", layer)), on, 0.18));
+                    alpha *= 0.12 + 0.88 * v;
                 }
             }
         }
@@ -244,10 +290,10 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                 if size < if o.thumb { 4.5 } else { 2.5 } {
                     continue;
                 }
-                let font = if *hd { head(size) } else if *w >= 700 { bold(size) } else if *w >= 600 { semi(size) } else { body(size) };
+                let font = style::board_font(size, *hd, *w);
                 let mut job = LayoutJob::default();
                 for (txt, c) in runs {
-                    let cc = col(c, op * alpha).unwrap_or(WHITE);
+                    let cc = lift_dark_text(col(c, op * alpha).unwrap_or(TEXT_PRIMARY));
                     job.append(txt, 0.0, egui::TextFormat { font_id: font.clone(), color: cc, ..Default::default() });
                 }
                 let g = painter.layout_job(job);
@@ -263,7 +309,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                 if !visible.expand(gw).contains(pos) {
                     continue;
                 }
-                painter.galley(pos, g, WHITE);
+                painter.galley(pos, g, TEXT_PRIMARY);
             }
             Prim::I { x, y, w, h, href } => {
                 let r = Rect::from_min_max(tp(*x, *y), tp(x + w, y + h));
@@ -273,14 +319,14 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
                     _ => None,
                 };
                 if let Some(t) = tex {
-                    painter.image(t, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    painter.image(t, r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), style::NO_TINT);
                 }
             }
         }
         if Some(pi) == o.selected {
             if let Some(b) = prim_bounds(p) {
                 let rr = Rect::from_min_max(tp(b.min.x, b.min.y), tp(b.max.x, b.max.y)).expand(5.0);
-                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, SECONDARY), egui::StrokeKind::Outside);
+                painter.rect_stroke(rr, 6.0, Stroke::new(2.0, accent()), egui::StrokeKind::Outside);
             }
         }
     }
@@ -289,8 +335,8 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
         for lg in &sc.legend {
             if h.contains(&lg.layer) {
                 let rr = Rect::from_min_size(tp(lg.x, lg.y), Vec2::new(lg.w * s, lg.h * s));
-                painter.rect_filled(rr, 4.0, Color32::from_rgba_unmultiplied(11, 10, 18, 190));
-                painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, DARK_TEXT2));
+                painter.rect_filled(rr, 4.0, style::alpha(style::BG_BASE, 190));
+                painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, TEXT_SECONDARY));
             }
         }
     }
@@ -386,19 +432,20 @@ pub fn mark_anchor(rect: Rect, sc: &Scene, idx: usize) -> Option<Pos2> {
 /// Glass tooltip bubble.
 pub fn tooltip(ui: &Ui, anchor: Pos2, text: &str, bounds: Rect) {
     let painter = ui.painter().clone().with_layer_id(egui::LayerId::new(egui::Order::Tooltip, egui::Id::NULL.with("scene_tip")));
-    let mut job = LayoutJob::simple(text.to_string(), body(13.0), WHITE, 250.0);
+    let mut job = LayoutJob::simple(text.to_string(), body(13.0), TEXT_PRIMARY, 250.0);
     job.wrap.max_width = 250.0;
     let g = painter.layout_job(job);
-    let size = g.size() + Vec2::new(24.0, 18.0);
+    let size = g.size() + Vec2::new(34.0, 18.0);
     let mut pos = Pos2::new(anchor.x - size.x / 2.0, anchor.y - size.y - 12.0);
     if pos.y < bounds.top() + 4.0 {
         pos.y = anchor.y + 22.0;
     }
     pos.x = pos.x.clamp(bounds.left() + 6.0, (bounds.right() - size.x - 6.0).max(bounds.left() + 6.0));
     let r = Rect::from_min_size(pos, size);
-    painter.rect_filled(r.translate(Vec2::new(0.0, 3.0)), 12.0, Color32::from_black_alpha(90));
-    painter.rect_filled(r, 12.0, Color32::from_rgba_unmultiplied(28, 22, 40, 240));
-    painter.rect_stroke(r, 12.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 40)), egui::StrokeKind::Inside);
-    painter.circle_filled(anchor, 4.0, SECONDARY);
-    painter.galley(pos + Vec2::new(12.0, 9.0), g, WHITE);
+    // darkroom tooltip: ink card, emerald indicator dot
+    painter.rect_filled(r, 12.0, style::SCRIM);
+    painter.rect_stroke(r, 12.0, Stroke::new(1.0, style::BORDER_SUBTLE), egui::StrokeKind::Inside);
+    painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::accent());
+    painter.circle_filled(anchor, 4.0, accent());
+    painter.galley(pos + Vec2::new(24.0, 9.0), g, TEXT_PRIMARY);
 }

@@ -39,6 +39,37 @@ pub struct Scene {
     pub tips: Vec<String>,
     pub layers: Vec<String>,
     pub legend: Vec<LegendHit>,
+    /// index of the first footer primitive (how-to-read lines), 0 when there is none
+    #[serde(default)]
+    pub footer_start: usize,
+    /// boxes whose contents must stay together when the board is reflowed (a drawn pitch with its marks)
+    #[serde(default)]
+    pub regions: Vec<[f32; 4]>,
+}
+
+impl Scene {
+    /// A copy with every colour equal to `from` (case-insensitive) replaced by `to`: how a Compare board shows its
+    /// side in the series colour of its position instead of the club colour it was built with.
+    pub fn recoloured(&self, from: &str, to: &str) -> Scene {
+        let swap = |c: &mut String| {
+            if c.eq_ignore_ascii_case(from) {
+                *c = to.to_string();
+            }
+        };
+        let mut out = self.clone();
+        for p in &mut out.prims {
+            match p {
+                Prim::R { f, s, .. } | Prim::C { f, s, .. } | Prim::P { f, s, .. } => {
+                    swap(f);
+                    swap(s);
+                }
+                Prim::L { s, .. } => swap(s),
+                Prim::T { runs, .. } => runs.iter_mut().for_each(|r| swap(&mut r.1)),
+                Prim::I { .. } => {}
+            }
+        }
+        out
+    }
 }
 
 fn attr_f(extra: &str, key: &str) -> Option<f32> {
@@ -115,6 +146,10 @@ impl Svg {
             Some(l) => self.layer_idx(&l),
             None => -1,
         }
+    }
+    /// Declares a box (x, y, w, h) as one atomic unit for the phone reflow.
+    pub fn region(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        self.scene.regions.push([x as f32, y as f32, w as f32, h as f32]);
     }
     pub fn legend_hit(&mut self, layer: &str, x: f64, y: f64, w: f64, h: f64) {
         let l = self.layer_idx(layer);

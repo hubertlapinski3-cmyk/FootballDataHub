@@ -3,3 +3,6 @@ datahub_data/
 .hub_cache/
 out/
 *.keystore
+.claude/settings.local.json
+__pycache__/
+*.pyc

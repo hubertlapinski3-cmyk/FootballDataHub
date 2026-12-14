@@ -61,13 +61,13 @@ pub fn defensive_activity(c: &Ctx, sd: Side) -> Board {
         let legend_y = 236.0;
         let mut lx = bx;
         if k == 0 {
-            lx = legend_item(&mut s, lx, legend_y, "circle", "#ffffff", &format!("{rec} recoveries"));
-            lx = legend_item(&mut s, lx, legend_y, "triangle", "#facc15", &format!("{tck} tackles won"));
-            legend_item(&mut s, lx, legend_y, "diamond", "#22d3ee", &format!("{int} interceptions"));
+            lx = legend_item(&mut s, lx, legend_y, "circle", crate::theme::TEXT, &format!("{rec} recoveries"));
+            lx = legend_item(&mut s, lx, legend_y, "triangle", crate::theme::RATING_MID, &format!("{tck} tackles won"));
+            legend_item(&mut s, lx, legend_y, "diamond", crate::theme::ACCENT, &format!("{int} interceptions"));
         } else {
-            lx = legend_item(&mut s, lx, legend_y, "cross", "#f472b6", &format!("{cl} clearances"));
-            lx = legend_item(&mut s, lx, legend_y, "square", "#fb923c", &format!("{fo} fouls"));
-            legend_item(&mut s, lx, legend_y, "circle", "#e5e7eb", &format!("{bl} blocks"));
+            lx = legend_item(&mut s, lx, legend_y, "cross", crate::theme::SERIES[2], &format!("{cl} clearances"));
+            lx = legend_item(&mut s, lx, legend_y, "square", crate::theme::RATING_MID, &format!("{fo} fouls"));
+            legend_item(&mut s, lx, legend_y, "circle", crate::theme::TEXT, &format!("{bl} blocks"));
         }
         let p = Pitch::up(bx, 270.0, 700.0, 760.0, 0.0);
         let pts: Vec<(f64, f64)> = idx.iter().map(|&q| (ev[q].x, ev[q].y)).collect();
@@ -79,17 +79,17 @@ pub fn defensive_activity(c: &Ctx, sd: Side) -> Board {
             let (x, y) = p.p(e.x, e.y);
             s.tip = Some(format!("{} {} · {:?} · {:.0} m from own goal", c.pname(e.side, e.player), e.label_minute(), e.kind, e.x));
             match e.kind {
-                Kind::Recovery => s.circle(x, y, 4.5, "#ffffff", "none", 0.0, ""),
-                Kind::Tackle => s.triangle(x, y, 6.0, "#facc15", "none", 0.0),
-                Kind::Interception => s.diamond(x, y, 6.0, "#22d3ee", "none", 0.0),
-                Kind::Clearance => s.cross(x, y, 4.5, "#f472b6", 2.2),
-                Kind::Foul => s.square(x, y, 4.5, "#fb923c", "none", 0.0),
-                _ => s.circle(x, y, 4.5, "#e5e7eb", "none", 0.0, ""),
+                Kind::Recovery => s.circle(x, y, 4.5, crate::theme::TEXT, "none", 0.0, ""),
+                Kind::Tackle => s.triangle(x, y, 6.0, crate::theme::RATING_MID, "none", 0.0),
+                Kind::Interception => s.diamond(x, y, 6.0, crate::theme::ACCENT, "none", 0.0),
+                Kind::Clearance => s.cross(x, y, 4.5, crate::theme::SERIES[2], 2.2),
+                Kind::Foul => s.square(x, y, 4.5, crate::theme::RATING_MID, "none", 0.0),
+                _ => s.circle(x, y, 4.5, crate::theme::TEXT, "none", 0.0, ""),
             }
         }
         let (l1, y1) = p.p(avg, 0.0);
         let (l2, _) = p.p(avg, 68.0);
-        s.line(l2, y1, l1, y1, "#ffffff", 1.5, r#"stroke-dasharray="6 5""#);
+        s.line(l2, y1, l1, y1, crate::theme::TEXT, 1.5, r#"stroke-dasharray="6 5""#);
         s.t(p.x0 + p.w + 8.0, y1 + 4.0, &format!("avg {:.0} m", avg), 12.0, 700, theme::TEXT, Anchor::Start);
     }
     footer(&mut s, c, "Ball-winning actions (tackles won, interceptions, recoveries) on the left; actions that only stopped the attack (clearances, fouls, blocks) on the right. Event locations do not measure positioning away from the ball.");
@@ -108,12 +108,12 @@ pub fn high_regains(c: &Ctx, sd: Side) -> Board {
     header(&mut s, c, &title, "High regains: open-play recoveries in the attacking 40% · coloured by what the possession went on to do", Scope::Team(sd));
     let col = c.col(sd).to_string();
     let p = Pitch::up(80.0, 210.0, 760.0, 760.0, 40.0);
-    p.zone(&mut s, HIGH_REGAIN_X, 105.0, 0.0, 68.0, "#ffffff", 0.04);
+    p.zone(&mut s, HIGH_REGAIN_X, 105.0, 0.0, 68.0, crate::theme::TEXT, 0.04);
     p.label_attack(&mut s);
     p.draw(&mut s);
     let (a1, b1) = p.p(HIGH_REGAIN_X, 0.0);
     let (a2, _) = p.p(HIGH_REGAIN_X, 68.0);
-    s.line(a2, b1, a1, b1, "#ffffff", 1.5, r#"stroke-dasharray="6 5""#);
+    s.line(a2, b1, a1, b1, crate::theme::TEXT, 1.5, r#"stroke-dasharray="6 5""#);
     for r in &t.high_regains {
         let e = &c.m.events[r.idx];
         let (x, y) = p.p(e.x, e.y);
@@ -124,19 +124,19 @@ pub fn high_regains(c: &Ctx, sd: Side) -> Board {
         }.to_string());
         s.tip = Some(format!("{} {} · {:?}{}{}", c.pname(e.side, e.player), e.label_minute(), e.kind, r.trigger.map(|t| format!(" after {t}")).unwrap_or_default(), if r.xg > 0.0 { format!(" · {:.2} xG followed", r.xg) } else { String::new() }));
         match r.outcome {
-            RegainOutcome::Nothing => s.circle(x, y, 6.0, "#8d8b98", "none", 0.0, ""),
+            RegainOutcome::Nothing => s.circle(x, y, 6.0, crate::theme::MUTED, "none", 0.0, ""),
             RegainOutcome::Box => s.square(x, y, 7.0, &col, "none", 0.0),
             RegainOutcome::Shot => {
-                s.star(x, y, 11.0, "#ffffff", "none");
+                s.star(x, y, 11.0, crate::theme::TEXT, "none");
                 s.t(x, y - 14.0, &e.label_minute(), 11.5, 700, theme::TEXT, Anchor::Middle);
             }
         }
     }
     s.layer = None;
     let mut lx = 80.0;
-    lx = legend_item(&mut s, lx, 1020.0, "circle", "#8d8b98", &format!("Nothing followed ({nothing})"));
+    lx = legend_item(&mut s, lx, 1020.0, "circle", crate::theme::MUTED, &format!("Nothing followed ({nothing})"));
     lx = legend_item(&mut s, lx, 1020.0, "square", &col, &format!("Reached the box ({boxn})"));
-    legend_item(&mut s, lx, 1020.0, "star", "#ffffff", &format!("Led to a shot ({shots})"));
+    legend_item(&mut s, lx, 1020.0, "star", crate::theme::TEXT, &format!("Led to a shot ({shots})"));
     let (px0, py0) = (940.0, 210.0);
     panel(&mut s, px0, py0, 600.0, 560.0);
     s.t(px0 + 28.0, py0 + 40.0, "WHAT THE REGAINS LED TO", 13.0, 800, theme::TEXT, Anchor::Start);
@@ -169,7 +169,7 @@ pub fn high_turnovers(c: &Ctx) -> Board {
         p.draw(&mut s);
         let (a1, b1) = p.p(70.0, 0.0);
         let (a2, _) = p.p(70.0, 68.0);
-        s.line(a2, b1, a1, b1, "#ffffff", 1.5, r#"stroke-dasharray="6 5""#);
+        s.line(a2, b1, a1, b1, crate::theme::TEXT, 1.5, r#"stroke-dasharray="6 5""#);
         s.t(a2 + 8.0, b1 - 6.0, "HIGH TURNOVER LINE (x = 66.7)", 10.5, 700, theme::TEXT, Anchor::Start);
         for to in &t.high_turnovers {
             let e = &ev[to.idx];
@@ -187,16 +187,16 @@ pub fn high_turnovers(c: &Ctx) -> Board {
                     if se.shot.as_ref().unwrap().outcome == ShotOutcome::Goal {
                         s.star(sx, sy, 10.0, &c.th.semantic.goal, "none");
                     } else {
-                        s.triangle(sx, sy, 6.0, "#ffffff", "none", 0.0);
+                        s.triangle(sx, sy, 6.0, crate::theme::TEXT, "none", 0.0);
                     }
                 }
-                None => s.circle(x, y, 5.0, "#6b6878", "none", 0.0, ""),
+                None => s.circle(x, y, 5.0, crate::theme::MUTED, "none", 0.0, ""),
             }
         }
         for &q in &t.opp_errors_forced {
             let e = &ev[q];
             let (x, y) = p.p(105.0 - e.x, 68.0 - e.y);
-            s.cross(x, y, 6.0, "#facc15", 3.0);
+            s.cross(x, y, 6.0, crate::theme::RATING_MID, 3.0);
         }
         panel(&mut s, bx, 870.0, 740.0, 90.0);
         let xpts = if *sd == Side::Home { c.a.win.xpts_home } else { c.a.win.xpts_away };
@@ -219,11 +219,11 @@ pub fn high_turnovers(c: &Ctx) -> Board {
         }
     }
     let mut lx = 200.0;
-    lx = legend_item(&mut s, lx, 1010.0, "circle", "#cfcdd8", "Turnover → shot (team colour)");
-    lx = legend_item(&mut s, lx, 1010.0, "circle", "#6b6878", "Turnover without shot");
-    lx = legend_item(&mut s, lx, 1010.0, "triangle", "#ffffff", "Resulting shot");
+    lx = legend_item(&mut s, lx, 1010.0, "circle", crate::theme::TEXT, "Turnover → shot (team colour)");
+    lx = legend_item(&mut s, lx, 1010.0, "circle", crate::theme::MUTED, "Turnover without shot");
+    lx = legend_item(&mut s, lx, 1010.0, "triangle", crate::theme::TEXT, "Resulting shot");
     lx = legend_item(&mut s, lx, 1010.0, "star", &c.th.semantic.goal, "Resulting goal");
-    legend_item(&mut s, lx, 1010.0, "cross", "#facc15", "Opponent error forced");
+    legend_item(&mut s, lx, 1010.0, "cross", crate::theme::RATING_MID, "Opponent error forced");
     footer(&mut s, c, "Each pitch plots attacking-third turnovers forced above x ≥ 66.7 (dashed lines to resulting shots within 12 s) alongside opposition errors forced. The strip contrasts high-press danger, errors, xPts and minutes-weighted squad age.");
     Board::new("13_high_turnovers", "High turnovers forced", s)
 }
@@ -279,7 +279,7 @@ pub fn ppda_timeline(c: &Ctx) -> Board {
     let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
     s.t(x0, y0 + h + 70.0, &format!("{}: PPDA {} (1st half {}, 2nd half {})   ·   {}: PPDA {} (1st half {}, 2nd half {})", c.name(Side::Home), f(h1.ppda), f(h1.ppda_h1), f(h1.ppda_h2), c.name(Side::Away), f(h2.ppda), f(h2.ppda_h1), f(h2.ppda_h2)), 14.0, 500, theme::TEXT, Anchor::Start);
     s.t(x0, y0 + h + 96.0, "Bins with no defensive actions are left out; values above 30 are drawn at 30.", 12.0, 400, theme::GREY, Anchor::Start);
-    footer(&mut s, c, "Read the stated event, time window and denominator before comparing the teams. Extra-time bins (90–105, 105–120+) appear only when extra time was played.");
+    footer(&mut s, c, &format!("PPDA variant: {}. Read the stated event, time window and denominator before comparing the teams. Extra-time bins (90–105, 105–120+) appear only when extra time was played.", c.a.ppda_variant.label()));
     Board::new("14_ppda_timeline", "PPDA timeline", s)
 }
 
@@ -294,7 +294,7 @@ pub fn momentum(c: &Ctx) -> Board {
     let px = |m: f64| x0 + m / dur * w;
     let mid = y0 + h / 2.0;
     let py = |v: f64| v / mx * (h / 2.0 - 20.0);
-    s.line(x0, mid, x0 + w, mid, "#ffffff", 1.0, r#"opacity="0.5""#);
+    s.line(x0, mid, x0 + w, mid, crate::theme::TEXT, 1.0, r#"opacity="0.5""#);
     let hc = c.col(Side::Home).to_string();
     let ac = c.col(Side::Away).to_string();
     let mut up = vec![(px(0.0), mid)];
@@ -309,7 +309,7 @@ pub fn momentum(c: &Ctx) -> Board {
     s.poly(&dn, &ac, "none", 0.0, r#"opacity="0.9""#);
     if let Some(p2) = c.m.periods.iter().find(|p| p.period == 2) {
         let x = px(p2.start_t / 60.0);
-        s.line(x, y0, x, y0 + h, "#ffffff", 1.2, r#"stroke-dasharray="4 5" opacity="0.6""#);
+        s.line(x, y0, x, y0 + h, crate::theme::TEXT, 1.2, r#"stroke-dasharray="4 5" opacity="0.6""#);
         s.t(x + 4.0, y0 + 12.0, "HT", 11.0, 600, theme::MUTED, Anchor::Start);
     }
     for (side, e) in c.m.goals_timeline() {
@@ -344,28 +344,46 @@ pub fn momentum(c: &Ctx) -> Board {
     }
     for e in c.m.events.iter().filter(|e| e.kind == Kind::Card) {
         let x = px(e.t / 60.0);
-        s.rect(x - 4.0, if e.side == Side::Home { y0 + 4.0 } else { y0 + h - 18.0 }, 8.0, 12.0, "#dc2626", "");
+        s.rect(x - 4.0, if e.side == Side::Home { y0 + 4.0 } else { y0 + h - 18.0 }, 8.0, 12.0, crate::theme::LOSS, "");
     }
     s.t(x0 + w, y0 + 20.0, &c.name(Side::Home).to_uppercase(), 15.0, 800, &hc, Anchor::End);
     s.t(x0 + w, y0 + h - 8.0, &c.name(Side::Away).to_uppercase(), 15.0, 800, &ac, Anchor::End);
     s.t(x0 - 16.0, mid, "xT built in the window", 11.0, 500, theme::MUTED, Anchor::End);
-    // spells
+    // spells: the bar holds only the minute range (and only when it fits); the full breakdown is a list
+    // underneath, and every segment answers a tap with its exact numbers
     let sy = y0 + h + 60.0;
     s.t(x0, sy - 10.0, "SPELLS", 12.0, 800, theme::TEXT, Anchor::Start);
     for sp in &mo.spells {
         let (a, b) = (px(sp.start), px(sp.end));
         let dom = if sp.share_home >= 0.5 { &hc } else { &ac };
-        s.rect(a + 1.0, sy, (b - a - 2.0).max(1.0), 70.0, dom, "");
-        if b - a > 110.0 {
-            let on = if theme::Rgb::hex(dom).unwrap().luminance() > 0.45 { "#000" } else { "#fff" };
-            s.t((a + b) / 2.0, sy + 30.0, &format!("{:.0}–{:.0}'  {:.0} / {:.0}", sp.start, sp.end, sp.share_home * 100.0, (1.0 - sp.share_home) * 100.0), 14.0, 800, on, Anchor::Middle);
-            s.t((a + b) / 2.0, sy + 52.0, &format!("{:.2} – {:.2} xG", sp.xg_home, sp.xg_away), 12.5, 500, on, Anchor::Middle);
+        s.tip = Some(format!("{:.0}–{:.0}' · {} {:.0}% of the threat · xG {:.2} – {:.2}", sp.start, sp.end, if sp.share_home >= 0.5 { c.name(Side::Home) } else { c.name(Side::Away) }, sp.share_home.max(1.0 - sp.share_home) * 100.0, sp.xg_home.max(0.0), sp.xg_away.max(0.0)));
+        s.rect(a + 1.0, sy, (b - a - 2.0).max(1.0), 50.0, dom, "");
+        let label = format!("{:.0}–{:.0}'", sp.start, sp.end);
+        // 13 px type after the mobile boost is about 20 px: measure before placing
+        if b - a - 2.0 > text_w(&label, 14.0, false) * 1.9 {
+            let on = if theme::Rgb::hex(dom).unwrap().luminance() > 0.42 { crate::theme::BG } else { crate::theme::TEXT };
+            s.t((a + b) / 2.0, sy + 30.0, &label, 14.0, 800, on, Anchor::Middle);
         }
     }
     for mm in (0..=(dur as i32)).step_by(15) {
-        s.t(px(mm as f64), sy + 96.0, &mm.to_string(), 12.0, 400, theme::MUTED, Anchor::Middle);
+        s.t(px(mm as f64), sy + 76.0, &mm.to_string(), 12.0, 400, theme::MUTED, Anchor::Middle);
     }
-    s.t(x0 + w / 2.0, sy + 118.0, "Match minute", 12.0, 500, theme::MUTED, Anchor::Middle);
+    s.t(x0 + w / 2.0, sy + 98.0, "Match minute", 12.0, 500, theme::MUTED, Anchor::Middle);
+    // vertical summary: one row per spell, colour chip, range, share and xG
+    let mut ly = sy + 184.0;
+    // one container behind the whole list keeps it a single block when the phone layout is cut into bands
+    s.rrect(x0 - 14.0, ly - 60.0, w + 28.0, 36.0 + 30.0 * mo.spells.len() as f64 + 30.0, 16.0, crate::theme::PANEL, "none", 0.0);
+    s.t(x0, ly - 36.0, "SPELL BREAKDOWN", 12.0, 800, theme::TEXT, Anchor::Start);
+    for sp in &mo.spells {
+        let dom = if sp.share_home >= 0.5 { &hc } else { &ac };
+        s.rect(x0, ly - 14.0, 12.0, 12.0, dom, "");
+        s.t(x0 + 26.0, ly - 2.0, &format!("{:.0}–{:.0}'", sp.start, sp.end), 14.0, 800, theme::TEXT, Anchor::Start);
+        s.t(x0 + 160.0, ly - 2.0, &format!("{:.0} / {:.0}% of the threat", sp.share_home * 100.0, (1.0 - sp.share_home) * 100.0), 13.0, 500, theme::TEXT, Anchor::Start);
+        s.t(x0 + w, ly - 2.0, &format!("{:.2} – {:.2} xG", sp.xg_home.max(0.0), sp.xg_away.max(0.0)), 13.0, 500, theme::MUTED, Anchor::End);
+        ly += 30.0;
+    }
+    s.h = s.h.max(ly + 150.0);
+    s.scene.h = s.h as f32;
     footer(&mut s, c, "Threat added by successful moves, totalled over a rolling eight minutes and weighted towards the middle of that window. Spells are cut where the share of threat turns; each is priced in the shot xG it produced. Triangles mark substitutions, red blocks mark cards.");
     Board::new("15_momentum", "Match momentum", s)
 }
@@ -377,13 +395,13 @@ pub fn game_state(c: &Ctx) -> Board {
     let rows = &c.a.states;
     let total: f64 = rows.iter().map(|r| r.minutes).sum::<f64>().max(1.0);
     let (bx, by, bw) = (60.0, 200.0, W - 120.0);
-    let cols = ["#6b6878".to_string(), c.col(Side::Home).to_string(), c.col(Side::Away).to_string()];
+    let cols = [crate::theme::MUTED.to_string(), c.col(Side::Home).to_string(), c.col(Side::Away).to_string()];
     let mut x = bx;
     for (i, r) in rows.iter().enumerate() {
         let w = r.minutes / total * bw;
         s.rect(x, by, w, 30.0, &cols[i], "");
         if w > 120.0 {
-            let on = if theme::Rgb::hex(&cols[i]).unwrap().luminance() > 0.45 { "#000" } else { "#fff" };
+            let on = if theme::Rgb::hex(&cols[i]).unwrap().luminance() > 0.42 { crate::theme::BG } else { crate::theme::TEXT };
             s.t(x + w / 2.0, by + 20.0, &r.label, 13.0, 800, on, Anchor::Middle);
         }
         x += w;
@@ -405,11 +423,11 @@ pub fn game_state(c: &Ctx) -> Board {
     for (k, (i, r)) in played.iter().enumerate() {
         let cx = 60.0 + k as f64 * (cw + 40.0);
         let cy = 360.0;
-        s.rrect(cx, cy, cw, 560.0, 8.0, "#0f0c15", &cols[*i], 2.0);
+        s.rrect(cx, cy, cw, 560.0, 8.0, crate::theme::PANEL, &cols[*i], 2.0);
         s.h(cx + 28.0, cy + 50.0, &r.label, 28.0, theme::TEXT, Anchor::Start);
         s.h(cx + cw - 28.0, cy + 50.0, &format!("{:.1} min", r.minutes), 24.0, theme::TEXT, Anchor::End);
-        s.t(cx + cw - 220.0, cy + 110.0, &c.name(Side::Home).to_uppercase(), 12.0, 800, c.col(Side::Home), Anchor::Middle);
-        s.t(cx + cw - 80.0, cy + 110.0, &c.name(Side::Away).to_uppercase(), 12.0, 800, c.col(Side::Away), Anchor::Middle);
+        s.t(cx + cw - 220.0, cy + 110.0, &c.short(Side::Home).to_uppercase(), 12.0, 800, c.col(Side::Home), Anchor::Middle);
+        s.t(cx + cw - 80.0, cy + 110.0, &c.short(Side::Away).to_uppercase(), 12.0, 800, c.col(Side::Away), Anchor::Middle);
         let per30 = |xg: f64| if r.minutes > 0.0 { xg / r.minutes * 30.0 } else { 0.0 };
         let lines = [
             ("Shots", r.shots[0].to_string(), r.shots[1].to_string()),
@@ -431,27 +449,69 @@ pub fn game_state(c: &Ctx) -> Board {
 }
 
 // ---------------------------------------------------------------- 17 VAEP
+/// Plain words for an action in the top-actions list. A touch is a miscontrol only when it lost value.
+fn action_label(kind: Kind, success: bool, v: f64) -> &'static str {
+    match kind {
+        Kind::BadTouch | Kind::BallTouch => {
+            if success {
+                "ball touch"
+            } else if v < 0.0 {
+                "miscontrol"
+            } else {
+                "heavy touch"
+            }
+        }
+        Kind::Pass => "pass",
+        Kind::Carry => "carry",
+        Kind::TakeOn => "take-on",
+        Kind::Shot => "shot",
+        Kind::Tackle => "tackle",
+        Kind::Interception => "interception",
+        Kind::Recovery => "recovery",
+        Kind::Clearance => "clearance",
+        Kind::Block => "block",
+        Kind::Foul => "foul",
+        Kind::Aerial => "aerial",
+        Kind::Save => "save",
+        Kind::Claim => "claim",
+        Kind::Sweeper => "sweep",
+        Kind::Dispossessed => "dispossessed",
+        Kind::Error => "error",
+        Kind::Challenge => "challenge",
+        _ => "action",
+    }
+}
+
 pub fn vaep(c: &Ctx) -> Board {
-    let mut s = Svg::new(W, H);
+    let mut s = Svg::new(W, 1210.0);
     let ps: Vec<&PlayerStats> = c.a.players.iter().collect();
     let best = ps.iter().max_by(|a, b| (a.vaep_off + a.vaep_def).partial_cmp(&(b.vaep_off + b.vaep_def)).unwrap());
     let title = best.map(|b| format!("{} added the most to their side's chances", b.short)).unwrap_or_else(|| "Action value".into());
     header(&mut s, c, &title, "VAEP · every action valued by how much it raised the chance of scoring and lowered the chance of conceding", Scope::Full);
+    // both sides attack up the pitch, so the totals read as a plain pair
     let (th, ta) = (c.a.t(Side::Home).vaep, c.a.t(Side::Away).vaep);
-    s.t(60.0, 205.0, &format!("{}  {}  →", c.name(Side::Home).to_uppercase(), signed(th, 2)), 16.0, 800, c.col(Side::Home), Anchor::Start);
-    s.t(1060.0, 205.0, &format!("←  {}  {}", c.name(Side::Away).to_uppercase(), signed(ta, 2)), 16.0, 800, c.col(Side::Away), Anchor::End);
-    let p = Pitch::right(60.0, 225.0, 1000.0, 600.0);
+    let (t1, t2) = (format!("{} {}", c.name(Side::Home), signed(th, 2)), format!("{} {}", c.name(Side::Away), signed(ta, 2)));
+    s.t(60.0, 202.0, &t1, 16.0, 800, c.col(Side::Home), Anchor::Start);
+    let x2 = 60.0 + text_w(&t1, 16.0, false) * 1.1 + 18.0;
+    s.t(x2 - 14.0, 202.0, "·", 16.0, 800, theme::MUTED, Anchor::Start);
+    s.t(x2, 202.0, &t2, 16.0, 800, c.col(Side::Away), Anchor::Start);
+
+    // card 1: the pitch, both teams attacking upward
+    panel(&mut s, 40.0, 216.0, 520.0, 640.0);
+    let p = Pitch::up(60.0, 256.0, 480.0, 576.0, 0.0);
+    p.label_attack(&mut s);
     p.draw(&mut s);
     let mx = ps.iter().map(|p| (p.vaep_off + p.vaep_def).abs()).fold(0.05, f64::max);
-    let mut labelled = 0;
     let mut sorted = ps.clone();
     sorted.sort_by(|a, b| (b.vaep_off + b.vaep_def).partial_cmp(&(a.vaep_off + a.vaep_def)).unwrap());
+    let mut placed: Vec<(f64, f64, f64)> = vec![];
+    let mut labels: Vec<(f64, f64, String)> = vec![];
     for (rank, pl) in sorted.iter().enumerate() {
         let sd = pl.side.unwrap();
         let (x, y) = if sd == Side::Home { (pl.avg_x, pl.avg_y) } else { (105.0 - pl.avg_x, 68.0 - pl.avg_y) };
         let (sx, sy) = p.p(x, y);
         let tot = pl.vaep_off + pl.vaep_def;
-        let r = 6.0 + 26.0 * (tot.max(0.0) / mx).sqrt();
+        let r = 5.0 + 22.0 * (tot.max(0.0) / mx).sqrt();
         s.tip = Some(format!("{} · VAEP {} (attack {}, defence {}) · {:.0} min", pl.name, signed(tot, 2), signed(pl.vaep_off, 2), signed(pl.vaep_def, 2), pl.minutes));
         s.circle(sx, sy, r, c.col(sd), "none", 0.0, r#"opacity="0.85""#);
         let given: f64 = -(pl.vaep_off.min(0.0) + pl.vaep_def.min(0.0));
@@ -459,38 +519,57 @@ pub fn vaep(c: &Ctx) -> Board {
             s.circle(sx, sy, r + 3.0, "none", c.col(sd), 1.6, r#"opacity="0.7""#);
         }
         if rank < 8 {
-            s.t(sx, sy + r + 15.0, &format!("{} {}", pl.short, signed(tot, 2)), 12.0, 700, theme::TEXT, Anchor::Middle);
-            labelled += 1;
+            let label = format!("{} {}", pl.short, signed(tot, 2));
+            let lw = text_w(&label, 12.0, false);
+            // labels step below their disc until they clear the ones already placed; a label that cannot is left off
+            let mut ly = sy + r + 15.0;
+            let mut tries = 0;
+            while placed.iter().any(|(ax, ay, aw)| (ax - sx).abs() < (lw + aw) / 2.0 + 4.0 && (ay - ly).abs() < 15.0) && tries < 6 {
+                ly += 15.0;
+                tries += 1;
+            }
+            let clear = !placed.iter().any(|(ax, ay, aw)| (ax - sx).abs() < (lw + aw) / 2.0 + 4.0 && (ay - ly).abs() < 15.0);
+            if clear && ly < 826.0 {
+                placed.push((sx, ly, lw));
+                labels.push((sx, ly, label));
+            }
         }
     }
-    let _ = labelled;
-    // top actions
-    let (px0, py0) = (1090.0, 200.0);
+
+    // names go on last so no disc covers them
+    for (lx, ly, label) in labels {
+        s.t(lx, ly, &label, 12.0, 700, theme::TEXT, Anchor::Middle);
+    }
+
+    // card 2: the twelve actions that moved the match most
+    let (px0, py0) = (1090.0, 216.0);
     panel(&mut s, px0, py0, 460.0, 640.0);
-    s.t(px0 + 24.0, py0 + 36.0, "ACTIONS THAT MOVED THE MATCH MOST", 12.5, 800, theme::TEXT, Anchor::Start);
+    s.t(px0 + 24.0, py0 + 36.0, "Actions that moved the match most", 14.0, 800, theme::TEXT, Anchor::Start);
     let ev = &c.m.events;
     let mut acts: Vec<(usize, f64)> = (0..ev.len()).map(|i| (i, c.a.values.vaep_off[i] + c.a.values.vaep_def[i])).filter(|x| x.1.abs() > 0.0).collect();
     acts.sort_by(|a, b| b.1.abs().partial_cmp(&a.1.abs()).unwrap());
     for (j, (i, v)) in acts.iter().filter(|(i, _)| ev[*i].shot.as_ref().map(|s| s.outcome != ShotOutcome::Goal).unwrap_or(true)).take(12).enumerate() {
         let e = &ev[*i];
-        let yy = py0 + 78.0 + j as f64 * 44.0;
-        let kind = format!("{:?}", e.kind).to_lowercase();
+        let yy = py0 + 82.0 + j as f64 * 44.0;
+        let kind = action_label(e.kind, e.success, *v);
         s.t(px0 + 24.0, yy, &format!("{}  {} · {}", e.label_minute(), c.pname(e.side, e.player), kind), 14.0, 600, theme::TEXT, Anchor::Start);
         s.t(px0 + 436.0, yy, &signed(*v, 2), 14.0, 800, c.col(e.side), Anchor::End);
     }
-    // bars top 6
-    let by = 870.0;
+
+    // card 3: player totals, solid = attack, faded = defence
+    panel(&mut s, 40.0, 880.0, 900.0, 250.0);
+    let by = 900.0;
     for (j, pl) in sorted.iter().take(6).enumerate() {
-        let yy = by + j as f64 * 26.0;
+        let yy = by + j as f64 * 32.0;
         let sd = pl.side.unwrap();
-        s.t(170.0, yy + 14.0, &pl.short, 12.5, 600, theme::TEXT, Anchor::End);
-        let wo = pl.vaep_off.max(0.0) / mx * 600.0;
-        let wd = pl.vaep_def.max(0.0) / mx * 600.0;
-        s.rect(180.0, yy, wo, 18.0, c.col(sd), "");
-        s.rect(180.0 + wo, yy, wd, 18.0, &c.th.team(sd).muted, "");
-        s.t(186.0 + wo + wd, yy + 14.0, &signed(pl.vaep_off + pl.vaep_def, 2), 12.5, 800, theme::TEXT, Anchor::Start);
+        s.t(200.0, yy + 14.0, &pl.short, 12.5, 600, theme::TEXT, Anchor::End);
+        let wo = pl.vaep_off.max(0.0) / mx * 500.0;
+        let wd = pl.vaep_def.max(0.0) / mx * 500.0;
+        s.rect(212.0, yy, wo, 17.0, c.col(sd), "");
+        s.rect(212.0 + wo, yy, wd, 17.0, &c.th.team(sd).muted, "");
+        s.t(220.0 + wo + wd, yy + 14.0, &signed(pl.vaep_off + pl.vaep_def, 2), 12.5, 800, theme::TEXT, Anchor::Start);
     }
-    s.t(1060.0, by + 150.0, "SOLID = ATTACK · FADED = DEFENCE. Disc = a player at the average spot of their actions, sized by value added; ring = gave value away.", 11.5, 400, theme::MUTED, Anchor::End);
+    s.t(64.0, 1116.0, "Solid = attack · faded = defence · disc = net VAEP · ring = value lost", 11.5, 400, theme::MUTED, Anchor::Start);
     footer(&mut s, c, "Local action values rank the recorded contributions under the named model (VAEP fitted on StatsBomb Open Data; keeper saves count as defence). They are model estimates, not an all-round player rating.");
     Board::new("17_vaep", "VAEP action value", s)
 }
@@ -565,12 +644,12 @@ pub fn transitions(c: &Ctx) -> Board {
         for v in agg.values() {
             let (a1, b1) = p.p(v.0 / v.4, v.1 / v.4);
             let (a2, b2) = p.p(v.2 / v.4, v.3 / v.4);
-            s.arrow(a1, b1, a2, b2, "#8d8b98", 2.0 + v.4.sqrt() * 1.5, 12.0, r#"opacity="0.8""#);
+            s.arrow(a1, b1, a2, b2, crate::theme::MUTED, 2.0 + v.4.sqrt() * 1.5, 12.0, r#"opacity="0.8""#);
         }
         for tr in t.transitions.iter().filter(|t| t.shot) {
             let (a1, b1) = p.p(tr.start.0, tr.start.1);
             let (a2, b2) = p.p(tr.adv.0, tr.adv.1);
-            let lc = if tr.goal { "#ffffff" } else { col.as_str() };
+            let lc = if tr.goal { crate::theme::TEXT } else { col.as_str() };
             s.tip = Some(format!("Transition → shot · {:.2} xG{}{}", tr.xg, if tr.goal { " · goal" } else { "" }, if tr.box_entry { " · box entry" } else { "" }));
             s.arrow(a1, b1, a2, b2, lc, 2.2, 9.0, "");
             s.square(a1, b1, 3.5, lc, "none", 0.0);
@@ -591,9 +670,9 @@ pub fn transitions(c: &Ctx) -> Board {
         s.t(px0 + 20.0, py0 + 530.0, &format!("Chance rate: {:.1}%", chances as f64 / t.transitions.len().max(1) as f64 * 100.0), 13.0, 700, theme::TEXT, Anchor::Start);
     }
     let mut lx = 200.0;
-    lx = legend_item(&mut s, lx, 1040.0, "line", "#8d8b98", "Average transition without a shot, by zone");
-    lx = legend_item(&mut s, lx, 1040.0, "line", "#cfcdd8", "Created a chance (side's colour)");
-    legend_item(&mut s, lx, 1040.0, "line", "#ffffff", "Ended in a goal");
+    lx = legend_item(&mut s, lx, 1040.0, "line", crate::theme::MUTED, "Average transition without a shot, by zone");
+    lx = legend_item(&mut s, lx, 1040.0, "line", crate::theme::TEXT, "Created a chance (side's colour)");
+    legend_item(&mut s, lx, 1040.0, "line", crate::theme::TEXT, "Ended in a goal");
     footer(&mut s, c, "Definition: open-play regain where, within 12 s, the ball progresses ≥ 20 m, reaches the final third or the box, or produces a shot. Restarts excluded. Arrow = start → most advanced point.");
     Board::new("19_transitions", "Transition map", s)
 }
@@ -601,7 +680,7 @@ pub fn transitions(c: &Ctx) -> Board {
 // ---------------------------------------------------------------- 20 match statistics
 fn gauge(s: &mut Svg, cx: f64, cy: f64, r: f64, v: Option<f64>, label: &str, name: &str, col: &str) {
     let ang = |x: f64| std::f64::consts::PI * (1.0 - (x.clamp(0.0, 20.0) / 20.0));
-    let bands = [(0.0, 8.0, "#22c55e"), (8.0, 12.0, "#eab308"), (12.0, 20.0, "#ef4444")];
+    let bands = [(0.0, 8.0, crate::theme::WIN), (8.0, 12.0, crate::theme::RATING_MID), (12.0, 20.0, crate::theme::LOSS)];
     for (a, b, colr) in bands {
         let mut pts = vec![];
         let n = 24;
@@ -637,9 +716,11 @@ pub fn match_stats(c: &Ctx) -> Board {
     header(&mut s, c, "Match Statistics", "Attack, passing, pressing and defensive actions · every figure counted from the event stream", Scope::Full);
     let (h, a) = (c.a.t(Side::Home), c.a.t(Side::Away));
     let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);
+    // the xG row says whose xG it is whenever the packet's shots all come from one source
+    let xg_row = if h.xg_is_source() { "xG (source)" } else { "xG" };
     let attack: Vec<(&str, String, String, f64, f64)> = vec![
         ("Goals", h.goals.to_string(), a.goals.to_string(), h.goals as f64, a.goals as f64),
-        ("xG", format!("{:.2}", h.xg), format!("{:.2}", a.xg), h.xg, a.xg),
+        (xg_row, format!("{:.2}", h.xg_headline()), format!("{:.2}", a.xg_headline()), h.xg_headline(), a.xg_headline()),
         ("xGOT", format!("{:.2}", h.xgot), format!("{:.2}", a.xgot), h.xgot, a.xgot),
         ("Shots", h.shots.len().to_string(), a.shots.len().to_string(), h.shots.len() as f64, a.shots.len() as f64),
         ("Big chances", h.clear_chances.len().to_string(), a.clear_chances.len().to_string(), h.clear_chances.len() as f64, a.clear_chances.len() as f64),
@@ -665,7 +746,7 @@ pub fn match_stats(c: &Ctx) -> Board {
     ];
     let table = |s: &mut Svg, x: f64, y: f64, title: &str, rows: &[(&str, String, String, f64, f64)], border: &str| {
         let hgt = 70.0 + rows.len() as f64 * 34.0;
-        s.rrect(x, y, 700.0, hgt, 6.0, "#0f0c15", border, 1.5);
+        s.rrect(x, y, 700.0, hgt, 6.0, crate::theme::PANEL, border, 1.5);
         s.t(x + 20.0, y + 30.0, title, 13.0, 800, theme::TEXT, Anchor::Start);
         s.t(x + 20.0, y + 56.0, &c.name(Side::Home), 12.0, 800, c.col(Side::Home), Anchor::Start);
         s.t(x + 680.0, y + 56.0, &c.name(Side::Away), 12.0, 800, c.col(Side::Away), Anchor::End);
@@ -691,26 +772,29 @@ pub fn match_stats(c: &Ctx) -> Board {
     }
     panel(&mut s, 780.0, 620.0, 780.0, 380.0);
     s.t(800.0, 652.0, "READING THIS PAGE", 13.0, 800, theme::TEXT, Anchor::Start);
+    let ppda_note = format!("Lower PPDA = more aggressive press. Under 8 is an elite press, 8–12 a medium block, above 12 a low block. Variant: {}.", c.a.ppda_variant.label());
     let cols = [
         ("ATTACK & PASSING", "Shots and key passes show how often each side created looks at goal. xGOT rates shots on target once placement is known, so it can exceed xG for a clinical finisher."),
-        ("PRESSING (PPDA)", "Lower PPDA = more aggressive press. Under 8 is an elite press, 8–12 a medium block, above 12 a low block."),
+        ("PRESSING (PPDA)", ppda_note.as_str()),
         ("DEFENSIVE ACTIONS", "Tackles and interceptions describe ground duels. Blocks stop shots with a body. Recoveries and clearances show how pressure was escaped."),
     ];
-    for (i, (t, body)) in cols.iter().enumerate() {
-        let x = 800.0 + i as f64 * 255.0;
-        s.t(x, 690.0, t, 11.5, 800, theme::TEXT, Anchor::Start);
+    // one row per explanation, full panel width: the rows stack, so no two lines can share a band
+    let mut yy = 684.0;
+    for (t, body) in cols.iter() {
+        s.t(800.0, yy, t, 12.0, 800, theme::TEXT, Anchor::Start);
+        yy += 20.0;
         let mut line = String::new();
-        let mut yy = 716.0;
         for w in body.split_whitespace() {
-            if line.len() + w.len() > 34 {
-                s.t(x, yy, &line, 11.5, 400, theme::MUTED, Anchor::Start);
+            if line.len() + w.len() > 100 {
+                s.t(800.0, yy, line.trim_end(), 12.0, 400, theme::MUTED, Anchor::Start);
                 yy += 18.0;
                 line.clear();
             }
             line.push_str(w);
             line.push(' ');
         }
-        s.t(x, yy, &line, 11.5, 400, theme::MUTED, Anchor::Start);
+        s.t(800.0, yy, line.trim_end(), 12.0, 400, theme::MUTED, Anchor::Start);
+        yy += 30.0;
     }
     footer(&mut s, c, "One page of counted actions for both sides, plus the pressing rate. Every figure is a count from the event stream over the whole match: each pair of bars splits the row between the two sides.");
     Board::new("20_match_statistics", "Match statistics", s)
