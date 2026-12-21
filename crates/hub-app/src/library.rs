@@ -450,6 +450,9 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
     let _ = std::fs::remove_dir_all(&dir);
     matchhub::cancel::check()?;
     matchhub::write_output(&o, &dir, false)?;
+    // actions.json and recap_input.json: what the recap video (video/) renders from
+    let scout = current_scout();
+    matchhub::recap::write(&o.m, &o.a, &o.theme, scout.as_deref(), &dir)?;
     let mut crest_files: [Option<String>; 2] = [None, None];
     for i in 0..2 {
         if let Some(p) = &o.crest_paths[i] {

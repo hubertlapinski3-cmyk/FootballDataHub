@@ -143,6 +143,8 @@ fn main() -> Result<()> {
             let t0 = std::time::Instant::now();
             let o = build(&input, &opts, &models, &mut |s, f| eprintln!("[{:>3.0}%] {s}", f * 100.0))?;
             write_output(&o, &out, !no_png)?;
+            // the recap video's inputs: every action with its values, and the selection the video reads
+            recap::write(&o.m, &o.a, &o.theme, None, &out)?;
             eprintln!("{} v {}: {} boards in {:.1}s -> {}", o.m.teams[0].name, o.m.teams[1].name, o.boards.len(), t0.elapsed().as_secs_f32(), out.display());
             for c in &o.manifest.checks {
                 eprintln!("  [{}] {}: {}", if c.ok { "ok" } else { "FAIL" }, c.name, c.detail);

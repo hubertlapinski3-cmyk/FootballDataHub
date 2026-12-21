@@ -1,0 +1,124 @@
+// The data contract the video reads. One object, passed as the composition's props (npx remotion render ... --props=input.json).
+// It is assembled from the pipeline's own files: match meta + lineups (packet), actions.json (phase 1), recap.json
+// (phase 2, analyse.py) and copy.json (phase 4, the writer). See SKILL.md "Data contract" and src/recap/demo/match.ts.
+import type { Word } from "../inkbeat/core/captions";
+
+export type Side = "home" | "away";
+export type XY = [number, number];
+
+/** one row of actions.json: one event, pitch metres 0..105 by 0..68 */
+export type ActionRow = {
+  id: string | number;
+  period: number;
+  /** seconds from the start of the period */
+  t: number;
+  minute: number;
+  side: Side;
+  player: string;
+  kind: string;
+  success?: boolean;
+  x: number;
+  y: number;
+  end_x?: number | null;
+  end_y?: number | null;
+  possession?: number;
+  sequence?: number;
+  vaep_off?: number;
+  vaep_def?: number;
+  xt_added?: number;
+  xg?: number;
+  psxg?: number;
+  /** true on the shot that scored (or kind "goal") */
+  goal?: boolean;
+};
+
+export type Kit = {
+  shirt: string;
+  /** collar, cuffs, sock band, number colour */
+  trim: string;
+  shorts: string;
+  socks: string;
+  pattern?: "plain" | "stripes" | "hoops" | "sash";
+  /** second colour for stripes, hoops or sash */
+  second?: string;
+};
+export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
+
+/** puppet look: anything the 2D rig accepts (hair, hairColor, facial, glasses, hat) on top of the team kit */
+export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string };
+
+export type Player = {
+  id: string;
+  name: string;
+  /** name on screen; defaults to the last word of name */
+  short?: string;
+  number: number;
+  side: Side;
+  pos: "GK" | "DF" | "MF" | "FW";
+  /** formation slot in the team's own attacking frame (own goal at x = 0), metres */
+  slot?: XY;
+  /** minutes on the pitch [from, to); default [0, 999] for anyone with a slot */
+  on?: [number, number];
+  look?: Look;
+};
+
+export type KeyAction = {
+  id: string;
+  kind: "goal" | "chance" | "save" | "tackle" | "interception" | "other";
+  minute: number;
+  side: Side;
+  /** the player the action is about (scorer, shooter, keeper, tackler) */
+  player: string;
+  assist?: string;
+  /** action ids from actions.json, in order: the goal chain or the single event */
+  chain: Array<string | number>;
+  vaep: number;
+  xg?: number;
+  score_after?: [number, number];
+  /** false: no puppet reaction after this clip */
+  react?: boolean;
+};
+
+export type Outlier = { metric: string; value: string; pct: number; baseline: string };
+export type Rated = { player: string; vaep: number };
+
+export type Recap = {
+  player_of_match: Rated & { outlier?: Outlier; stats?: Array<[string, string]> };
+  best: Rated[];
+  /** kept in the data, never shown until the selection is validated (phase 2 rule) */
+  quiet?: Rated[];
+  key_actions: KeyAction[];
+  score_before?: [number, number];
+};
+
+export type Copy = {
+  headline: string;
+  hook_vo?: string;
+  actions: Array<{ id: string; caption: string; voiceover?: string }>;
+  potm_line?: string;
+  summary?: string;
+};
+
+export type RecapInput = {
+  match: {
+    id: string;
+    competition: string;
+    season: string;
+    matchday: number;
+    date: string;
+    home: Team;
+    away: Team;
+    score: [number, number];
+    coords?: "attacking" | "home";
+  };
+  players: Player[];
+  actions: ActionRow[];
+  recap: Recap;
+  copy: Copy;
+  /** voiceover in public/ (tools/tts.py writes it) and its word timings; without words, captions are estimated */
+  voice?: { src: string; words?: Word[] };
+  /** optional music bed in public/, mixed under the voice */
+  music?: { src: string; volume?: number };
+  /** credit line on the end card */
+  credit?: string;
+};

@@ -12,7 +12,7 @@ pub use fantasy::FantasyUi;
 pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
 mod viewer;
-pub use viewer::{reveal_command, ExportKind};
+pub use viewer::{reveal_command, reveal_in_file_manager, ExportKind};
 
 use std::sync::Arc;
 use crate::library::{self, Entry};

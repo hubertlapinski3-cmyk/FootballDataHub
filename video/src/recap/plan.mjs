@@ -1,0 +1,259 @@
+// The motion planner and the video timeline: plain JavaScript so the render (Remotion) and the command-line tools
+// (tools/timeline.mjs, tools/tts.py through it) share one source of truth for every time in the video.
+// Types: plan.d.mts. Everything here is a pure function of the input: no Math.random, no Date.
+//
+// Coordinates are pitch metres, 0..105 along the length, 0..68 across. Inside a plan the attacking team of the key
+// action always attacks toward x = 105 (left to right on the wide camera, up the screen on the vertical one); rows of
+// the other team are mirrored. `match.coords` says how actions.json is stored:
+//   "attacking" (default, WhoScored style): each row in its own team's attacking direction
+//   "home": one fixed frame, the home team attacking toward x = 105
+
+export const L = 105, W = 68;
+export const FPS = 30;
+const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { const t = cl(x); return t * t * (3 - 2 * t); };
+const mix = (a, b, k) => a + (b - a) * k;
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const flip = (p) => [L - p[0], W - p[1]];
+
+// ------------------------------------------------------------------ action kinds
+/** map a raw actions.json `kind` onto the five ways the board animates an event */
+export const motionKind = (kind) => {
+  const k = String(kind || "").toLowerCase();
+  if (/save|keeper|claim|punch/.test(k)) return "save";
+  if (/shot|goal|miss|post|attempt/.test(k)) return "shot";
+  if (/carry|dribble|take.?on/.test(k)) return "carry";
+  if (/pass|cross|corner|free.?kick|throw|goal.?kick|chip|through/.test(k)) return "pass";
+  return "duel"; // tackle, interception, clearance, block, recovery, foul, aerial ...
+};
+const isGoalRow = (r) => r.goal === true || /^goal$/i.test(String(r.kind || "")) || r.outcome === "goal";
+
+// ------------------------------------------------------------------ frames of reference
+const frameRow = (input, row, att) => {
+  const mode = input.match.coords || "attacking";
+  const own = mode === "attacking" ? row.side === att : att === "home";
+  const f = (p) => (own ? p : flip(p));
+  const p0 = f([row.x, row.y]);
+  const hasEnd = row.end_x != null && row.end_y != null;
+  const p1 = hasEnd ? f([row.end_x, row.end_y]) : null;
+  return { p0, p1 };
+};
+/** players on the pitch at `minute`: those with a formation slot whose `on` span covers it, at most 11 a side */
+export const onPitch = (input, minute) => {
+  const out = { home: [], away: [] };
+  for (const p of input.players) {
+    if (!p.slot) continue;
+    const [a, b] = p.on || [0, 999];
+    if (minute >= a && minute < b && out[p.side].length < 11) out[p.side].push(p);
+  }
+  return out;
+};
+const slotIn = (p, att) => (p.side === att ? p.slot : flip(p.slot));
+
+// ------------------------------------------------------------------ one key action -> a motion plan
+const LEAD = 0.9; // push-in before the first touch
+/**
+ * Turn one key action (recap.key_actions[i]) into keyframes: ball segments, puck keys for the players in the chain,
+ * the list of pucks on the board, and the clip length. Off-ball pucks are not keyed: offball() places them from
+ * their formation slot and the ball, which reads as a coach's board, not as tracking data.
+ */
+export const planAction = (input, ka) => {
+  const rows = ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean);
+  if (!rows.length) throw new Error(`key action ${ka.id}: no chain rows found in actions`);
+  // the clip attacks with the team that had the ball when the chain began (a save or a tackle ends the other team's attack)
+  const att = rows[0].side;
+  const ev = rows.map((r) => ({ row: r, kind: motionKind(r.kind), ...frameRow(input, r, att) }));
+  const ball = []; // { t0, t1, a, b, arc, kind }
+  const keys = {}; // player id -> [{ t, p }]
+  const key = (id, t, p) => { if (id == null) return; (keys[id] = keys[id] || []).push({ t, p }); };
+  let t = LEAD, prev = ev[0].p0, goalAt = null, shotEnd = null;
+  ev.forEach((e, i) => {
+    const r = e.row;
+    const nxt = ev[i + 1];
+    if (dist(prev, e.p0) > 1.5) {
+      // the ball runs on to where the next touch is: the player meets it there
+      const d = cl(dist(prev, e.p0) / 14, 0.2, 0.8);
+      ball.push({ t0: t, t1: t + d, a: prev, b: e.p0, arc: 0, kind: "roll" });
+      t += d;
+    }
+    let end = e.p1 || e.p0, d = 0.45, arc = 0;
+    if (e.kind === "pass") {
+      const m = dist(e.p0, end);
+      d = cl(0.4 + m / 45, 0.4, 1.2);
+      arc = m > 28 ? Math.min(8, m * 0.18) : m > 15 ? 1 : 0.3;
+    } else if (e.kind === "carry") {
+      d = cl(dist(e.p0, end) / 9, 0.5, 2.2);
+    } else if (e.kind === "shot") {
+      const goal = isGoalRow(r);
+      if (!e.p1 || goal) end = [goal ? L + 1.4 : L, cl(e.p1 ? e.p1[1] : W / 2, 30.8, 37.2)];
+      const m = dist(e.p0, end);
+      d = cl(0.3 + m / 60, 0.35, 0.7);
+      arc = goal ? 1.6 : 1.0;
+      if (goal) goalAt = t + d;
+      shotEnd = end;
+    } else if (e.kind === "save") {
+      end = e.p1 || e.p0;
+      d = 0.4;
+    } else {
+      end = e.p1 || e.p0;
+      d = 0.45;
+    }
+    key(r.player, t, e.p0);
+    if (e.kind === "carry") key(r.player, t + d, end);
+    if (e.kind === "save") key(r.player, t + d * 0.6, end);
+    ball.push({ t0: t, t1: t + d, a: e.p0, b: end, arc, kind: e.kind });
+    if (e.kind === "pass" && nxt && nxt.row.side === r.side && nxt.row.player !== r.player) key(nxt.row.player, t + d, end);
+    // real gaps between touches are kept short: a quarter of the real pause, 0.08 to 0.5 s
+    const realGap = nxt ? (nxt.row.t ?? 0) - (r.t ?? 0) : 0;
+    const hold = nxt ? cl(realGap * 0.25 - d * 0.25, 0.08, 0.5) : 0;
+    t += d + hold;
+    prev = end;
+  });
+  const out = goalAt != null ? 2.2 : 1.3;
+  const dur = t + out;
+  const minute = ka.minute ?? rows[0].minute ?? 0;
+  const squad = onPitch(input, minute);
+  const pucks = [...squad.home, ...squad.away].map((p) => p.id);
+  for (const r of rows) if (r.player != null && !pucks.includes(r.player)) pucks.push(r.player);
+  for (const id of Object.keys(keys)) keys[id].sort((a, b) => a.t - b.t);
+  const scorer = goalAt != null ? rows.filter((r) => motionKind(r.kind) === "shot").pop()?.player ?? ka.player : null;
+  return { id: ka.id, att, dur, lead: LEAD, ball, keys, pucks, goalAt, shotEnd, scorer, minute };
+};
+
+// ------------------------------------------------------------------ sampling a plan
+/** the ball at clip time t: [x, y, z] in metres (z is height) */
+export const ballAt = (plan, t) => {
+  const s = plan.ball;
+  if (t <= s[0].t0) return [...s[0].a, 0];
+  for (let i = 0; i < s.length; i++) {
+    const g = s[i];
+    if (t < g.t0) return [...s[i - 1].b, 0];
+    if (t <= g.t1) {
+      const k = cl((t - g.t0) / (g.t1 - g.t0 || 1));
+      const kp = g.kind === "pass" || g.kind === "shot" ? 1 - Math.pow(1 - k, 1.5) : ease(k);
+      return [mix(g.a[0], g.b[0], kp), mix(g.a[1], g.b[1], kp), g.arc * 4 * k * (1 - k)];
+    }
+  }
+  return [...s[s.length - 1].b, 0];
+};
+const ballSoft = (plan, t) => {
+  const a = ballAt(plan, t - 0.5), b = ballAt(plan, t), c = ballAt(plan, t + 0.5);
+  return [(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4];
+};
+/** a player who is not on the ball: formation slot moved with the ball (block shift 40-45 %, ball-side shift 22 %) */
+export const offball = (input, plan, p, t) => {
+  const s = slotIn(p, plan.att);
+  const b = ballSoft(plan, t);
+  const gk = p.pos === "GK";
+  const kx = gk ? 0.08 : p.side === plan.att ? 0.45 : 0.4;
+  const ky = gk ? 0.15 : 0.22;
+  return [cl(s[0] + (b[0] - L / 2) * kx, 1.5, L - 1.5), cl(s[1] + (b[1] - W / 2) * ky, 1.5, W - 1.5)];
+};
+/** any puck at clip time t; `on` is true while the player is part of the chain (keyed) */
+export const puckAt = (input, plan, id, t) => {
+  const p = input.players.find((x) => x.id === id);
+  const ks = plan.keys[id];
+  const free = p && p.slot ? offball(input, plan, p, t) : ks ? ks[0].p : [L / 2, W / 2];
+  if (!ks) return { p: free, on: false };
+  const RUN = 1.2;
+  if (t <= ks[0].t) {
+    const k = ease((t - (ks[0].t - RUN)) / RUN);
+    return { p: [mix(free[0], ks[0].p[0], k), mix(free[1], ks[0].p[1], k)], on: k > 0 };
+  }
+  for (let i = 0; i < ks.length - 1; i++) {
+    const a = ks[i], b = ks[i + 1];
+    if (t <= b.t) {
+      const k = ease((t - a.t) / (b.t - a.t || 1));
+      return { p: [mix(a.p[0], b.p[0], k), mix(a.p[1], b.p[1], k)], on: true };
+    }
+  }
+  const z = ks[ks.length - 1];
+  const k = ease((t - z.t) / 3) * 0.35; // after the last touch the player drifts a little back into shape
+  return { p: [mix(z.p[0], free[0], k), mix(z.p[1], free[1], k)], on: true };
+};
+/** every puck on the board at t, pushed apart so no two overlap (a puck is 3 m wide at 1:100) */
+export const boardAt = (input, plan, t, minGap = 3.4) => {
+  const ps = plan.pucks.map((id) => ({ id, ...puckAt(input, plan, id, t) }));
+  for (let it = 0; it < 3; it++)
+    for (let i = 0; i < ps.length; i++)
+      for (let j = i + 1; j < ps.length; j++) {
+        const a = ps[i], b = ps[j];
+        const dx = b.p[0] - a.p[0], dy = b.p[1] - a.p[1], d = Math.hypot(dx, dy) || 0.01;
+        if (d >= minGap || (a.on && b.on)) continue;
+        const push = (minGap - d) / d;
+        const wa = a.on ? 0 : b.on ? 1 : 0.5, wb = 1 - wa;
+        a.p = [a.p[0] - dx * push * wa, a.p[1] - dy * push * wa];
+        b.p = [b.p[0] + dx * push * wb, b.p[1] + dy * push * wb];
+      }
+  return ps;
+};
+/** the run so far: ball path points up to t, for the colour wipe and the glowing line */
+export const trailTo = (plan, t, step = 1 / 15) => {
+  const out = [];
+  for (let s = plan.ball[0].t0; s <= t; s += step) out.push(ballAt(plan, s));
+  if (t > plan.ball[0].t0) out.push(ballAt(plan, t));
+  return out;
+};
+
+// ------------------------------------------------------------------ the video timeline
+export const SEG = { hook: 2.4, react: 2.2, potm: 3.6, end: 2.4 };
+const WPS = 2.5; // words per second the writer is told to aim for
+/**
+ * Segments of the whole short in order: hook, then for each key action (match order) its board clip and a puppet
+ * reaction, then player of the match, then the end card. Voiceover lines start 0.25 s into their segment and must
+ * end before the segment does (`max`); tools/tts.py fits the synthesized audio into these slots.
+ */
+export const buildTimeline = (input) => {
+  const kas = [...input.recap.key_actions].sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
+  const segs = [];
+  let t = 0;
+  const add = (s) => { segs.push({ ...s, start: t }); t += s.dur; };
+  add({ kind: "hook", dur: SEG.hook });
+  kas.forEach((ka, i) => {
+    const plan = planAction(input, ka);
+    add({ kind: "action", dur: plan.dur, action: ka.id, index: i });
+    if (ka.react !== false) add({ kind: "react", dur: SEG.react, action: ka.id, index: i });
+  });
+  add({ kind: "potm", dur: SEG.potm });
+  add({ kind: "end", dur: SEG.end });
+  const copy = input.copy || {};
+  const lines = [];
+  const line = (id, text, seg, room) => { if (text) lines.push({ id, text, start: +(seg.start + 0.25).toFixed(3), max: +room.toFixed(3) }); };
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.kind === "hook") line("hook", copy.hook_vo, s, s.dur - 0.35);
+    if (s.kind === "action") {
+      const c = (copy.actions || []).find((a) => a.id === s.action);
+      const r = segs[i + 1] && segs[i + 1].kind === "react" ? segs[i + 1].dur : 0;
+      line(s.action, c && c.voiceover, s, s.dur + r - 0.45); // a line may run on over its reaction shot
+    }
+    if (s.kind === "potm") line("potm", copy.potm_line, s, s.dur + 1.0); // may run a second into the end card
+  }
+  return { fps: FPS, total: t, frames: Math.ceil(t * FPS), segments: segs, lines, wps: WPS };
+};
+/** word timings for captions when there is no aligned voiceover yet: each line read at WPS from its start */
+export const estimateWords = (tl) => {
+  const out = [];
+  for (const ln of tl.lines) {
+    const ws = ln.text.split(/\s+/).filter(Boolean);
+    const per = Math.min(1 / WPS, ln.max / Math.max(1, ws.length));
+    ws.forEach((w, i) => out.push([w, +(ln.start + i * per).toFixed(3), +(ln.start + (i + 1) * per - 0.02).toFixed(3)]));
+  }
+  return out;
+};
+/** the score shown at time T of the video (goals land when the ball crosses the line) */
+export const scoreAt = (input, tl, T) => {
+  const kas = input.recap.key_actions;
+  let s = input.recap.score_before ? [...input.recap.score_before] : [0, 0];
+  const goals = [];
+  for (const g of tl.segments) {
+    if (g.kind !== "action") continue;
+    const ka = kas.find((k) => k.id === g.action);
+    if (!ka || !ka.score_after) continue;
+    const plan = planAction(input, ka);
+    goals.push({ at: g.start + (plan.goalAt ?? plan.dur * 0.7), score: ka.score_after });
+  }
+  for (const g of goals) if (T >= g.at) s = g.score;
+  if (T >= tl.segments.find((x) => x.kind === "potm").start) s = input.match.score;
+  return s;
+};

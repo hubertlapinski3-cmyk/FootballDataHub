@@ -16,6 +16,7 @@ pub mod ml;
 pub mod model;
 pub mod net;
 pub mod narrative;
+pub mod recap;
 pub mod reep;
 pub mod render;
 pub mod scrape;

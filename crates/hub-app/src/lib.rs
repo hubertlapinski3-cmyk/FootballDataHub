@@ -3,6 +3,7 @@
 
 pub mod android_bridge;
 pub mod crest_fetch;
+pub mod recap_video;
 pub mod data;
 pub mod history_fetch;
 pub mod layout;
@@ -186,6 +187,8 @@ pub struct App {
     pub compare: CompareState,
     pub data: data::DataState,
     pub crest_job: crest_fetch::Shared,
+    /// the match recap video render (desktop)
+    pub recap_job: recap_video::Shared,
     pub history_job: history_fetch::Shared,
     pub fantasy: screens::FantasyUi,
     /// Compare boards recoloured to the series colours, by (scene file, slot)
@@ -268,6 +271,7 @@ impl App {
             theme_text,
             crest_tex: Default::default(),
             crest_job: Default::default(),
+            recap_job: Default::default(),
             history_job: Default::default(),
             fantasy: Default::default(),
             series_scenes: Default::default(),
