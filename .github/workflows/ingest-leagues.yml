@@ -39,8 +39,8 @@ concurrency:
 
 jobs:
   ingest:
-    runs-on: [self-hosted, whoscored]
-    timeout-minutes: 600
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
     env:
       DATA_BRANCH: data-catalog
     steps:
@@ -62,7 +62,7 @@ jobs:
           git -C "$HOME/.cache/fat" checkout --quiet 7ae865374d25eecbe46fe5331eed7bbdcaa16368
           python3 -m venv "$HOME/.cache/ingest-venv"
           "$HOME/.cache/ingest-venv/bin/pip" install --quiet "pandas>=2.3.3" "playwright>=1.40"
-          "$HOME/.cache/ingest-venv/bin/python" -m playwright install chromium
+          "$HOME/.cache/ingest-venv/bin/python" -m playwright install --with-deps chromium
       - name: Build matchhub
         run: cargo build --release -p hub-core --bin matchhub
       - name: Fetch new matches
