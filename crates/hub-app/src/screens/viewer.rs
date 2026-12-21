@@ -25,9 +25,9 @@ impl App {
         // inspector: how to read the board and where its numbers come from
         let how = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.how.clone()).unwrap_or_default();
         let panel = Rect::from_min_max(egui::pos2(full.right() - insp_w, full.top() + 8.0), egui::pos2(full.right(), full.bottom() - 8.0));
-        ui.painter().rect_filled(panel, 20.0, BG_SURFACE);
+        ui.painter().rect_filled(panel, CARD_RADIUS as f32, BG_SURFACE);
         let mut pui = ui.new_child(egui::UiBuilder::new().max_rect(panel.shrink(18.0)));
-        pui.label(RichText::new("Inspector").font(head(22.0)).color(TEXT_PRIMARY));
+        pui.label(RichText::new("INSPECTOR").font(head(22.0)).color(TEXT_PRIMARY));
         let srcs = self.lib.entries[m].s.boards.iter().find(|b| b.id == board).map(|b| b.sources.join(" + ")).unwrap_or_default();
         if !srcs.is_empty() {
             pui.label(RichText::new(format!("Data: {srcs}")).font(body(12.0)).color(accent()));
@@ -299,7 +299,7 @@ impl App {
                 }
             }
             None => {
-                child.painter().rect_filled(rect, 8.0, BG_SURFACE);
+                child.painter().rect_filled(rect, PANEL_RADIUS as f32, BG_SURFACE);
                 child.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board data missing: rebuild this match", body(13.0), TEXT_SECONDARY);
             }
         }
@@ -321,7 +321,7 @@ impl App {
         let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink(16.0)));
         su.add_space(12.0);
         su.horizontal(|ui| {
-            ui.label(RichText::new("Provenance").font(head(26.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("PROVENANCE").font(head(26.0)).color(TEXT_PRIMARY));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if chip(ui, "Close", false, true) {
                     self.viewer.show_manifest = false;

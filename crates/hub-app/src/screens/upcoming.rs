@@ -22,7 +22,7 @@ impl App {
     pub fn compare_key(&self, club: &str) -> Option<(String, String)> {
         let t = self.data.team_rows.as_ref()?;
         // a domestic league first: a club's European rows are a small part of its season
-        let slugs: Vec<&str> = matchhub::catalog::League::COMPETITIONS.iter().map(|l| l.slug()).collect();
+        let slugs: Vec<&str> = matchhub::catalog::League::TOP5.iter().map(|l| l.slug()).collect();
         t.rows.iter().filter(|r| r.season == t.season && r.club == club).min_by_key(|r| slugs.iter().position(|s| *s == r.league).unwrap_or(99)).map(|r| (r.league.clone(), r.team.clone()))
     }
 
@@ -67,7 +67,7 @@ impl App {
         ui.add_space(12.0);
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Upcoming fixtures").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new("UPCOMING FIXTURES").font(head(20.0)).color(TEXT_PRIMARY));
             for (i, f) in fixtures.iter().enumerate() {
                 if i > 0 {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());

@@ -28,11 +28,11 @@ fn role_label(r: Option<ScoutRole>) -> &'static str {
 impl App {
     // ------------------------------------------------------------------ league browser
 
-    /// Pill strip: Saved, All 7 and the seven leagues. It wraps onto a second row on a desktop
+    /// Pill strip: Saved, All 5 and the Top 5 leagues. It wraps onto a second row on a desktop
     /// window, so no league is ever half visible; a phone keeps one row that scrolls sideways.
     pub fn league_strip(&mut self, ui: &mut Ui, id: &str) {
-        let mut labels: Vec<&str> = vec!["Saved", "All 7"];
-        labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
+        let mut labels: Vec<&str> = vec!["Saved", "All 5"];
+        labels.extend(League::TOP5.iter().map(|l| l.pill()));
         let mut hit = None;
         let mut pills = |ui: &mut Ui| {
             for (i, l) in labels.iter().enumerate() {
@@ -58,7 +58,7 @@ impl App {
         }
     }
 
-    /// One field on every screen: paper with a warm hairline, ink for what is typed, muted for the hint.
+    /// One field on every screen: charcoal pill with a hairline, white for what is typed, muted for the hint.
     /// The `dark` flag is kept so the call sites read as they did; there is no second palette any more.
     fn search_box(ui: &mut Ui, text: &mut String, hint: &str, _dark: bool) {
         let w = ui.available_width();
@@ -113,36 +113,42 @@ impl App {
     }
 
     /// One catalog match as a card. Returns true when tapped.
-    fn remote_card(&self, ui: &mut Ui, l: &LeagueCatalog, m: &CatalogMatch, width: f32) -> bool {
+    fn remote_card(&mut self, ui: &mut Ui, l: &LeagueCatalog, m: &CatalogMatch, width: f32) -> bool {
         let saved = self.lib.entries.iter().any(|e| e.s.id == m.id);
-        let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
-            ui.set_width(width);
-            // two lines: the home name with the score, then the away name. The full names fit, so a fixture is
-            // no longer cut to "Parma Calcio 1913 0-0 F…"; a single very long name still ellipsises.
-            let name_w = (width - 56.0).max(80.0);
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(name_w, 25.0), Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.set_max_width(name_w);
-                    ui.add(egui::Label::new(RichText::new(&m.home).font(head(18.0)).color(fg())).truncate());
-                });
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{}–{}", m.score[0], m.score[1])).font(head(22.0)).color(fg()));
-                });
-            });
-            ui.add(egui::Label::new(RichText::new(&m.away).font(head(18.0)).color(fg())).truncate());
-            ui.add(egui::Label::new(RichText::new(format!("{} · {}", League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name), m.date)).font(body(12.0)).color(sub())).truncate());
-            let (txt, col) = if saved { ("On device".to_string(), accent()) } else { ("Download".to_string(), sub()) };
-            let st = self.build.lock().unwrap().clone();
-            if st.running && st.target.as_deref() == Some(m.id.as_str()) {
-                // this row started the build: its progress shows here, not just on the Opening screen
-                ui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
-                ui.label(RichText::new(format!("Building · {}", super::step_text(&st.step, &st.detail))).font(semi(12.0)).color(accent()));
-            } else {
-                ui.label(RichText::new(txt).font(semi(12.0)).color(col));
-            }
-        }));
-        let resp = r.response.interact(Sense::click());
-        press_overlay(ui, &resp, 18.0, lt());
+        let st = self.build.lock().unwrap().clone();
+        let building = st.running && st.target.as_deref() == Some(m.id.as_str());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, if building { 132.0 } else { 112.0 }), Sense::click());
+        let p = ui.painter();
+        p.rect_filled(rect, CARD_RADIUS as f32, if resp.hovered() { BG_HOVER } else { BG_SURFACE });
+        p.rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+        for cx in [rect.left(), rect.right()] {
+            p.circle_filled(egui::pos2(cx, rect.center().y), 9.0, BG_BASE);
+        }
+        let comp = League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name);
+        p.text(egui::pos2(rect.left() + 18.0, rect.top() + 16.0), egui::Align2::LEFT_CENTER, format!("{} · {}", comp.to_uppercase(), m.date.get(..10).unwrap_or(&m.date)), semi(10.5), TEXT_SECONDARY);
+        for (side, name, score) in [(0usize, &m.home, m.score[0]), (1usize, &m.away, m.score[1])] {
+            let y = rect.top() + 44.0 + side as f32 * 34.0;
+            let crest_r = egui::Rect::from_center_size(egui::pos2(rect.left() + 34.0, y), Vec2::splat(28.0));
+            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
+            self.club_crest(&mut cui, name, 28.0);
+            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(egui::pos2(rect.left() + 56.0, y - 14.0), egui::pos2(rect.right() - 64.0, y + 14.0))));
+            cui.add(egui::Label::new(RichText::new(name.to_uppercase()).font(head(23.0)).color(TEXT_PRIMARY)).truncate());
+            ui.painter().text(egui::pos2(rect.right() - 20.0, y), egui::Align2::RIGHT_CENTER, score.to_string(), head(28.0), TEXT_PRIMARY);
+        }
+        // black VS disc between the rows
+        let vs = egui::pos2(rect.right() - 52.0, rect.top() + 61.0);
+        ui.painter().circle_filled(vs, 13.0, BG_BASE);
+        ui.painter().text(vs, egui::Align2::CENTER_CENTER, "VS", head(13.0), TEXT_PRIMARY);
+        if building {
+            let bar = egui::Rect::from_min_size(egui::pos2(rect.left() + 18.0, rect.bottom() - 26.0), Vec2::new(width - 36.0, 6.0));
+            let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+            bui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
+            ui.painter().text(egui::pos2(rect.left() + 18.0, rect.bottom() - 36.0), egui::Align2::LEFT_CENTER, format!("Building · {}", super::step_text(&st.step, &st.detail)), semi(11.5), accent());
+        } else {
+            let (txt, col) = if saved { ("ON DEVICE", accent()) } else { ("DOWNLOAD", TEXT_SECONDARY) };
+            ui.painter().text(egui::pos2(rect.right() - 20.0, rect.top() + 16.0), egui::Align2::RIGHT_CENTER, txt, semi(10.5), col);
+        }
+        press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
         resp.clicked()
     }
 
@@ -239,7 +245,7 @@ impl App {
                 self.task_progress(ui, &t);
             } else if due {
                 ui.label(RichText::new("New weekend results").font(bold(13.0)).color(accent()));
-                ui.label(RichText::new("Pull the league matches played since your last update, plus any Champions League, Europa League or Conference League ties. UEFA matches stay out of the league percentiles.").font(body(13.0)).color(fg()));
+                ui.label(RichText::new("Pull the Top 5 league matches played since your last update, plus any Champions League ties for the BVB tab. Champions League matches stay out of the league percentiles.").font(body(13.0)).color(fg()));
                 if cta(ui, "Pull weekend matches", true) {
                     self.start_weekly(&ctx);
                 }
@@ -272,7 +278,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Historical seasons").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the leagues the source covers (not the Ekstraklasa or the UEFA competitions). League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty (—) where no event data exists.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the Top 5 leagues the source covers. League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty (—) where no event data exists.").font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{seasons} seasons in the tables")).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(if st.total > 0 { st.done as f32 / st.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
@@ -374,7 +380,7 @@ impl App {
             ui.label(RichText::new(if mac {
                 "This Mac fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder."
             } else {
-                "The nightly job publishes a catalog of the seven leagues, the three UEFA competitions and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
+                "The nightly job publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
             }).font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
             if t.running {
@@ -470,8 +476,8 @@ impl App {
             }
             return;
         };
-        let mut league_labels: Vec<&str> = vec!["All 7", "Top 5"];
-        league_labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
+        let mut league_labels: Vec<&str> = vec!["All 5"];
+        league_labels.extend(League::TOP5.iter().map(|l| l.pill()));
         let mut role_labels: Vec<&str> = vec!["All"];
         role_labels.extend(ScoutRole::ALL.iter().map(|r| r.label()));
         let min_labels: Vec<String> = self.data.minutes().iter().map(|m| format!("{m:.0}'")).collect();
@@ -642,8 +648,8 @@ impl App {
             }
             return;
         };
-        let mut league_labels: Vec<&str> = vec!["All 7", "Top 5"];
-        league_labels.extend(League::COMPETITIONS.iter().map(|l| l.pill()));
+        let mut league_labels: Vec<&str> = vec!["All 5"];
+        league_labels.extend(League::TOP5.iter().map(|l| l.pill()));
         let mut role_labels: Vec<&str> = vec!["All"];
         role_labels.extend(ScoutRole::ALL.iter().map(|r| r.label()));
         let min_labels: Vec<String> = self.data.minutes().iter().map(|m| format!("{m:.0}'")).collect();
@@ -726,7 +732,7 @@ impl App {
                     let gw = g.size().x;
                     pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                     let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
-                    pt.rect_filled(br, 9.0, BG_SIDEBAR);
+                    pt.rect_filled(br, 9.0, BG_CONTROL);
                     pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(11.0), accent());
                     if let Some((st, ch)) = self.availability_of(p) {
                         if gw + 8.0 + 30.0 + 8.0 + 70.0 < widths[0] {
@@ -831,7 +837,7 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                 let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
-                ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
                 ui.add_space(24.0);
             });
         });

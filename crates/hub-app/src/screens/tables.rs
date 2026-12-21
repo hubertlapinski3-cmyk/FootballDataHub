@@ -20,9 +20,9 @@ fn competition_name(slug: &str) -> &str {
     League::from_slug(slug).map(|l| l.name()).unwrap_or(slug)
 }
 
-/// Competition slugs in app order (seven leagues, then the three UEFA competitions).
+/// Competition slugs in app order (the Top 5 leagues).
 fn slugs() -> Vec<&'static str> {
-    League::COMPETITIONS.iter().map(|l| l.slug()).collect()
+    League::TOP5.iter().map(|l| l.slug()).collect()
 }
 
 /// Per-game figures of a club for the season comparison: label, text, bar value (bigger bar = better), definition key.
@@ -132,7 +132,7 @@ impl App {
                 // competition pills: one row that scrolls sideways
                 ScrollArea::horizontal().id_salt("table_pills").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        for (i, l) in League::COMPETITIONS.iter().enumerate() {
+                        for (i, l) in League::TOP5.iter().enumerate() {
                             if chip(ui, l.pill(), self.data.t_league == i, true) {
                                 self.data.t_league = i;
                                 self.data.t_sort = usize::MAX;
@@ -140,7 +140,7 @@ impl App {
                         }
                     });
                 });
-                let slug = League::COMPETITIONS[self.data.t_league.min(League::COMPETITIONS.len() - 1)].slug();
+                let slug = League::TOP5[self.data.t_league.min(League::TOP5.len() - 1)].slug();
                 let pv = self.ppda_variant();
                 let season = self.data.season();
                 let mut rows = tables::table(&t.rows, &season, slug, pv.idx());
@@ -158,61 +158,108 @@ impl App {
                     ui.label(RichText::new("No matches of this competition in this season yet").font(body(13.0)).color(TEXT_SECONDARY));
                     return;
                 }
-                let total_w = RANK_W + CLUB_W + COL_W * visible.len() as f32;
+                // Frozen rank + club column on the left; the stat columns scroll left–right under a
+                // swipe hint instead of cramping or clipping on a phone (scout-table pattern).
+                let club_w = if ui.available_width() < 560.0 { 176.0 } else { CLUB_W };
+                let left_w = RANK_W + club_w;
+                let stats_w = COL_W * visible.len() as f32;
                 let mut open: Option<String> = None;
-                ScrollArea::horizontal().id_salt("table_x").auto_shrink([false, true]).show(ui, |ui| {
+                let avail_w = ui.available_width();
+                if left_w + stats_w > avail_w {
+                    ui.label(RichText::new("Swipe the stats sideways — club stays put").font(body(11.0)).color(TEXT_MUTED));
+                    ui.add_space(4.0);
+                }
+                let top_left = ui.cursor().min;
+                let total_h = 41.0 + rows.len() as f32 * ROW_H;
+                let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(top_left, Vec2::new(left_w, total_h))));
+                let mut rui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(top_left.x + left_w, top_left.y), Vec2::new((avail_w - left_w).max(60.0), total_h + 24.0))));
+                {
+                    let ui = &mut lui;
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
-                    // header: sortable columns
-                    ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(left_w);
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
-                        let (r, _) = ui.allocate_exact_size(Vec2::new(RANK_W + CLUB_W, 40.0), Sense::hover());
-                        ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, "Club", semi(12.0), TEXT_SECONDARY);
-                        for k in visible.iter().copied() {
-                            let name = tables::COLUMNS[k];
-                            let (r, resp) = ui.allocate_exact_size(Vec2::new(COL_W, 40.0), Sense::click());
-                            let on = self.data.t_sort == k;
-                            let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{name}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(left_w, 40.0), Sense::hover());
+                        ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, "CLUB", semi(12.0), TEXT_SECONDARY);
+                        let (hr, _) = ui.allocate_exact_size(Vec2::new(left_w, 1.0), Sense::hover());
+                        ui.painter().rect_filled(hr, 0.0, BORDER_SUBTLE);
+                        for (i, row) in rows.iter().enumerate() {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(left_w, ROW_H), Sense::click());
+                            zebra(ui, r, i);
+                            if resp.hovered() {
+                                ui.painter().rect_filled(r, 0.0, BG_HOVER);
+                            }
+                            let p = ui.painter().clone();
+                            p.text(egui::pos2(r.left() + RANK_W - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, rank.get(&row.team).copied().unwrap_or(0).to_string(), body(13.0), TEXT_SECONDARY);
+                            let crest_r = Rect::from_min_size(egui::pos2(r.left() + RANK_W + 4.0, r.center().y - 13.0), Vec2::splat(26.0));
+                            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
+                            self.club_crest_in(&mut cui, &row.team, matchhub::crests::country_of_slug(slug), 26.0);
+                            let g = super::one_line(ui, &row.team, semi(14.5), TEXT_PRIMARY, club_w - 46.0);
+                            p.galley(egui::pos2(r.left() + RANK_W + 38.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                            // hairline where the frozen column meets the scrolling stats
+                            p.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                             if resp.clicked() {
-                                if on {
-                                    self.data.t_desc = !self.data.t_desc;
-                                } else {
-                                    self.data.t_sort = k;
-                                    // PPDA is best when low; everything else when high
-                                    self.data.t_desc = k != 11;
-                                }
+                                open = Some(row.team.clone());
                             }
                         }
                     });
-                    let (hr, _) = ui.allocate_exact_size(Vec2::new(total_w, 1.0), Sense::hover());
-                    ui.painter().rect_filled(hr, 0.0, BORDER_SUBTLE);
-                    for (i, row) in rows.iter().enumerate() {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(total_w, ROW_H), Sense::click());
-                        zebra(ui, r, i);
-                        if resp.hovered() {
-                            ui.painter().rect_filled(r, 0.0, BG_HOVER);
-                        }
-                        let p = ui.painter().clone();
-                        p.text(egui::pos2(r.left() + RANK_W - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, rank.get(&row.team).copied().unwrap_or(0).to_string(), body(13.0), TEXT_SECONDARY);
-                        let crest_r = Rect::from_min_size(egui::pos2(r.left() + RANK_W + 4.0, r.center().y - 12.0), Vec2::splat(24.0));
-                        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
-                        self.club_crest_in(&mut cui, &row.team, matchhub::crests::country_of_slug(slug), 24.0);
-                        let g = super::one_line(ui, &row.team, semi(14.5), TEXT_PRIMARY, CLUB_W - 44.0);
-                        p.galley(egui::pos2(r.left() + RANK_W + 36.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
-                        for (pos, k) in visible.iter().copied().enumerate() {
-                            let x = r.left() + RANK_W + CLUB_W + COL_W * (pos as f32 + 1.0) - 8.0;
-                            let (txt, col) = match k {
-                                8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
-                                6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
-                                _ => (row.text(k), TEXT_PRIMARY),
-                            };
-                            p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(15.0) } else { body(13.0) }, col);
-                        }
-                        if resp.clicked() {
-                            open = Some(row.team.clone());
-                        }
-                    }
-                });
+                }
+                {
+                    let ui = &mut rui;
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    ScrollArea::horizontal().id_salt("table_x").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(stats_w);
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                                for k in visible.iter().copied() {
+                                    let name = tables::COLUMNS[k];
+                                    let (r, resp) = ui.allocate_exact_size(Vec2::new(COL_W, 40.0), Sense::click());
+                                    let on = self.data.t_sort == k;
+                                    let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
+                                    ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{name}{arrow}"), semi(12.0), if on { ACCENT } else { TEXT_SECONDARY });
+                                    if on {
+                                        ui.painter().rect_filled(Rect::from_min_size(egui::pos2(r.right() - 24.0, r.bottom() - 2.0), Vec2::new(16.0, 2.0)), 1.0, ACCENT);
+                                    }
+                                    if resp.clicked() {
+                                        if on {
+                                            self.data.t_desc = !self.data.t_desc;
+                                        } else {
+                                            self.data.t_sort = k;
+                                            // PPDA is best when low; everything else when high
+                                            self.data.t_desc = k != 11;
+                                        }
+                                    }
+                                }
+                            });
+                            let (hr, _) = ui.allocate_exact_size(Vec2::new(stats_w, 1.0), Sense::hover());
+                            ui.painter().rect_filled(hr, 0.0, BORDER_SUBTLE);
+                            for (i, row) in rows.iter().enumerate() {
+                                let (r, resp) = ui.allocate_exact_size(Vec2::new(stats_w, ROW_H), Sense::click());
+                                zebra(ui, r, i);
+                                if resp.hovered() {
+                                    ui.painter().rect_filled(r, 0.0, BG_HOVER);
+                                }
+                                let p = ui.painter().clone();
+                                for (pos, k) in visible.iter().copied().enumerate() {
+                                    let x = r.left() + COL_W * (pos as f32 + 1.0) - 8.0;
+                                    let (txt, col) = match k {
+                                        8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
+                                        6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
+                                        7 => (row.text(k), ACCENT),
+                                        _ => (row.text(k), TEXT_PRIMARY),
+                                    };
+                                    p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(19.0) } else { body(13.0) }, col);
+                                }
+                                if resp.clicked() {
+                                    open = Some(row.team.clone());
+                                }
+                            }
+                        });
+                    });
+                }
+                ui.allocate_rect(Rect::from_min_size(top_left, Vec2::new(avail_w, total_h)), Sense::hover());
                 if let Some(team) = open {
                     self.push(Screen::Team { league: slug.to_string(), team });
                 }
@@ -272,7 +319,7 @@ impl App {
                 ui.horizontal(|ui| {
                     self.club_crest_in(ui, team, matchhub::crests::country_of_slug(league), 56.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(team).font(head(26.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(team.to_uppercase()).font(head(34.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new(format!("{} · season {} · {} of {}", competition_name(league), season, if place > 0 { format!("{place}{}", ordinal(place)) } else { "–".into() }, table.len())).font(body(13.0)).color(TEXT_SECONDARY));
                     });
                 });
@@ -365,7 +412,7 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
         let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
-        ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
     }
 
     // ------------------------------------------------------------------ season compare
@@ -454,7 +501,7 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                     let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                     crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });
-                    ui.painter().rect_stroke(rect, 10.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
                 }
             });
             ui.add_space(20.0);

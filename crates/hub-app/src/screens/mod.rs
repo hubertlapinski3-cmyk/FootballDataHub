@@ -1,6 +1,7 @@
-//! The eight screens of the Data Hub app.
+//! The screens of the Data Hub app.
 
 pub mod browse;
+mod bvb;
 mod hub;
 pub use hub::HubData;
 mod scout;
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use crate::library::{self, Entry};
 use crate::style::{self, *};
 use crate::{App, Screen};
-use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2};
 
 pub const STEPS: [&str; 6] = ["ingest", "enrich", "model", "derive", "render", "report"];
 
@@ -26,12 +27,11 @@ impl App {
         hex(&self.lib.entries[m].s.colours[side])
     }
 
-    /// Team colour adjusted for legibility on white surfaces (darkened if too light).
+    /// Team colour adjusted for legibility on black (lifted toward white if too dark).
     pub fn team_col_light(&self, m: usize, side: usize) -> Color32 {
         let c = self.team_col(m, side);
-        if luminance(c) > 0.35 {
-            let k = 0.55;
-            Color32::from_rgb((c.r() as f32 * k) as u8, (c.g() as f32 * k) as u8, (c.b() as f32 * k) as u8)
+        if luminance(c) < 0.12 {
+            mix(TEXT_PRIMARY, c, 45)
         } else {
             c
         }
@@ -105,12 +105,12 @@ impl App {
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim, hidden: None, selected: None, thumb, crests });
             }
             None => {
-                ui.painter().rect_filled(rect, 10.0, BG_SURFACE);
+                ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Board unavailable: rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
         // rounded mask corners
-        let r = 10.0;
+        let r = CARD_RADIUS as f32;
         ui.painter().rect_stroke(rect, r, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
         press_overlay(ui, &resp, r, true);
         resp
@@ -129,25 +129,26 @@ impl App {
 
     /// Sidebar of the computer layouts: brand, the five destinations, and the data status with the weekly update.
     pub fn sidebar(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
-        // the sidebar is the one brown surface: its words are cream, its hairline is the brown pulled darker
-        let (fill, line, idle, ink) = (BG_SIDEBAR, mix(BG_SIDEBAR, BG_BASE, 14), SIDEBAR_INK2, SIDEBAR_INK);
+        // the sidebar is near-black like the canvas; the active row is the lime pill
+        let (fill, line, idle, ink) = (BG_SIDEBAR, BORDER_SUBTLE, SIDEBAR_INK2, SIDEBAR_INK);
         let _ = dark;
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
         // brand: the halftone motif and the name, on the same 4 grid as the rows below it
-        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, ACCENT_2, 0.9);
-        ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data Hub", head(22.0), ink);
+        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, ACCENT, 0.9);
+        ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "DATA HUB", head(30.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
             Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
-            Screen::Scout | Screen::ScoutPlayer(_) => 2,
-            Screen::Fantasy => 3,
-            Screen::Table | Screen::Team { .. } => 4,
-            Screen::Compare => 5,
-            Screen::Settings => 6,
+            Screen::Bvb => 2,
+            Screen::Scout | Screen::ScoutPlayer(_) => 3,
+            Screen::Fantasy => 4,
+            Screen::Table | Screen::Team { .. } => 5,
+            Screen::Compare => 6,
+            Screen::Settings => 7,
         };
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("BVB", "shield", Screen::Bvb), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
         let mut y = rect.top() + 88.0;
         for (i, (label, icon, target)) in items.iter().enumerate() {
@@ -155,15 +156,14 @@ impl App {
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             let active = i == section;
             if active {
-                // the active row is the one green surface in the app: sage, with ink on it
-                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, ACCENT_2);
-                ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left() + 6.0, r.top() + 8.0), Vec2::new(2.0, r.height() - 16.0)), 1.0, ON_ACCENT_2);
+                // the active row is a lime pill with black icon and label
+                ui.painter().rect_filled(r, r.height() / 2.0, ACCENT);
             } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, crate::style::CONTROL_RADIUS as f32, mix(SIDEBAR_INK, BG_SIDEBAR, 14));
+                ui.painter().rect_filled(r, r.height() / 2.0, BG_CONTROL);
             }
-            let c = if active { ON_ACCENT_2 } else { idle };
+            let c = if active { ON_PRIMARY } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
-            let label_col = if active { ON_ACCENT_2 } else { ink };
+            let label_col = if active { ON_PRIMARY } else { ink };
             ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, label_col);
             if resp.clicked() && !active {
                 if *target == Screen::Home {
@@ -178,9 +178,8 @@ impl App {
         let foot = egui::Rect::from_min_max(egui::pos2(rect.left() + 16.0, rect.bottom() - 188.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 16.0));
         let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(Layout::bottom_up(egui::Align::Min)));
         f.set_width(foot.width());
-        let ctx = ui.ctx().clone();
         let t = self.data.task.lock().unwrap().clone();
-        let matches = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
+        let matches = self.data.catalog.as_ref().map(|c| c.leagues.iter().filter(|l| matchhub::catalog::League::from_slug(&l.slug).map(|x| x.top5() || x == matchhub::catalog::League::ChampionsLeague).unwrap_or(false)).map(|l| l.matches.len()).sum::<usize>()).unwrap_or(0);
         let season = self.data.catalog.as_ref().map(|c| c.season.clone()).unwrap_or_default();
         let last = self.last_weekly().map(|d| d.format("%a %-d %b").to_string());
         let due = self.weekly_due();
@@ -192,11 +191,9 @@ impl App {
             f.add(egui::Label::new(RichText::new(if t.label.is_empty() { "Working…".to_string() } else { t.label.clone() }).font(body(12.0)).color(idle)).truncate());
             f.label(RichText::new("Pulling matches").font(bold(12.0)).color(accent()));
         } else if due {
+            // the pull itself lives on Home only; the sidebar just says it is due
             f.add_space(4.0);
-            if f.add(egui::Button::new(RichText::new("Pull weekend matches").font(semi(13.0)).color(ON_PRIMARY)).fill(accent()).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(foot.width(), 44.0))).clicked() {
-                self.start_weekly(&ctx);
-            }
-            f.label(RichText::new("Seven leagues and the Europa and Conference League have new results").font(body(12.0)).color(ink));
+            f.label(RichText::new("Pull the weekend matches from Home").font(body(12.0)).color(ink));
             f.label(RichText::new("New weekend results").font(bold(12.0)).color(accent()));
         } else if let Some(l) = last {
             f.add_space(4.0);
@@ -204,48 +201,50 @@ impl App {
         }
     }
 
-    /// Bottom navigation for top-level destinations (≤ 5 items, labelled icons).
-    /// Floating pill navigation: glass capsule, accent disc under the active icon.
+    /// Bottom navigation for top-level destinations: a floating charcoal pill bar; the active
+    /// destination is an elongated lime pill with black icon and label, the rest are grey.
     pub fn bottom_nav(&mut self, ui: &mut Ui, rect: egui::Rect, cur: &Screen, dark: bool) {
+        let _ = dark;
         let pill = egui::Rect::from_min_max(egui::pos2(rect.left() + 14.0, rect.top() + 8.0), egui::pos2(rect.right() - 14.0, rect.bottom() - 6.0));
         let p = ui.painter();
-        let (fill, line) = if dark { (BG_SURFACE, BORDER_SUBTLE) } else { (LIGHT_SURFACE, LIGHT_BORDER) };
-        p.rect_filled(pill, pill.height() / 2.0, fill);
-        p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
-        let w = pill.width() / items.len() as f32;
+        p.rect_filled(pill, pill.height() / 2.0, BG_CONTROL);
+        p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("BVB", "shield", Screen::Bvb), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        // the active destination is wider than the rest, so its lime segment is an elongated pill
+        let units: f32 = items.iter().map(|(_, _, t)| if cur == t { 1.55 } else { 1.0 }).sum();
+        let unit = pill.width() / units;
+        let mut x = pill.left();
         for (i, (label, icon, target)) in items.iter().enumerate() {
-            let r = egui::Rect::from_min_size(egui::pos2(pill.left() + i as f32 * w, pill.top()), Vec2::new(w, pill.height()));
+            let w = unit * if cur == target { 1.55 } else { 1.0 };
+            let r = egui::Rect::from_min_size(egui::pos2(x, pill.top()), Vec2::new(w, pill.height()));
+            x += w;
             let resp = ui.interact(r, ui.scope_id().with(("nav", i)), Sense::click());
             let active = cur == target;
-            let idle = if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 };
-            let c = if active { TEXT_PRIMARY } else { idle };
-            let cy = r.center().y - 7.0;
             if active {
-                let d = 44.0;
-                let disc = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(d));
-                ui.painter().circle_filled(disc.center(), d / 2.0, accent());
-                ui.painter().circle_stroke(disc.center(), d / 2.0, Stroke::new(1.0, accent()));
+                let a = r.shrink2(Vec2::new(3.0, 6.0));
+                ui.painter().rect_filled(a, a.height() / 2.0, ACCENT);
+            } else if resp.is_pointer_button_down_on() {
+                let a = r.shrink2(Vec2::new(3.0, 6.0));
+                ui.painter().rect_filled(a, a.height() / 2.0, BG_HOVER);
             }
+            let c = if active { ON_PRIMARY } else { TEXT_SECONDARY };
+            let cy = r.center().y - 9.0;
             let ir = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(22.0));
             crate::screens::browse::draw_icon_col(ui, ir, icon, c);
-            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 10.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 360.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), if active { if dark { TEXT_PRIMARY } else { BG_SELECTED } } else { idle });
-            if resp.is_pointer_button_down_on() {
-                ui.painter().circle_filled(egui::pos2(r.center().x, cy), 24.0, alpha(TEXT_PRIMARY, 22));
-            }
+            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 15.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 460.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
             if resp.clicked() && !active {
                 self.tab(target.clone());
             }
         }
     }
 
-    /// Hub card for one board: tonal Darkroom card, a top-cropped live preview (no illegible small print),
+    /// Hub card for one board: charcoal card, a top-cropped live preview (no illegible small print),
     /// the board title and a one-line scope badge. Tap opens the viewer.
     pub fn board_card(&mut self, ui: &mut Ui, m: usize, board: &str, width: f32, title: &str, badge: &str) -> egui::Response {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, BG_SURFACE);
+        ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
         let sc = self.scenes.get(&self.scene_path(m, board));
         match sc {
@@ -262,10 +261,10 @@ impl App {
                 tile.set_clip_rect(inner.intersect(ui.clip_rect()));
                 // preview crop is rounded by painting a card-coloured frame over its corners
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: true, crests });
-                ui.painter().rect_stroke(inner, 14.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(inner, 16.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
             }
             None => {
-                ui.painter().rect_filled(inner, 14.0, BG_SIDEBAR);
+                ui.painter().rect_filled(inner, 16.0, BG_BASE);
                 ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "Rebuild this match", body(12.0), TEXT_SECONDARY);
             }
         }
@@ -279,7 +278,7 @@ impl App {
         let badge_g = one_line(ui, &badge, body(12.0), accent(), maxw);
         ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
         ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, accent());
-        press_overlay(ui, &resp, 20.0, true);
+        press_overlay(ui, &resp, CARD_RADIUS as f32, true);
         resp
     }
 
@@ -288,9 +287,9 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        ui.painter().rect_filled(rect, 20.0, BG_SURFACE);
+        ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        ui.painter().rect_filled(inner, 14.0, BG_SIDEBAR);
+        ui.painter().rect_filled(inner, 16.0, BG_BASE);
         let p = ui.painter().with_clip_rect(inner);
         let c = inner.center();
         let step = 9.0;
@@ -309,15 +308,14 @@ impl App {
         let tx = rect.left() + 14.0;
         ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(13.0), TEXT_PRIMARY);
         ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), accent());
-        press_overlay(ui, &resp, 20.0, true);
+        press_overlay(ui, &resp, CARD_RADIUS as f32, true);
         resp
     }
 
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
-        // ink on paper in both themes: the pill sits on a cream card, so a cream label would vanish
-        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(TEXT_PRIMARY)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, TEXT_PRIMARY)).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(84.0, 48.0));
+        let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(TEXT_PRIMARY)).fill(BG_CONTROL).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(PILL_RADIUS).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
         }
@@ -332,7 +330,7 @@ impl App {
     }
 
     /// Club crest: `<data>/crests/<tm id>.png` (fetched by scripts/fetch_crests.py; the id comes from the club
-    /// name through the embedded Reep table), or the slate shield with a sky stroke when there is none.
+    /// name through the embedded Reep table) on a silver plate, or the shield fallback when there is none.
     pub fn club_crest(&mut self, ui: &mut Ui, club: &str, size: f32) {
         self.club_crest_in(ui, club, None, size);
     }
@@ -352,9 +350,7 @@ impl App {
 
     pub fn club_crest_in(&mut self, ui: &mut Ui, club: &str, country: Option<&str>, size: f32) {
         match self.club_tex(&ui.ctx().clone(), club, country) {
-            Some(t) => {
-                ui.add(egui::Image::new(&t).fit_to_exact_size(Vec2::splat(size)));
-            }
+            Some(t) => crest_plate(ui, &t, size),
             None => shield(ui, club, size),
         }
     }
@@ -378,10 +374,8 @@ impl App {
                 }
             }
         }
-        match self.crest_tex.get(&key) {
-            Some(t) => {
-                ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(size)));
-            }
+        match self.crest_tex.get(&key).cloned() {
+            Some(t) => crest_plate(ui, &t, size),
             None => self.club_crest(ui, &name, size),
         }
     }
@@ -421,12 +415,12 @@ impl App {
         ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(r.center().x, r.min.y), r.max), 0.0, ac);
     }
 
-    /// Teal momentum strip summarising the match spikes.
+    /// Momentum strip summarising the match spikes.
     pub fn momentum_strip(&self, ui: &mut Ui, m: usize, h: f32) {
         let s = &self.lib.entries[m].s;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, 10.0, BG_SURFACE);
+        p.rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
         let n = s.momentum[0].len().max(2);
         let mx = s.momentum[0].iter().chain(&s.momentum[1]).cloned().fold(0.01f32, f32::max);
         let mid = rect.center().y;
@@ -503,32 +497,58 @@ impl App {
         });
     }
 
-    /// Match card used on home and the match list.
+    /// Match card used on home and the match list: ticket card with side notches, crests on silver
+    /// plates, condensed uppercase names and the score as the hero figure.
     pub fn match_card(&mut self, ui: &mut Ui, m: usize, width: f32) -> bool {
+        self.match_card_kind(ui, m, width, false)
+    }
+
+    /// The featured match card: lime fill, black text (the newest built match on Home).
+    pub fn match_card_featured(&mut self, ui: &mut Ui, m: usize, width: f32) -> bool {
+        self.match_card_kind(ui, m, width, true)
+    }
+
+    fn match_card_kind(&mut self, ui: &mut Ui, m: usize, width: f32, featured: bool) -> bool {
         let e = self.lib.entries[m].clone();
-        let mut clicked = false;
-        let r = card(lt()).show(ui, |ui| ui.vertical(|ui| {
+        let (ink, quiet) = if featured { (BG_BASE, mix(BG_BASE, ACCENT, 72)) } else { (TEXT_PRIMARY, TEXT_SECONDARY) };
+        let frame = egui::Frame::new()
+            .fill(if featured { ACCENT } else { BG_SURFACE })
+            .corner_radius(CornerRadius::same(CARD_RADIUS))
+            .inner_margin(Margin::same(20))
+            .stroke(Stroke::new(1.0, if featured { ACCENT } else { BORDER_SUBTLE }));
+        let r = frame.show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width);
-            // one name per line with the score beside the home one: a long club name wraps onto its own line
-            // instead of being cut to fit half a row
-            let name_w = (width - 24.0 - 8.0 - 56.0).max(60.0);
+            ui.label(RichText::new(format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date).to_uppercase()).font(semi(11.0)).color(quiet));
+            ui.add_space(10.0);
+            // one name per line with the score beside the home one: a long club name truncates
+            // instead of widening the card; the black VS disc sits between the two rows
+            let name_w = (width - 24.0 - 8.0 - 64.0).max(60.0);
             ui.horizontal(|ui| {
-                self.crest(ui, m, 0, 22.0);
-                ui.add_space(6.0);
-                ui.allocate_ui_with_layout(Vec2::new(name_w, 25.0), Layout::left_to_right(Align::Center), |ui| {
+                self.crest(ui, m, 0, 30.0);
+                ui.add_space(8.0);
+                ui.allocate_ui_with_layout(Vec2::new(name_w, 32.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.set_max_width(name_w);
-                    ui.add(egui::Label::new(RichText::new(&e.s.home).font(head(18.0)).color(fg())).truncate());
+                    ui.add(egui::Label::new(RichText::new(e.s.home.to_uppercase()).font(head(24.0)).color(ink)).truncate());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(23.0)).color(fg()));
+                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(36.0)).color(ink));
                 });
             });
             ui.horizontal(|ui| {
-                self.crest(ui, m, 1, 22.0);
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(RichText::new(&e.s.away).font(head(18.0)).color(fg())).truncate());
+                ui.add_space(38.0);
+                let (disc, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                ui.painter().circle_filled(disc.center(), 12.0, BG_BASE);
+                ui.painter().text(disc.center(), egui::Align2::CENTER_CENTER, "VS", semi(9.0), TEXT_PRIMARY);
             });
-            ui.label(RichText::new(format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date)).font(body(12.0)).color(sub()));
+            ui.horizontal(|ui| {
+                self.crest(ui, m, 1, 30.0);
+                ui.add_space(8.0);
+                ui.allocate_ui_with_layout(Vec2::new(name_w + 64.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_max_width(name_w + 64.0);
+                    ui.add(egui::Label::new(RichText::new(e.s.away.to_uppercase()).font(head(24.0)).color(ink)).truncate());
+                });
+            });
+            ui.add_space(10.0);
             // two chips per row on compact widths or large text, three otherwise: never clipped
             let pv = self.ppda_variant();
             let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
@@ -543,12 +563,14 @@ impl App {
                 });
             }
         }));
-        let resp = r.response.interact(Sense::click());
-        press_overlay(ui, &resp, 18.0, lt());
-        if resp.clicked() {
-            clicked = true;
+        // ticket notches cut into both sides at mid-height
+        let rect = r.response.rect;
+        for x in [rect.left(), rect.right()] {
+            ui.painter().circle_filled(egui::pos2(x, rect.center().y), 10.0, BG_BASE);
         }
-        clicked
+        let resp = r.response.interact(Sense::click());
+        press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
+        resp.clicked()
     }
 }
 
@@ -642,15 +664,25 @@ pub fn style_ref() -> &'static str {
     style::CONDENSED
 }
 
-/// Fallback club mark: a shield outline with the club's initials, in surface tokens.
+/// A crest in full colour on a consistent silver disc, so dark crests (Schalke blue, Mainz red)
+/// read on the near-black canvas at table size and match-card size alike.
+pub fn crest_plate(ui: &mut Ui, tex: &egui::TextureHandle, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
+    let inner = rect.shrink(size * 0.14);
+    ui.painter().image(tex.id(), inner, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
+}
+
+/// Fallback club mark: a charcoal shield with the club's initials on the silver crest plate.
 pub fn shield(ui: &mut Ui, name: &str, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let (l, r, t, b, c) = (rect.left() + size * 0.12, rect.right() - size * 0.12, rect.top() + size * 0.06, rect.bottom() - size * 0.04, rect.center().x);
     let m = rect.top() + size * 0.58;
     let pts = vec![egui::pos2(l, t), egui::pos2(r, t), egui::pos2(r, m), egui::pos2(c, b), egui::pos2(l, m)];
-    ui.painter().add(egui::Shape::convex_polygon(pts, if is_dark() { BG_SURFACE } else { LIGHT_SURFACE }, Stroke::new(1.2, accent())));
+    ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
+    ui.painter().add(egui::Shape::convex_polygon(pts, BG_CONTROL, Stroke::new(1.2, ON_SILVER)));
     let ini: String = name.split_whitespace().filter(|w| w.chars().count() > 2).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    ui.painter().text(egui::pos2(c, rect.top() + size * 0.42), egui::Align2::CENTER_CENTER, ini, semi(size * 0.34), TEXT_SECONDARY);
+    ui.painter().text(egui::pos2(c, rect.top() + size * 0.42), egui::Align2::CENTER_CENTER, ini, semi(size * 0.34), TEXT_PRIMARY);
 }
 
 /// An 8px solid dot in a series colour: the only place a side's colour appears next to its name.

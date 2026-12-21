@@ -17,10 +17,11 @@ fn day(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
 #[test]
 fn the_tracked_espn_competitions_and_their_urls() {
     let codes: Vec<&str> = espn::LEAGUES.iter().map(|l| l.0).collect();
-    assert_eq!(codes, ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "ned.1", "bel.1", "pol.1", "uefa.champions", "uefa.europa", "uefa.europa.conf"]);
+    assert_eq!(codes, ["eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "uefa.champions"], "Top 5 plus Champions League for the BVB tab");
     assert_eq!(espn::scoreboard_url("eng.1", day(2026, 12, 1)), "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261201-20261222");
     assert_eq!(espn::standings_url("esp.1"), "https://site.api.espn.com/apis/v2/sports/soccer/esp.1/standings", "standings use apis/v2, the scoreboard apis/site/v2");
-    assert_eq!(espn::league_of("uefa.europa.conf"), Some(("conference-league", "Conference League")));
+    assert_eq!(espn::league_of("uefa.champions"), Some(("champions-league", "Champions League")));
+    assert_eq!(espn::league_of("uefa.europa"), None, "dormant competitions are not pulled");
 }
 
 #[test]
@@ -118,17 +119,17 @@ fn a_pull_reads_every_competition_and_the_fpl_once_and_survives_a_failing_feed()
         seen.push((d, t, w.to_string()));
         true
     });
-    assert_eq!(asked.len(), 11 * 2 + 2, "a scoreboard and a standings per competition, and the two FPL files; nothing else");
+    assert_eq!(asked.len(), 6 * 2 + 2, "a scoreboard and a standings per competition, and the two FPL files; nothing else");
     assert!(asked.iter().all(|u| u.starts_with("https://site.api.espn.com/") || u.starts_with("https://fantasy.premierleague.com/")));
-    assert_eq!(seen.last().unwrap().1, 24);
-    assert_eq!(rep.fixtures, 5, "two Premier League, one La Liga, one Eredivisie, one Champions League");
+    assert_eq!(seen.last().unwrap().1, 14);
+    assert_eq!(rep.fixtures, 4, "two Premier League, one La Liga, one Champions League");
     assert_eq!(rep.notes, 4);
     assert_eq!((rep.fpl_fixtures, rep.fpl_players), (5, 4));
     assert_eq!(rep.failed.len(), 1, "{:?}", rep.failed);
     assert!(rep.failed[0].contains("Bundesliga standings") && rep.failed[0].contains("HTTP 500"));
     assert!(feeds.fixtures.windows(2).all(|w| w[0].kickoff <= w[1].kickoff));
     assert!(feeds.espn_ids.contains_key("359"), "the ESPN team ids matched along the way are remembered");
-    assert_eq!(rep.line(), "5 fixtures, 4 standings notes, FPL 5 fixtures and 4 availability notes · 1 feeds failed (Bundesliga standings: HTTP 500)");
+    assert_eq!(rep.line(), "4 fixtures, 4 standings notes, FPL 5 fixtures and 4 availability notes · 1 feeds failed (Bundesliga standings: HTTP 500)");
     // no FPL when the pull is not for the Premier League
     let (feeds, rep) = pull(day(2026, 12, 1), false, &mut |u| serve(u), &mut |_, _, _| true);
     assert!(feeds.fpl.is_none() && rep.fpl_fixtures == 0);
