@@ -16,7 +16,7 @@ compiles to DEX.
 | `crates/hub-app/android/dev/datahub/WebFetch.java` | Off-screen `WebView` helper, built to DEX by `scripts/build_webfetch_dex.sh` and loaded over JNI |
 | `crates/hub-core/src/catalog.rs` | League catalog and scouting index: `League`, `ScoutRole`, `METRICS`, `Catalog`, `ScoutIndex`, per-match rows, index builder (per-90, role percentiles), match packets, `CatalogStore` cache and `Remote` (raw.githubusercontent.com with a token) |
 | `crates/hub-core/src/ingest.rs`, `scripts/ingest_leagues.py`, `scripts/leagues.json` | Nightly ingest: raw WhoScored files -> packets, rows, `catalog.json`, `scout_index.json` (`matchhub ingest`); the Python step fetches raw files |
-| `.github/workflows/ingest-leagues.yml` | Nightly ingest on a self-hosted runner (WhoScored blocks GitHub's runners); publishes to the `data-catalog` branch |
+| `.github/workflows/ingest-leagues.yml` | Manual ingest alternative for a self-hosted runner (WhoScored blocks GitHub's runners — verified 2026-12-21); the nightly route is `scripts/daily_pipeline.py` on the Mac, which publishes to the `data-catalog` branch |
 | `crates/hub-core/src/render/scout.rs` | Season player card of one scouting-index row (percentile ring by role, average position) |
 | `crates/hub-core/src/tables.rs`, `render/team.rs`, `catalog::TeamMatchRow` | League tables, team seasons and season profiles from `team_matches.json` (written by `matchhub ingest`, one row per team per match); `render/team.rs` draws a club's aggregate boards |
 | `crates/hub-core/src/definitions.rs`, `sources/opta_ids.rs`, `render/pdf.rs`, `crests.rs` | Vendored metric definitions; Opta event and qualifier IDs the WhoScored parser reads first; one-page PDF export; crest keys through the entity resolver |
@@ -83,13 +83,18 @@ parsers stay so cached catalogs/history still read, but they are not offered in 
 not ingested (`scripts/leagues.json` disables them) and not pulled weekly. The app never scrapes
 these and never bundles raw matches.
 
-1. `ingest-leagues.yml` runs on a self-hosted runner (labels `self-hosted`, `whoscored`), nightly and on demand
-   (`league`, `max_matches`, `backfill`). `scripts/ingest_leagues.py` saves raw WhoScored match data under
-   `work/raw/<league>/`; `matchhub ingest` turns it into packets (`matches/<league>/<id>.json.gz`, the parsed
-   `Match` with enrichment, about 70 KB), per-player rows (`rows/`), `catalog.json` and `scout_index.json`.
+1. The nightly route is `scripts/daily_pipeline.py` on the Mac (launchd, 06:00): `scripts/ingest_leagues.py`
+   saves raw WhoScored match data per league, `matchhub ingest` turns it into packets
+   (`matches/<league>/<id>.json.gz`, the parsed `Match` with enrichment, about 70 KB), per-player rows
+   (`rows/`), `catalog.json` and `scout_index.json`, and the pipeline's publish step pushes those files to
+   GitHub. WhoScored blocks GitHub's own runners (verified 2026-12-21: discovery returned zero match ids),
+   so `ingest-leagues.yml` is only a manual alternative for a self-hosted runner (labels `self-hosted`,
+   `whoscored`). Discovery returning zero match ids for a league fails the fetch loudly (exit 4) — that is
+   the bot wall, never a quiet day; ids found but all already cached stays a success.
 2. Everything is pushed to the orphan branch `data-catalog` (not a release: a release holds at most 1000 assets,
-   a season has about 2700 matches). The repository is private: the app reads the branch over HTTPS with the
-   token of Settings > Scrape relay (`Remote`), so there is no separate key.
+   a season has about 2700 matches). The app reads the branch over HTTPS (`Remote`); the token of
+   Settings > Scrape relay is only needed while the repository is private. Publishing refuses an empty
+   catalog, so a bad night can never wipe the phone's data.
 3. The app caches both files under `<data>/catalog/`, refreshes them in the background when older than 6 hours,
    and downloads one packet when a match is opened (`Source::Packet`), then builds its boards offline.
    `library::set_scout` hands the index to every build: player cards rank against the season role pool.

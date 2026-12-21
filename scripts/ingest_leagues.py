@@ -1,7 +1,8 @@
 """Fetch raw WhoScored match data for the Top 5 covered leagues (step 1 of the nightly ingest).
 
-Run on the self-hosted runner, where a real Chromium on a normal connection gets past the bot wall that
-blocks GitHub's own runners. For every league in scripts/leagues.json it
+Run on the Mac (nightly, via scripts/daily_pipeline.py) or a self-hosted runner, where a real Chromium
+on a normal connection gets past the bot wall that blocks GitHub's own runners. A league whose fixtures
+discovery returns no match ids at all fails the run (exit 4): that is the bot wall, not a quiet day. For every league in scripts/leagues.json it
 
   1. opens the stage's Fixtures page, collects the ids it lists and, with --backfill, calls the site's own
      month feed (same origin, the page's own headers) from July of the season's first year; a blocked
@@ -568,6 +569,18 @@ def months_since(season_start: datetime.date, today: datetime.date) -> list[str]
     return out
 
 
+def empty_discovery(discovered: dict) -> list:
+    """Leagues whose fixtures discovery returned no match ids at all.
+
+    Zero ids is never a quiet day: the Fixtures page lists the whole month, played and
+    scheduled alike, so an empty answer means the page that came back was not the fixtures
+    page — WhoScored's bot wall (a GitHub-hosted test run fetched in 4 seconds and found
+    nothing). Matches discovered but all already cached is the legitimate quiet case and
+    stays a success; that is decided by the caller, which only records counts here.
+    """
+    return [slug for slug, n in discovered.items() if not n]
+
+
 def is_finished(data: dict) -> bool:
     """A match that is still being played has partial events: only keep finished ones."""
     el = str(data.get("elapsed", "")).upper()
@@ -583,6 +596,11 @@ def selftest() -> int:
     assert months_since(datetime.date(2026, 8, 1), datetime.date(2026, 11, 26)) == ["202608", "202609", "202610", "202611"]
     assert months_since(datetime.date(2026, 11, 1), datetime.date(2027, 2, 3)) == ["202611", "202612", "202701", "202702"]
     assert is_finished({"elapsed": "FT"}) and is_finished({}) and not is_finished({"elapsed": "67"})
+    # zero discovered ids is the bot wall, not a quiet day; ids found but all cached is fine
+    assert empty_discovery({"bundesliga": 0}) == ["bundesliga"]
+    assert empty_discovery({"bundesliga": 27, "serie-a": 0, "ligue-1": 9}) == ["serie-a"]
+    assert empty_discovery({"bundesliga": 27}) == []
+    assert empty_discovery({}) == []
     # backfill opens in July, so a season that starts before August is still covered
     assert backfill_start(2026) == datetime.date(2026, 7, 1)
     assert months_since(backfill_start(2026), datetime.date(2026, 12, 13))[0] == "202607"
@@ -776,6 +794,7 @@ def main() -> int:
     cache_dir = pathlib.Path(args.cache) if args.cache else (out.parent.parent / "cache" if out.name == "raw" else pathlib.Path("work") / "cache")
     sofa_page: list = [None]
     fetched, failed, scheduled, blocked_open = 0, 0, 0, 0
+    discovered: dict[str, int] = {}
     with sync_playwright() as p:
         opts = {"channel": args.channel} if args.channel else {}
         browser = p.chromium.launch(headless=not args.headed, args=["--disable-blink-features=AutomationControlled"], **opts)
@@ -795,6 +814,13 @@ def main() -> int:
             if blocked:
                 blocked_open += len(blocked)
                 print(f"{lg['slug']}: still blocked: {', '.join(sorted(blocked))}", file=sys.stderr)
+            discovered[lg["slug"]] = len(ids)
+            if not ids:
+                print(
+                    f"{lg['slug']}: ERROR discovery returned no match ids — the fixtures page "
+                    "came back empty, which is WhoScored's bot wall, not a quiet day",
+                    file=sys.stderr,
+                )
             new = [i for i in ids if not (d / f"{i}.json.gz").exists()]
             print(f"{lg['slug']}: {len(ids)} candidate ids, {len(new)} new")
             for i in new:
@@ -831,6 +857,15 @@ def main() -> int:
                 break
         browser.close()
     print(f"fetched {fetched} new matches, {scheduled} scheduled, {failed} failures")
+    empty = empty_discovery(discovered)
+    if empty:
+        # fail loudly: a run that discovered nothing must never look like a quiet success
+        print(
+            f"ERROR no matches discovered for {', '.join(empty)}: WhoScored served no fixtures "
+            "(likely its bot wall on this connection); nothing was fetched for those leagues",
+            file=sys.stderr,
+        )
+        return 4
     if blocked_open:
         print(f"{blocked_open} month(s) blocked and not recovered", file=sys.stderr)
         return 3

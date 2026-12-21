@@ -52,7 +52,7 @@ Layouts follow the window width in points: Compact below 720 (phone, bottom navi
 ## League data
 
 Two sources, chosen in Settings > League data:
-- Download: the `data-catalog` branch, filled nightly by `ingest-leagues.yml` on a self-hosted runner.
+- Download: the `data-catalog` branch, published nightly by `scripts/daily_pipeline.py` on this Mac (WhoScored blocks GitHub's own runners, so the scrape cannot run there; `ingest-leagues.yml` remains as a manual alternative for a self-hosted runner).
 - This Mac: `scripts/mac_ingest_setup.sh` once, then the app runs the ingest with the installed Chrome.
 
 Every Tuesday the app offers a weekly update that fetches the weekend matches (the pull lives on Home). The Champions League is kept apart from league percentiles with its own scouting index and surfaces only in the BVB tab; its entry in `scripts/leagues.json` stays disabled until the season page ids are filled in. Belgian Pro League, Ekstraklasa, Europa League and Conference League are dormant: not offered or ingested, but old cached data still reads.
@@ -71,6 +71,12 @@ Every Tuesday the app offers a weekly update that fetches the weekend matches (t
    until the match is three days old.
 3. `matchhub ingest` turns the raw files into packets, the catalog and the scouting indexes — incrementally:
    matches that already have a packet are skipped.
+4. Publish: `catalog.json`, the scouting indexes, `team_matches.json`, `matches/` and `rows/` are pushed to
+   the orphan `data-catalog` branch (commit only when something changed), which is what the phone downloads.
+   Git uses this Mac's existing credentials. `--no-publish` skips it; an empty catalog is never published,
+   and a publish failure exits non-zero while leaving the local catalog valid. A league whose fixtures
+   discovery returns no match ids at all (WhoScored's bot wall) also fails the run loudly instead of
+   passing as a quiet night.
 
 Install the agent (06:00 every day):
 
