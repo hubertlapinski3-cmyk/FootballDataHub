@@ -162,11 +162,13 @@ impl App {
                 // swipe hint instead of cramping or clipping on a phone (scout-table pattern).
                 let club_w = if ui.available_width() < 560.0 { 176.0 } else { CLUB_W };
                 let left_w = RANK_W + club_w;
-                let stats_w = COL_W * visible.len() as f32;
-                let mut open: Option<String> = None;
                 let avail_w = ui.available_width();
-                if left_w + stats_w > avail_w {
-                    ui.label(RichText::new("Swipe the stats sideways — club stays put").font(body(11.0)).color(TEXT_MUTED));
+                // the stat columns share the room a wide window leaves, so the table ends where the page does
+                let col_w = ((avail_w - left_w) / visible.len() as f32).max(COL_W);
+                let stats_w = col_w * visible.len() as f32;
+                let mut open: Option<String> = None;
+                if left_w + stats_w > avail_w + 0.5 {
+                    ui.label(RichText::new(if self.class == Class::Compact { "Swipe the stats sideways — club stays put" } else { "Scroll the stats sideways, the club stays put" }).font(body(11.0)).color(TEXT_MUTED));
                     ui.add_space(4.0);
                 }
                 let top_left = ui.cursor().min;
@@ -215,7 +217,7 @@ impl App {
                                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                                 for k in visible.iter().copied() {
                                     let name = tables::COLUMNS[k];
-                                    let (r, resp) = ui.allocate_exact_size(Vec2::new(COL_W, 40.0), Sense::click());
+                                    let (r, resp) = ui.allocate_exact_size(Vec2::new(col_w, 40.0), Sense::click());
                                     let on = self.data.t_sort == k;
                                     let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
                                     ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{name}{arrow}"), semi(12.0), if on { ACCENT } else { TEXT_SECONDARY });
@@ -243,7 +245,7 @@ impl App {
                                 }
                                 let p = ui.painter().clone();
                                 for (pos, k) in visible.iter().copied().enumerate() {
-                                    let x = r.left() + COL_W * (pos as f32 + 1.0) - 8.0;
+                                    let x = r.left() + col_w * (pos as f32 + 1.0) - 8.0;
                                     let (txt, col) = match k {
                                         8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
                                         6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
@@ -335,6 +337,7 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 28.0;
                     ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(left_w);
+                        pane_spacing(ui);
                         self.team_summary(ui, &p, &log);
                         if !wide {
                             ui.add_space(16.0);
@@ -344,6 +347,7 @@ impl App {
                     if wide {
                         ui.allocate_ui_with_layout(Vec2::new(boards_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(boards_w);
+                            pane_spacing(ui);
                             self.team_boards_view(ui, league, team, accent());
                         });
                     }
@@ -511,6 +515,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(left_w);
+                    pane_spacing(ui);
                     pick(self, ui, 0);
                     pick(self, ui, 1);
                     ui.add_space(8.0);
@@ -519,6 +524,7 @@ impl App {
                 let right_w = ui.available_width() - gap;
                 ui.allocate_ui_with_layout(Vec2::new(right_w.max(300.0), 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(right_w.max(300.0));
+                    pane_spacing(ui);
                     season_body(self, ui);
                 });
             });

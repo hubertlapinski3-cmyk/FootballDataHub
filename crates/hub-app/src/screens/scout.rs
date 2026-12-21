@@ -4,6 +4,7 @@ use super::one_line;
 use crate::Screen;
 use crate::data::{COLUMNS, COLUMNS_WIDE};
 use crate::library::{self, PacketJob, Source};
+use crate::local_ingest;
 use crate::style::*;
 use crate::App;
 use egui::{Layout, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
@@ -60,7 +61,7 @@ impl App {
 
     /// One field on every screen: charcoal pill with a hairline, white for what is typed, muted for the hint.
     /// The `dark` flag is kept so the call sites read as they did; there is no second palette any more.
-    fn search_box(ui: &mut Ui, text: &mut String, hint: &str, _dark: bool) {
+    pub(crate) fn search_box(ui: &mut Ui, text: &mut String, hint: &str, _dark: bool) {
         let w = ui.available_width();
         let (ink, muted) = (TEXT_PRIMARY, TEXT_MUTED);
         egui::Frame::new().fill(BG_SURFACE).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(PILL_RADIUS).inner_margin(egui::Margin::symmetric(16, 0)).show(ui, |ui| {
@@ -145,7 +146,7 @@ impl App {
             bui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
             ui.painter().text(egui::pos2(rect.left() + 18.0, rect.bottom() - 36.0), egui::Align2::LEFT_CENTER, format!("Building · {}", super::step_text(&st.step, &st.detail)), semi(11.5), accent());
         } else {
-            let (txt, col) = if saved { ("ON DEVICE", accent()) } else { ("DOWNLOAD", TEXT_SECONDARY) };
+            let (txt, col) = if saved { ("ON DEVICE", accent()) } else if self.data.mode == crate::data::MODE_MAC { ("OPEN", TEXT_SECONDARY) } else { ("DOWNLOAD", TEXT_SECONDARY) };
             ui.painter().text(egui::pos2(rect.right() - 20.0, rect.top() + 16.0), egui::Align2::RIGHT_CENTER, txt, semi(10.5), col);
         }
         press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
@@ -184,7 +185,7 @@ impl App {
         }
         let mut open: Option<CatalogMatch> = None;
         let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 280.0, 16.0) };
-        let w = crate::layout::column_w(ui.available_width(), cols, 16.0) - 34.0;
+        let w = crate::layout::column_w(ui.available_width(), cols, 16.0);
         let list: Vec<_> = rows.iter().take(shown).collect();
         for row in list.chunks(cols) {
             ui.horizontal_top(|ui| {
@@ -366,7 +367,7 @@ impl App {
             {
                 ui.label(RichText::new("Source").font(bold(12.0)).color(sub()));
                 ui.horizontal(|ui| {
-                    for (mode, label) in [(crate::data::MODE_DOWNLOAD, "Download"), (crate::data::MODE_MAC, "Fetch on this Mac")] {
+                    for (mode, label) in [(crate::data::MODE_DOWNLOAD, "Download"), (crate::data::MODE_MAC, format!("Fetch on this {}", local_ingest::COMPUTER).as_str())] {
                         if chip(ui, label, self.data.mode == mode, lt()) && self.data.mode != mode && !t.running {
                             self.prefs.data_mode = mode.to_string();
                             self.save_prefs();
@@ -378,9 +379,9 @@ impl App {
             let mac = self.data.mode == crate::data::MODE_MAC;
             let (matches, players) = (self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0), self.data.index.as_ref().map(|i| i.players.len()).unwrap_or(0));
             ui.label(RichText::new(if mac {
-                "This Mac fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder."
+                format!("This {} fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder.", local_ingest::COMPUTER)
             } else {
-                "League data is scraped on the Mac by the nightly job, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. Scraping WhoScored locally stays Mac-only."
+                "League data is scraped on the Mac by the nightly job, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. To use matches fetched on this computer, pick the other source.".to_string()
             }).font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
             if t.running {
@@ -641,7 +642,7 @@ impl App {
                 let t = self.data.task.lock().unwrap();
                 (t.running, t.error.clone())
             };
-            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this Mac has not fetched one".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this computer has not fetched one".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
             if !running && ghost(ui, "Try again", true) {
                 let ctx = ui.ctx().clone();
                 self.refresh_data(&ctx);

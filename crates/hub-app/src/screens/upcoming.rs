@@ -73,6 +73,8 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().rect_filled(r, 0.0, BORDER_SUBTLE);
                 }
+                let compact = self.class == crate::layout::Class::Compact;
+                let can_preview = self.compare_key(&f.home_club).is_some() && self.compare_key(&f.away_club).is_some();
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     self.club_crest(ui, &f.home, 22.0);
@@ -80,6 +82,14 @@ impl App {
                     ui.label(RichText::new("v").font(body(12.0)).color(sub()));
                     self.club_crest(ui, &f.away, 22.0);
                     ui.label(RichText::new(&f.away).font(semi(13.0)).color(fg()));
+                    // a computer window has room on the line itself: the preview sits at its right end
+                    if !compact && can_preview {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if chip(ui, "Preview", false, lt()) {
+                                self.preview_in_compare(f);
+                            }
+                        });
+                    }
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(format!("{} · {}", kickoff_text(&f.kickoff), f.competition)).font(body(12.0)).color(sub()));
@@ -96,7 +106,7 @@ impl App {
                         }
                     }
                 });
-                if self.compare_key(&f.home_club).is_some() && self.compare_key(&f.away_club).is_some() && ghost(ui, "Preview in Compare", lt()) {
+                if compact && can_preview && ghost(ui, "Preview in Compare", lt()) {
                     self.preview_in_compare(f);
                 }
             }

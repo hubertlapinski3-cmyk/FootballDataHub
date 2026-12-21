@@ -768,3 +768,9 @@ mod palette_tests {
         assert!(luminance(SILVER) > 0.5, "silver secondary surface");
     }
 }
+
+/// The normal space between items again, at the top of a pane: a row that sets a wide gap between its panes
+/// passes that gap on to everything inside them.
+pub fn pane_spacing(ui: &mut egui::Ui) {
+    ui.spacing_mut().item_spacing.x = 8.0;
+}

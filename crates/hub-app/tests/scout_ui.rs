@@ -244,13 +244,14 @@ fn fetch_on_this_mac_reports_what_is_missing_and_builds_the_fetch_command() {
     let st = hub_app::local_ingest::status(&dir);
     assert!(!st.ready && st.python.is_none(), "no environment yet: {}", st.message);
     assert!(st.message.contains("setup"));
-    std::fs::create_dir_all(dir.join("ingest-venv/bin")).unwrap();
-    std::fs::write(dir.join("ingest-venv/bin/python"), "").unwrap();
+    let venv = hub_app::local_ingest::venv_python(&dir);
+    std::fs::create_dir_all(venv.parent().unwrap()).unwrap();
+    std::fs::write(&venv, "").unwrap();
     std::fs::create_dir_all(dir.join("fat/src")).unwrap();
     let st = hub_app::local_ingest::status(&dir);
     assert_eq!(st.ready, hub_app::local_ingest::chrome_installed());
     let (python, args, src) = hub_app::local_ingest::fetch_command(&dir, &scripts, true);
-    assert!(python.ends_with("ingest-venv/bin/python") && src.ends_with("fat/src"));
+    assert!(python == venv && python.ends_with(if cfg!(windows) { "ingest-venv/Scripts/python.exe" } else { "ingest-venv/bin/python" }) && src.ends_with("fat/src"));
     for want in ["--league", "all", "--channel", "chrome", "--backfill", "--out"] {
         assert!(args.iter().any(|a| a == want), "{want} in {args:?}");
     }

@@ -152,10 +152,12 @@ impl App {
                         ui.spacing_mut().item_spacing.x = 24.0;
                         ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(left_w);
+                            pane_spacing(ui);
                             self.bvb_matches(ui, &d);
                         });
                         ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(right_w);
+                            pane_spacing(ui);
                             self.bvb_table(ui, &d);
                             self.bvb_squad(ui, &d);
                         });
@@ -177,6 +179,7 @@ impl App {
             .corner_radius(CornerRadius::same(CARD_RADIUS))
             .inner_margin(Margin::same(20))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 let narrow = ui.available_width() < 560.0;
                 ui.horizontal(|ui| {
                     self.club_crest_in(ui, &d.team, Some("Germany"), if narrow { 56.0 } else { 72.0 });

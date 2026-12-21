@@ -315,6 +315,10 @@ impl App {
     /// "Paste" pill (48dp) for link and token fields. Returns the clipboard text when tapped.
     /// On desktop the text fields already take Ctrl+V, so the pill only explains that.
     pub fn paste_pill(&mut self, ui: &mut Ui) -> Option<String> {
+        // a computer has Ctrl/Cmd+V in the field itself
+        if !cfg!(target_os = "android") {
+            return None;
+        }
         let btn = egui::Button::new(RichText::new("Paste").font(semi(13.0)).color(TEXT_PRIMARY)).fill(BG_CONTROL).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(PILL_RADIUS).min_size(Vec2::new(84.0, 48.0));
         if !ui.add(btn).on_hover_text("Paste from the clipboard").clicked() {
             return None;
@@ -322,8 +326,7 @@ impl App {
         match self.clipboard_text() {
             Some(t) if !t.trim().is_empty() => Some(t),
             _ => {
-                let msg = if cfg!(target_os = "android") { "Clipboard is empty. Copy the link first." } else { "Use Ctrl+V on desktop." };
-                self.toast(ui.ctx(), msg);
+                self.toast(ui.ctx(), "Clipboard is empty. Copy the link first.");
                 None
             }
         }
@@ -460,7 +463,7 @@ impl App {
 
     pub fn build_status(&self, ui: &mut Ui, dark: bool) {
         let st = self.build.lock().unwrap().clone();
-        if !st.running && st.step.is_empty() {
+        if !st.running && (st.step.is_empty() || st.step == "done") {
             return;
         }
         card(dark).show(ui, |ui| {
@@ -535,7 +538,7 @@ impl App {
                 });
             });
             ui.horizontal(|ui| {
-                ui.add_space(38.0);
+                ui.add_space(3.0);
                 let (disc, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
                 ui.painter().circle_filled(disc.center(), 12.0, BG_BASE);
                 ui.painter().text(disc.center(), egui::Align2::CENTER_CENTER, "VS", semi(9.0), TEXT_PRIMARY);
@@ -553,7 +556,7 @@ impl App {
             let pv = self.ppda_variant();
             let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
             let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("PPDA", format!("{}–{}", f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1)))), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1]))];
-            let chip_w = 150.0 * style::text_scale_pct() as f32 / 100.0;
+            let chip_w = 128.0 * style::text_scale_pct() as f32 / 100.0;
             let per_row = ((width / chip_w).floor() as usize).clamp(1, 3);
             for row in chips.chunks(per_row) {
                 ui.horizontal(|ui| {

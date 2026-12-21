@@ -120,11 +120,18 @@ Commands: `build`, `train`, `season`, `ingest`. See `matchhub --help`.
 SHOT_PRESET=mbp14 cargo run --release -p hub-app --bin screenshot -- /tmp/shots/data /tmp/shots/mbp14
 ```
 
-Presets: mbp14, mbp16, mbp13, mbp15. Also THEME (dark | print), SHOT_W, SHOT_H, TEXT_SCALE, BOARDS.
+Presets: mbp14, mbp16, mbp13, mbp15, win1440 (a maximised window on a 2560 x 1440 monitor). Also THEME (dark | print), SHOT_W, SHOT_H, TEXT_SCALE, BOARDS.
 
 ## Windows
 
-Not packaged yet. The layout is width-based, the data folder defaults to `%APPDATA%\Data Hub`, and `cargo run -p hub-app --bin datahub` builds on Windows. The Mac-ingest source needs Windows paths for Python and Chrome first.
+Not packaged, built from source. The window opens maximised and the interface size follows it (`layout::auto_scale`: a 2560 x 1440 monitor is enlarged 1.5x; Settings > Interface size overrides it). Data lives in `%APPDATA%\Data Hub`.
+
+```powershell
+cargo build --release -p hub-app --bin datahub -p hub-core --bin matchhub
+.\target\release\datahub.exe
+```
+
+Settings > League data > Fetch on this PC > Set up runs `scripts/windows_ingest_setup.ps1` once (needs Git, Python 3 and Google Chrome); after that the app fetches new matches itself. `scripts/daily_pipeline.py` also runs on Windows with `--root`, `--python`, `--matchhub`, `--log-dir` and `--no-publish` given.
 
 ## Android and iOS (side project)
 

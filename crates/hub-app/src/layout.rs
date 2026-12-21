@@ -59,6 +59,15 @@ impl Class {
     }
 }
 
+/// Interface size on a computer: how much the whole app is enlarged for a window of `w` x `h` logical pixels.
+/// A MacBook reports its window in scaled points, so it stays at 1. A Windows monitor at 100 % display scaling
+/// reports real pixels: a maximised 2560 x 1440 window would show phone-sized text around a narrow column. The
+/// window is brought back to about 1600 x 900 points, in steps of a tenth, never below 1 and never above 3.
+pub fn auto_scale(w: f32, h: f32) -> f32 {
+    let k = (w / 1600.0).min(h / 900.0);
+    ((k * 10.0 + 1e-3).floor() / 10.0).clamp(1.0, 3.0)
+}
+
 /// How many cards of at least `min_w` points fit in `width` with `gap` between them (at least one).
 pub fn columns(width: f32, min_w: f32, gap: f32) -> usize {
     (((width + gap) / (min_w + gap)).floor() as usize).max(1)
@@ -80,6 +89,17 @@ mod tests {
             assert_eq!(class_of(w), class, "{w}");
         }
         assert!(class_of(1120.0) == Class::Wide && class_of(1119.9) == Class::Regular);
+    }
+
+    #[test]
+    fn big_monitors_are_enlarged_and_laptops_are_not() {
+        for (w, h, k) in [(1512.0, 982.0, 1.0), (1728.0, 1117.0, 1.0), (1280.0, 780.0, 1.0), (1920.0, 1017.0, 1.1), (2560.0, 1377.0, 1.5), (3440.0, 1377.0, 1.5), (3840.0, 2097.0, 2.3), (900.0, 2000.0, 1.0)] {
+            assert!((auto_scale(w, h) - k).abs() < 1e-4, "{w}x{h}: {}", auto_scale(w, h));
+            // enlarging never drops a wide window to a narrower layout
+            if w >= WIDE_FROM {
+                assert_eq!(class_of(w / auto_scale(w, h)), Class::Wide, "{w}x{h}");
+            }
+        }
     }
 
     #[test]

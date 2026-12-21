@@ -75,6 +75,9 @@ pub struct Prefs {
     /// In-app text size in percent (100..=150); 0 follows the system font scale.
     #[serde(default)]
     pub text_scale: u32,
+    /// Interface size on a computer in percent (100..=300); 0 follows the window (`layout::auto_scale`).
+    #[serde(default)]
+    pub ui_scale: u32,
     /// PPDA definition: "standard" (Trainor 2014, all opponent passes) or "hudl" (completed opponent passes only).
     #[serde(default)]
     pub ppda_variant: String,
@@ -106,6 +109,7 @@ impl Default for Prefs {
             theme: default_theme(),
             screen_theme: Default::default(),
             text_scale: 0,
+            ui_scale: 0,
             ppda_variant: String::new(),
             data_mode: String::new(),
             last_weekly: String::new(),
@@ -237,6 +241,8 @@ impl App {
 
     pub fn new(ctx: &egui::Context, root: PathBuf) -> App {
         style::install_fonts(ctx);
+        // the interface size comes from the window and Settings, so egui's own Ctrl +/- zoom stays out of it
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let _ = std::fs::create_dir_all(&root);
         let mut prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         // prefs saved before the repository had a default carry an empty one: fill it in, keep everything else
@@ -250,7 +256,13 @@ impl App {
             let _ = std::fs::write(root.join("theme_overrides.toml"), DEFAULT_OVERRIDES);
         }
         let theme_text = std::fs::read_to_string(root.join("theme_overrides.toml")).unwrap_or_else(|_| DEFAULT_OVERRIDES.to_string());
-        let data = data::DataState::open(&root, &prefs.data_mode);
+        #[allow(unused_mut)]
+        let mut data = data::DataState::open(&root, &prefs.data_mode);
+        // a computer lists the built matches beside the league browser, so the browser opens on the leagues
+        #[cfg(not(target_os = "android"))]
+        if data.catalog.is_some() {
+            data.league = 1;
+        }
         App {
             raster: raster::Raster::new(ctx, 2),
             root,
@@ -388,6 +400,17 @@ impl App {
     }
     pub fn board_path(&self, m: usize, board: &str) -> PathBuf {
         self.lib.entries[m].dir.join("boards").join(format!("{board}.svg"))
+    }
+
+    /// Interface size for this window: the Settings choice, else what the window size asks for.
+    #[cfg(not(target_os = "android"))]
+    fn apply_ui_scale(&self, ctx: &egui::Context) {
+        // the window in logical pixels, whatever the current zoom
+        let size = ctx.content_rect().size() * ctx.zoom_factor();
+        let k = if self.prefs.ui_scale == 0 { layout::auto_scale(size.x, size.y) } else { self.prefs.ui_scale as f32 / 100.0 };
+        if (ctx.zoom_factor() - k).abs() > 1e-3 {
+            ctx.set_zoom_factor(k);
+        }
     }
 
     /// Draw one frame for the current screen into `ui` (shared by eframe and tests).
@@ -656,6 +679,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(not(target_os = "android"))]
+        self.apply_ui_scale(ui.ctx());
         self.frame(ui);
     }
 }
@@ -688,7 +713,15 @@ pub fn native_options() -> eframe::NativeOptions {
     // 1280 x 800 with the menu bar and dock), resizes freely, and never gets smaller than a phone
     #[cfg(not(target_os = "android"))]
     let size = [1280.0, 780.0];
-    eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub"), ..Default::default() }
+    #[allow(unused_mut)]
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub").with_maximized(cfg!(target_os = "windows"));
+    // the title bar and taskbar icon; a Mac takes it from the bundle
+    #[cfg(target_os = "windows")]
+    if let Ok(img) = image::load_from_memory(include_bytes!("../macos/icon_1024.png")) {
+        let img = img.resize(256, 256, image::imageops::FilterType::Lanczos3).to_rgba8();
+        viewport = viewport.with_icon(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() });
+    }
+    eframe::NativeOptions { viewport, ..Default::default() }
 }
 
 /// Where the data lives on a computer: `DATAHUB_DIR`, else the platform's application-data folder

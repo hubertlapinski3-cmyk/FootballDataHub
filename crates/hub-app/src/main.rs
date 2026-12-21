@@ -1,4 +1,7 @@
-//! Desktop runner (same UI as Android): a MacBook (or Linux/Windows) window with the phone column centred.
+//! Desktop runner (same UI as Android): a macOS, Windows or Linux window.
+// Windows: no console window behind the app when it is started from Explorer
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 fn main() -> eframe::Result<()> {
     let root = hub_app::default_data_dir();
     eframe::run_native("Data Hub", hub_app::native_options(), Box::new(move |cc| Ok(Box::new(hub_app::App::new(&cc.egui_ctx, root)))))

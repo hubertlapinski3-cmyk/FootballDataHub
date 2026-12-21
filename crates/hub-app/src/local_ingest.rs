@@ -1,11 +1,11 @@
-//! "Fetch on this Mac": runs the same nightly ingest on the computer the app is on. A real Chrome on a normal
+//! "Fetch on this Mac" (or PC): runs the same nightly ingest on the computer the app is on. A real Chrome on a normal
 //! connection passes WhoScored's bot wall, so no repository or runner is needed.
 //!
 //! Two steps, both writing the data-branch layout under `<data>/ingest/`:
 //! 1. `scripts/ingest_leagues.py` (Python + Playwright, driving the installed Chrome) saves raw match files;
 //! 2. `matchhub::ingest` (in this process) turns them into packets, the catalog and the scouting indexes.
 //!
-//! One-time setup (`scripts/mac_ingest_setup.sh`) creates the Python environment inside the data folder.
+//! One-time setup (`scripts/mac_ingest_setup.sh`, `scripts/windows_ingest_setup.ps1`) creates the Python environment inside the data folder.
 
 use crate::data::{SharedTask, WeeklySummary};
 use anyhow::{bail, Context, Result};
@@ -13,6 +13,9 @@ use matchhub::catalog::*;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// What the app calls the machine it runs on: "Fetch on this Mac", "Fetch on this PC".
+pub const COMPUTER: &str = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
 
 pub struct Status {
     pub ready: bool,
@@ -23,8 +26,23 @@ pub struct Status {
     pub message: String,
 }
 
-fn venv_python(root: &Path) -> PathBuf {
-    root.join("ingest-venv").join("bin").join("python")
+/// The environment's interpreter: Windows keeps it under `Scripts`, everything else under `bin`.
+pub fn venv_python(root: &Path) -> PathBuf {
+    let venv = root.join("ingest-venv");
+    if cfg!(target_os = "windows") { venv.join("Scripts").join("python.exe") } else { venv.join("bin").join("python") }
+}
+
+/// A child process without a console window flashing up behind the app (Windows).
+fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
 }
 
 pub fn scraper_src(root: &Path) -> PathBuf {
@@ -41,14 +59,24 @@ pub fn scripts_dir() -> Option<PathBuf> {
         if let Some(d) = exe.parent() {
             c.push(d.join("../Resources/scripts"));
             c.push(d.join("scripts"));
+            // a build run from its checkout: target/release/datahub, started from any folder
+            c.push(d.join("../../scripts"));
         }
     }
     c.push(PathBuf::from("scripts"));
-    c.into_iter().find(|d| d.join("ingest_leagues.py").exists())
+    // absolute: the fetch step runs in the data folder, where a relative path would not resolve
+    c.into_iter().find(|d| d.join("ingest_leagues.py").exists()).map(|d| std::path::absolute(&d).unwrap_or(d))
 }
 
 pub fn chrome_installed() -> bool {
-    !cfg!(target_os = "macos") || Path::new("/Applications/Google Chrome.app").exists()
+    if cfg!(target_os = "macos") {
+        return Path::new("/Applications/Google Chrome.app").exists();
+    }
+    if cfg!(target_os = "windows") {
+        // the places Playwright's "chrome" channel looks in: per user, then for all users
+        return ["LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"].iter().filter_map(std::env::var_os).any(|d| Path::new(&d).join("Google/Chrome/Application/chrome.exe").exists());
+    }
+    true
 }
 
 pub fn status(root: &Path) -> Status {
@@ -57,13 +85,13 @@ pub fn status(root: &Path) -> Status {
     let have_scraper = scraper_src(root).exists();
     let chrome = chrome_installed();
     let message = if !chrome {
-        "Google Chrome is not installed in Applications".to_string()
+        "Google Chrome is not installed".to_string()
     } else if scripts.is_none() {
         "The ingest scripts are not next to the app".to_string()
     } else if python.is_none() || !have_scraper {
         "One-time setup needed: creates a Python environment in the app's data folder".to_string()
     } else {
-        "Ready: uses the Chrome installed on this Mac".to_string()
+        format!("Ready: uses the Chrome installed on this {COMPUTER}")
     };
     Status { ready: python.is_some() && have_scraper && scripts.is_some() && chrome, python, scripts, chrome, message }
 }
@@ -121,11 +149,18 @@ fn run_child(mut cmd: Command, task: &SharedTask, ctx: &egui::Context) -> Result
     Ok(status.success())
 }
 
-/// One-time setup: runs scripts/mac_ingest_setup.sh against the data folder.
+/// One-time setup: runs the setup script of this system against the data folder.
 pub fn setup(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<()> {
     let Some(scripts) = scripts_dir() else { bail!("the ingest scripts are not next to the app") };
-    let mut cmd = Command::new("bash");
-    cmd.arg(scripts.join("mac_ingest_setup.sh")).arg(root);
+    let cmd = if cfg!(target_os = "windows") {
+        let mut c = command("powershell");
+        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(scripts.join("windows_ingest_setup.ps1")).arg(root);
+        c
+    } else {
+        let mut c = command("bash");
+        c.arg(scripts.join("mac_ingest_setup.sh")).arg(root);
+        c
+    };
     if !run_child(cmd, task, ctx)? {
         bail!("setup did not finish: {}", task.lock().unwrap().label);
     }
@@ -159,8 +194,9 @@ pub fn run(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<Weekly
     // a league with nothing on disk yet gets the backfill walk; later runs only add the recent results
     let backfill = first_run_leagues(root);
     let (python, args, src) = fetch_command(root, &scripts, backfill);
-    let mut cmd = Command::new(python);
-    cmd.args(args).env("PYTHONPATH", src).current_dir(root.join("ingest"));
+    let mut cmd = command(python);
+    // UTF-8 whatever the system code page: club names go through the child's output
+    cmd.args(args).env("PYTHONPATH", src).env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1").current_dir(root.join("ingest"));
     // a failed fetch step (bot wall, no new matches) still lets the ingest build what is already on disk
     let _fetched_ok = run_child(cmd, task, ctx)?;
     if task.lock().unwrap().cancel {

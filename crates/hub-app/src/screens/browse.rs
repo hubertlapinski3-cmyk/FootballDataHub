@@ -70,6 +70,10 @@ impl App {
                 headline(ui, "Data Hub", 52.0);
                 ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 let running = self.build.lock().unwrap().running;
+                if !cfg!(target_os = "android") {
+                    // a computer has Ctrl/Cmd+V: one field over the full width, no Paste button
+                    Self::search_box(ui, &mut self.input, "Match ID or WhoScored link", lt());
+                } else {
                 ui.horizontal_wrapped(|ui| {
                     let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
                     // narrow screens: the field takes the full row and the Paste pill wraps beneath it
@@ -79,6 +83,7 @@ impl App {
                         self.input = t.trim().to_string();
                     }
                 });
+                }
                 ui.horizontal_wrapped(|ui| {
                     let ok = !self.input.trim().is_empty() && !running;
                     if cta(ui, "Build match", ok) {
@@ -147,14 +152,15 @@ impl App {
         // card three quarters of which is empty
         let w = ui.available_width();
         let cols = crate::layout::columns(w, 300.0, 16.0).clamp(1, 3);
-        let cw = crate::layout::column_w(w, cols, 16.0) - 34.0;
+        let cw = crate::layout::column_w(w, cols, 16.0) - 42.0;
         let n = self.lib.entries.len().min(6);
         for row in (0..n).collect::<Vec<usize>>().chunks(cols) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 for &i in row {
                     ui.vertical(|ui| {
-                        ui.set_width(cw + 34.0);
+                        ui.set_width(cw + 42.0);
+                        pane_spacing(ui);
                         if if i == 0 { self.match_card_featured(ui, i, cw) } else { self.match_card(ui, i, cw) } {
                             open = Some(i);
                         }
@@ -198,12 +204,13 @@ impl App {
             let two_col = self.class == crate::layout::Class::Wide && w >= 1000.0;
             if two_col {
                 let gap = 32.0;
-                let left_w = (w * 0.36).clamp(340.0, 400.0);
+                let left_w = (w * 0.32).clamp(340.0, 440.0);
                 let right_w = (w - left_w - gap).max(320.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(left_w);
+                        pane_spacing(ui);
                         ui.set_max_width(left_w);
                         self.home_build_panel(ui);
                         self.weekly_card(ui);
@@ -211,6 +218,7 @@ impl App {
                     });
                     ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(right_w);
+                        pane_spacing(ui);
                         ui.set_max_width(right_w);
                         self.home_leagues(ui);
                         self.upcoming_strip(ui, None);
@@ -374,9 +382,10 @@ impl App {
                         for &i in row {
                             ui.vertical(|ui| {
                                 ui.set_width(col_w);
+                                pane_spacing(ui);
                                 let a = self.stagger(i);
                                 ui.set_opacity(a);
-                                let w = col_w - 34.0;
+                                let w = col_w - 42.0;
                                 if self.match_card(ui, i, w) {
                                     open = Some(i);
                                 }
@@ -469,7 +478,7 @@ impl App {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new(if running { "Building the report…" } else { "Waiting for the build…" }).font(head(22.0)).color(TEXT_PRIMARY));
                             ui.add_space(4.0);
-                            ui.label(RichText::new("The packet is on this Mac: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.0)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new("The packet is on this computer: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.0)).color(TEXT_SECONDARY));
                             ui.add_space(10.0);
                             self.build_status(ui, true);
                         });
@@ -591,6 +600,7 @@ impl App {
                         for side in 0..2 {
                             ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
                                 ui.set_width(w);
+                                pane_spacing(ui);
                                 self.players_side(ui, m, side);
                             });
                         }
@@ -741,10 +751,12 @@ impl App {
                             ui.spacing_mut().item_spacing.x = gap;
                             ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
                                 ui.set_width(w);
+                                pane_spacing(ui);
                                 pair = self.compare_players(ui);
                             });
                             ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
                                 ui.set_width(w);
+                                pane_spacing(ui);
                                 if let Some(p) = &pair {
                                     self.compare_bars(ui, p);
                                 }
@@ -762,10 +774,12 @@ impl App {
                         ui.spacing_mut().item_spacing.x = gap;
                         ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(left_w);
+                            pane_spacing(ui);
                             self.compare_team_pickers(ui, &teams);
                         });
                         ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(right_w);
+                            pane_spacing(ui);
                             self.compare_team_results(ui);
                         });
                     });
@@ -994,7 +1008,7 @@ impl App {
         let mut scout_hits: Vec<ScoutPlayerRow> = vec![];
         if let Some(ixr) = &ix {
             ui.label(RichText::new("Search league players").font(bold(12.0)).color(TEXT_SECONDARY));
-            ui.add_sized([ui.available_width() - 26.0, 48.0], egui::TextEdit::singleline(&mut self.data.c_query).hint_text(RichText::new("Name or club").color(TEXT_SECONDARY)).font(body(15.0)));
+            Self::search_box(ui, &mut self.data.c_query, "Name or club", lt());
             let q = self.data.c_query.trim().to_lowercase();
             if q.len() >= 2 {
                 let mut hits: Vec<&ScoutPlayerRow> = ixr.players.iter().filter(|p| p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q)).collect();
@@ -1121,9 +1135,9 @@ impl App {
                     ui.label(RichText::new("WhoScored blocks plain requests, so links are scraped by a headless browser in your repository's scrape-whoscored workflow (built on ricardoherediaj/football-analytics-tutorials). The app reads finished matches from the repo and, with a token, starts the run itself.").font(body(12.0)).color(sub()));
                     ui.label(RichText::new("Repository (owner/name)").font(semi(13.0)));
                     ui.horizontal_wrapped(|ui| {
-                        let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
+                        let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
                         let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 8.0 };
-                        let rr = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_repo).desired_width(fw.max(80.0)).min_size(Vec2::new(0.0, 48.0)));
+                        let rr = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_repo).desired_width(fw.max(80.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
                         if rr.gained_focus() {
                             rr.scroll_to_me(Some(Align::Center));
                         }
@@ -1140,9 +1154,9 @@ impl App {
                     });
                     ui.label(RichText::new("Token (fine-grained: Actions read/write + Contents read on that repo only)").font(semi(13.0)));
                     ui.horizontal_wrapped(|ui| {
-                        let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
+                        let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
                         let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 96.0 };
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_token).password(!self.show_token).desired_width(fw.max(60.0)).min_size(Vec2::new(0.0, 48.0)));
+                        let r = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_token).password(!self.show_token).desired_width(fw.max(60.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
                         if r.gained_focus() {
                             r.scroll_to_me(Some(Align::Center));
                         }
@@ -1180,6 +1194,23 @@ impl App {
                     });
                     ui.label(RichText::new("One design everywhere: near-black canvas, charcoal cards, neon lime for what is selected. Print and PDF exports stay light on paper. Older theme choices in saved settings resolve to this design.").font(body(12.0)).color(sub()));
                 });
+                #[cfg(not(target_os = "android"))]
+                {
+                    section_title(ui, "Interface size", lt());
+                    card(lt()).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_wrapped(|ui| {
+                            for pct in [0u32, 100, 125, 150, 175, 200] {
+                                let label = if pct == 0 { "Fit the window".to_string() } else { format!("{pct}%") };
+                                if chip(ui, &label, self.prefs.ui_scale == pct, lt()) {
+                                    self.prefs.ui_scale = pct;
+                                    self.save_prefs();
+                                }
+                            }
+                        });
+                        ui.label(RichText::new("Enlarges the whole app. Fit the window follows the size of the window, so a large monitor is filled without tiny text.").font(body(12.0)).color(sub()));
+                    });
+                }
                 section_title(ui, "Text size", lt());
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1192,7 +1223,7 @@ impl App {
                             }
                         }
                     });
-                    ui.label(RichText::new("System follows Android's font size. Applies to every screen; boards keep their own type and zoom with pinch.").font(body(12.0)).color(sub()));
+                    ui.label(RichText::new(if cfg!(target_os = "android") { "System follows Android's font size. Applies to every screen; boards keep their own type and zoom with pinch." } else { "Text only. Applies to every screen; boards keep their own type." }).font(body(12.0)).color(sub()));
                 });
                 section_title(ui, "Motion", lt());
                 card(lt()).show(ui, |ui| {
@@ -1514,7 +1545,17 @@ pub(crate) fn dual_radar(ui: &mut Ui, labels: [&str; 8], names: [&str; 2], fa: [
     }
     for (prof, col) in [(fa, ca), (fb, cb)] {
         let poly: Vec<egui::Pos2> = (0..8).map(|i| point(r * prof[i].clamp(0.0, 1.0) as f32, i)).collect();
-        p.add(egui::Shape::convex_polygon(poly.clone(), Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 60), Stroke::NONE));
+        // a fan from the centre: a profile with a weak axis is not convex
+        let fill = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 60);
+        let mut fan = egui::Mesh::default();
+        fan.colored_vertex(c, fill);
+        for q in &poly {
+            fan.colored_vertex(*q, fill);
+        }
+        for i in 0..8u32 {
+            fan.add_triangle(0, 1 + i, 1 + (i + 1) % 8);
+        }
+        p.add(egui::Shape::mesh(fan));
         p.add(egui::Shape::closed_line(poly, Stroke::new(2.4, col)));
     }
     // axis labels last, on a backing, so no spoke or polygon edge runs through them

@@ -338,10 +338,12 @@ impl App {
                         ui.spacing_mut().item_spacing.x = gap;
                         ui.allocate_ui_with_layout(Vec2::new(table_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(table_w);
+                            pane_spacing(ui);
                             self.fantasy_table(ui, table_w, false);
                         });
                         ui.allocate_ui_with_layout(Vec2::new(side_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(side_w);
+                            pane_spacing(ui);
                             self.fantasy_side(ui);
                         });
                     });
@@ -871,10 +873,12 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 ui.allocate_ui_with_layout(Vec2::new(table_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(table_w);
+                    pane_spacing(ui);
                     self.fantasy_matrix(ui, table_w);
                 });
                 ui.allocate_ui_with_layout(Vec2::new(side_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(side_w);
+                    pane_spacing(ui);
                     self.fantasy_sandbox(ui);
                     ui.add_space(12.0);
                     self.fantasy_accuracy(ui);

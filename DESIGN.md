@@ -136,6 +136,8 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
 
 Layouts follow the window width in points: Compact below 720 (floating pill bottom navigation), Regular 720 to 1119, Wide from 1120 (sidebar, two panes, docked inspector). Touch targets are 48dp. Spacing is on a 4dp grid. See `crates/hub-app/src/layout.rs`.
 
+On a computer the whole interface is enlarged for large windows (`layout::auto_scale`, back to about 1600 x 900 points; Settings > Interface size overrides it), so a big monitor at 100 % display scaling is filled instead of showing a narrow column. Panes set beside each other start with `style::pane_spacing`, so the gap between them never leaks into their content.
+
 ## Boards
 
 Boards are baked with the neutrals of a dark page (near-white ink, a slate pitch line, near-black shadows),

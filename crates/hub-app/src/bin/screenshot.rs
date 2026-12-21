@@ -237,6 +237,8 @@ fn main() {
         Ok("mbp16") => (Some(1728.0), Some(1117.0)),
         Ok("mbp13") => (Some(1280.0), Some(800.0)),
         Ok("mbp15") => (Some(1440.0), Some(900.0)),
+        // a maximised window on a 2560 x 1440 monitor at 100 % scaling, enlarged by layout::auto_scale
+        Ok("win1440") => (Some(2560.0 / hub_app::layout::auto_scale(2560.0, 1377.0)), Some(1377.0 / hub_app::layout::auto_scale(2560.0, 1377.0))),
         _ => (None, None),
     };
     let w: f32 = pw.unwrap_or_else(|| std::env::var("SHOT_W").ok().and_then(|v| v.parse().ok()).unwrap_or(412.0));
@@ -249,7 +251,7 @@ fn main() {
         app.prefs.text_scale = t;
     }
     rename_dortmund(&mut app);
-    let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, shot_h), ppp: 2.0 };
+    let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, shot_h), ppp: std::env::var("SHOT_PPP").ok().and_then(|v| v.parse().ok()).unwrap_or(if std::env::var("SHOT_PRESET").as_deref() == Ok("win1440") { hub_app::layout::auto_scale(2560.0, 1377.0) } else { 2.0 }) };
     let o = |n: &str| out.join(n).display().to_string();
     // SHOT_MATCH=<id prefix>: shoot that built match instead of the first one
     let sample = match std::env::var("SHOT_MATCH") {

@@ -55,11 +55,13 @@ impl App {
                         ui.spacing_mut().item_spacing.x = gap;
                         ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(left_w);
+                            pane_spacing(ui);
                             ui.set_max_width(left_w);
                             self.hub_left(ui, m, &e);
                         });
                         ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                             ui.set_width(right_w);
+                            pane_spacing(ui);
                             ui.set_max_width(right_w);
                             self.hub_right(ui, m, &e);
                         });
@@ -275,6 +277,7 @@ impl App {
                         card(false).show(ui, |ui| {
                             let iw = ui.available_width();
                             ui.set_width(iw);
+                            pane_spacing(ui);
                             ui.spacing_mut().item_spacing.x = 0.0;
                             ui.label(RichText::new(*label).font(semi(12.0)).color(TEXT_SECONDARY));
                             ui.add_space(2.0);
@@ -948,7 +951,7 @@ fn draw_momentum_xg(p: &egui::Painter, r: Rect, s: &library::Summary, xg: Option
             }
             pts.push(egui::pos2(x(n - 1), mid));
             // one closed shape per side: the area itself, then its edge line
-            p.add(egui::Shape::convex_polygon(pts.clone(), alpha(col, 70), Stroke::NONE));
+            p.add(area_mesh(&pts, mid, alpha(col, 70)));
             for w in pts[1..pts.len() - 1].windows(2) {
                 p.line_segment([w[0], w[1]], Stroke::new(1.4, col));
             }
@@ -995,4 +998,19 @@ fn draw_minute_axis(p: &egui::Painter, plot: Rect, bottom: f32, samples: usize) 
         let x = plot.left() + m / 90.0 * plot.width();
         p.text(egui::pos2(x, y), egui::Align2::CENTER_CENTER, label, semi(10.0), TEXT_MUTED);
     }
+}
+
+/// The area between a curve and the horizontal line `base`, one quad per step: the outline is not convex, so
+/// `Shape::convex_polygon` would fill straight across its valleys.
+fn area_mesh(pts: &[egui::Pos2], base: f32, fill: Color32) -> egui::Shape {
+    let mut mesh = egui::Mesh::default();
+    for w in pts.windows(2) {
+        let k = mesh.vertices.len() as u32;
+        for q in [egui::pos2(w[0].x, base), w[0], egui::pos2(w[1].x, base), w[1]] {
+            mesh.colored_vertex(q, fill);
+        }
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    egui::Shape::mesh(mesh)
 }
