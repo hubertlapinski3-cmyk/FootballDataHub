@@ -940,6 +940,15 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
             ]),
         ],
     };
+    // the VAEP total as a sum over kinds of action: count, average value, contribution
+    let mut groups = groups;
+    let mut split: Vec<(&str, u32, f64)> = crate::derive::metrics::ACTION_FAMILIES.iter().zip(&p.actions).filter(|(_, a)| a.0 > 0).map(|(l, a)| (*l, a.0, a.1)).collect();
+    split.sort_by(|a, b| b.2.total_cmp(&a.2));
+    if !split.is_empty() {
+        let mut rows: Vec<(String, String)> = split.iter().map(|(l, n, v)| (l.to_string(), format!("{n} × {} = {}", signed(v / *n as f64, 3), signed(*v, 2)))).collect();
+        rows.push(("VAEP total".into(), signed(p.vaep_off + p.vaep_def, 2)));
+        groups.push(("Where the VAEP comes from", rows));
+    }
     for (k, (title, rows)) in groups.iter().enumerate() {
         let h = 62.0 + rows.len() as f64 * 40.0 + 10.0;
         s.rrect(20.0, y, PW - 40.0, h, 20.0, CARD, "none", 0.0);

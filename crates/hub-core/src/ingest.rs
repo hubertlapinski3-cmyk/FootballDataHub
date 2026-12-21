@@ -7,6 +7,7 @@
 //! matches/<league>/<match_id>.json.gz match packet: the parsed Match, enrichment included (published)
 //! rows/<league>/<match_id>.json       catalog entry + one row per player (published, small)
 //! catalog.json, scout_index.json      built from the rows (published)
+//! model_eval.json                     the models scored on these matches (`matchhub evaluate`; local, travels inside scout_index.json)
 //! ```
 
 use crate::catalog::*;
@@ -22,7 +23,13 @@ pub struct RowFile {
     /// one row per team (older row files have none)
     #[serde(default)]
     pub teams: Vec<TeamMatchRow>,
+    /// `ROWS_REV` at the time of writing; older files are rebuilt from their packet, without any download
+    #[serde(default)]
+    pub rev: u32,
 }
+
+/// Bump when the rows gain a figure the season index needs. 1: VAEP by action family.
+pub const ROWS_REV: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct IngestOptions {
@@ -41,6 +48,8 @@ pub struct IngestOptions {
 pub struct IngestReport {
     pub processed: usize,
     pub skipped: usize,
+    /// row files of an older layout rebuilt from their packet
+    pub rebuilt: usize,
     pub failed: Vec<(String, String)>,
 }
 
@@ -73,17 +82,37 @@ pub fn ingest_match(mut m: Match, league: League, out: &Path, cache: &Path, onli
     let path = out.join(&rel);
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(&path, &packet)?;
-    let entry = catalog_entry(&m, &rel, packet.len() as u64);
+    write_rows(&m, catalog_entry(&m, &rel, packet.len() as u64), league, out)
+}
+
+/// Analyses a match and writes its row file.
+fn write_rows(m: &Match, entry: CatalogMatch, league: League, out: &Path) -> Result<RowFile> {
     // the analysis gets its own copy: models fill expected-goals values in place
     let mut an = m.clone();
     let models = crate::embedded_models();
     let values = models.apply(&mut an);
     let a = crate::derive::metrics::analyse(&an, values, crate::sim::simulate(&an, 2000), crate::sim::live_curve(&an, 5.0));
-    let rf = RowFile { entry, rows: match_rows(&an, &a, league), teams: team_rows(&an, &a, league) };
+    let rf = RowFile { entry, rows: match_rows(&an, &a, league), teams: team_rows(&an, &a, league), rev: ROWS_REV };
     let rp = rows_path(out, league, &m.id);
     std::fs::create_dir_all(rp.parent().unwrap())?;
     std::fs::write(&rp, serde_json::to_vec(&rf)?)?;
     Ok(rf)
+}
+
+/// Rebuilds a row file written by an older version from the packet next to it. Ok(false) when it is current.
+fn refresh_rows(l: League, key: &str, out: &Path) -> Result<bool> {
+    #[derive(Deserialize)]
+    struct Head {
+        entry: CatalogMatch,
+        #[serde(default)]
+        rev: u32,
+    }
+    let h: Head = serde_json::from_slice(&std::fs::read(rows_path(out, l, key))?)?;
+    if h.rev >= ROWS_REV {
+        return Ok(false);
+    }
+    write_rows(&read_packet(&out.join(packet_rel(l, key)))?, h.entry, l, out)?;
+    Ok(true)
 }
 
 fn raw_files(dir: &Path) -> Vec<PathBuf> {
@@ -106,6 +135,14 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
             let Some(key) = f.file_name().and_then(|n| n.to_str()).and_then(packet_key) else { continue };
             if !opts.force && rows_path(&opts.out_dir, l, &key).exists() && opts.out_dir.join(packet_rel(l, &key)).exists() {
                 rep.skipped += 1;
+                match refresh_rows(l, &key, &opts.out_dir) {
+                    Ok(true) => {
+                        rep.rebuilt += 1;
+                        progress(&format!("{} {key} (new figures)", l.slug()));
+                    }
+                    Ok(false) => {}
+                    Err(e) => rep.failed.push((format!("{}/{key}", l.slug()), format!("rebuild rows: {e:#}"))),
+                }
                 continue;
             }
             if opts.max_matches.map(|n| rep.processed >= n).unwrap_or(false) {
@@ -120,6 +157,32 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
         }
     }
     Ok(rep)
+}
+
+pub const EVAL_FILE: &str = "model_eval.json";
+
+/// Scores the models on every Top 5 packet of the season. None of these matches trained them, so this is
+/// a true holdout on the feed the app shows. Returns the stored result when nothing was added since.
+pub fn evaluate(out: &Path, season: &str, models: &crate::ml::Models) -> Result<crate::ml::eval::Evaluation> {
+    let files: Vec<(League, PathBuf)> = League::TOP5.iter().flat_map(|l| raw_files(&out.join("matches").join(l.slug())).into_iter().map(move |f| (*l, f))).collect();
+    if files.is_empty() {
+        anyhow::bail!("no match packets under {}", out.join("matches").display());
+    }
+    let path = out.join(EVAL_FILE);
+    let old: Option<crate::ml::eval::Evaluation> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let data = format!("WhoScored {season}");
+    if let Some(o) = old.filter(|o| o.matches == files.len() && o.version == models.version && o.data == data) {
+        return Ok(o);
+    }
+    let e = crate::ml::eval::run(models, &data, files.len(), |i| match read_packet(&files[i].1) {
+        Ok(m) => Some((files[i].0.name().to_string(), m)),
+        Err(e) => {
+            eprintln!("skip {}: {e:#}", files[i].1.display());
+            None
+        }
+    });
+    std::fs::write(&path, serde_json::to_vec(&e)?)?;
+    Ok(e)
 }
 
 /// Rebuilds `catalog.json` and `scout_index.json` from every row file under `out`.
@@ -141,7 +204,8 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     }
     let now = chrono::Utc::now().to_rfc3339();
     let cat = build_catalog(season, &entries, &now);
-    let idx = build_index(&rows, season, &now, pool_minutes);
+    let mut idx = build_index(&rows, season, &now, pool_minutes);
+    idx.evaluation = std::fs::read(out.join(EVAL_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     std::fs::write(out.join("catalog.json"), serde_json::to_vec(&cat)?)?;
     std::fs::write(out.join("scout_index.json"), serde_json::to_vec(&idx)?)?;
     let mut tm = TeamMatches { version: CATALOG_VERSION, season: season.into(), generated_at: now.clone(), rows: team_rows };

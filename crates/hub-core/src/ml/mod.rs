@@ -1,6 +1,7 @@
 //! In-house models: xG, local-placement PSxG, xT and VAEP.
 //! Trained on StatsBomb Open Data (`matchhub train`), applied to any canonical match.
 
+pub mod eval;
 pub mod logistic;
 
 use crate::derive::possession::{self, StartType};
@@ -22,6 +23,12 @@ pub struct Models {
     pub xt: Vec<f64>,
     pub vaep_score: Logistic,
     pub vaep_concede: Logistic,
+    /// StatsBomb competition/season pairs the models were fitted on; an evaluation refuses these
+    #[serde(default)]
+    pub train_seasons: Vec<String>,
+    /// scores on matches outside `train_seasons`, written by `matchhub evaluate`
+    #[serde(default)]
+    pub holdout: Option<eval::Evaluation>,
 }
 
 /// Per-event model outputs aligned with m.events.
@@ -235,6 +242,8 @@ impl Models {
             xt,
             vaep_score,
             vaep_concede,
+            train_seasons: vec![],
+            holdout: None,
         }
     }
 

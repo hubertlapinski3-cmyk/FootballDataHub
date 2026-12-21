@@ -322,6 +322,29 @@ impl TeamStats {
     }
 }
 
+/// The action families a player's VAEP splits into. Every valued action belongs to exactly one, so the
+/// families add up to the player's total.
+pub const ACTION_FAMILIES: [&str; 10] = ["Goals", "Other shots", "Passes", "Crosses", "Carries", "Take-ons", "Ball wins", "Clearances and blocks", "Goalkeeping", "Losses and fouls"];
+
+/// Index into `ACTION_FAMILIES`; None for events VAEP does not value.
+pub fn action_family(e: &Event) -> Option<usize> {
+    Some(match e.kind {
+        Kind::Shot if e.shot.as_ref().is_some_and(|s| s.outcome == ShotOutcome::Goal && !s.own_goal) => 0,
+        // an own goal is a loss, never a goal scored
+        Kind::Shot if e.shot.as_ref().is_some_and(|s| s.own_goal) => 9,
+        Kind::Shot => 1,
+        Kind::Pass if e.pass.as_ref().is_some_and(|p| p.cross) => 3,
+        Kind::Pass => 2,
+        Kind::Carry => 4,
+        Kind::TakeOn => 5,
+        Kind::Tackle | Kind::Interception | Kind::Recovery => 6,
+        Kind::Clearance | Kind::Block => 7,
+        Kind::Save | Kind::Claim | Kind::Sweeper => 8,
+        Kind::BadTouch | Kind::Dispossessed | Kind::Foul => 9,
+        _ => return None,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct PlayerStats {
     pub id: u64,
@@ -363,6 +386,8 @@ pub struct PlayerStats {
     pub clearances: usize,
     pub vaep_off: f64,
     pub vaep_def: f64,
+    /// (count, summed VAEP) per entry of `ACTION_FAMILIES`; the sums add up to vaep_off + vaep_def
+    pub actions: [(u32, f64); 10],
     pub avg_x: f64,
     pub avg_y: f64,
     pub saves: usize,
@@ -1331,6 +1356,10 @@ pub fn analyse_with(m: &Match, values: Values, win: WinSim, live: LiveCurve, var
                     }
                     ps.vaep_off += a.values.vaep_off[i];
                     ps.vaep_def += a.values.vaep_def[i];
+                    if let (Some(f), true) = (action_family(e), e.period <= 4) {
+                        ps.actions[f].0 += 1;
+                        ps.actions[f].1 += a.values.vaep_off[i] + a.values.vaep_def[i];
+                    }
                     if a.values.xt_added[i] > 0.0 {
                         ps.positive_xt += a.values.xt_added[i];
                     }

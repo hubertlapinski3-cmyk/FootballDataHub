@@ -91,6 +91,30 @@ enum Cmd {
         #[arg(long, default_value_t = 270.0)]
         pool_minutes: f32,
     },
+    /// Score the models on matches they were not trained on: the season's own packets, or StatsBomb seasons
+    Evaluate {
+        /// the data checkout; scores its Top 5 packets and puts the result in scout_index.json
+        #[arg(long, default_value = "work/data")]
+        out: PathBuf,
+        #[arg(long, default_value = "2026-27")]
+        season: String,
+        #[arg(long, default_value_t = 270.0)]
+        pool_minutes: f32,
+        #[arg(long)]
+        models: Option<PathBuf>,
+        /// score StatsBomb Open Data instead of --out
+        #[arg(long)]
+        sb_root: Option<PathBuf>,
+        /// competition/season pairs outside the training set
+        #[arg(long, num_args = 1.., default_values = ["2/27", "11/27", "9/27", "12/27", "7/27", "55/282"])]
+        seasons: Vec<String>,
+        /// matches per season, evenly spread over it
+        #[arg(long, default_value_t = 80)]
+        sample: usize,
+        /// store the StatsBomb result as the holdout of this models file
+        #[arg(long)]
+        write: Option<PathBuf>,
+    },
     /// Fill the competition store from every StatsBomb match of a season
     Season {
         #[arg(long)]
@@ -109,6 +133,7 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Train { sb_root, out, seasons } => {
             let mut ms = vec![];
+            let pairs = seasons.clone();
             for cs in seasons {
                 let (c, s) = cs.split_once('/').expect("competition/season");
                 let metas = sources::statsbomb::ensure_season(&sb_root, c.parse()?, s.parse()?)?;
@@ -124,7 +149,8 @@ fn main() -> Result<()> {
                 }
             }
             eprintln!("training on {} matches", ms.len());
-            let models = ml::Models::train(&ms);
+            let mut models = ml::Models::train(&ms);
+            models.train_seasons = pairs;
             std::fs::write(&out, serde_json::to_string(&models)?)?;
             eprintln!("wrote {}", out.display());
         }
@@ -162,6 +188,9 @@ fn main() -> Result<()> {
             let opts = ingest::IngestOptions { raw_dir: raw, out_dir: out.clone(), cache_dir: cache, season: season.clone(), league, max_matches, online: !offline, force, pool_minutes };
             let rep = ingest::ingest(&opts, &mut |s| eprintln!("ingest {s}"))?;
             eprintln!("ingested {} new, {} already done, {} failed", rep.processed, rep.skipped, rep.failed.len());
+            if rep.rebuilt > 0 {
+                eprintln!("rebuilt {} row files with new figures", rep.rebuilt);
+            }
             for (id, e) in &rep.failed {
                 eprintln!("  failed {id}: {e}");
             }
@@ -175,6 +204,47 @@ fn main() -> Result<()> {
         Cmd::Catalog { out, season, pool_minutes } => {
             let (c, i) = ingest::finalize(&out, &season, pool_minutes)?;
             eprintln!("catalog: {} matches; scout index: {} players", c.total_matches(), i.players.len());
+        }
+        Cmd::Evaluate { out, season, pool_minutes, models, sb_root, seasons, sample, write } => {
+            let load_models = |p: &PathBuf| -> Result<ml::Models> { Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?) };
+            let mut m = match models.as_ref().or(write.as_ref()) {
+                Some(p) => load_models(p)?,
+                None => embedded_models(),
+            };
+            let Some(root) = sb_root else {
+                println!("{}", ml::eval::table(&ingest::evaluate(&out, &season, &m)?));
+                ingest::finalize(&out, &season, pool_minutes)?;
+                return Ok(());
+            };
+            let mut list: Vec<(String, u64)> = vec![];
+            for cs in &seasons {
+                anyhow::ensure!(!m.train_seasons.contains(cs), "{cs} is in the training set, so it is no holdout");
+                let (c, s) = cs.split_once('/').ok_or_else(|| anyhow::anyhow!("expected competition/season, got {cs}"))?;
+                let mut metas = sources::statsbomb::ensure_season(&root, c.parse()?, s.parse()?)?;
+                metas.sort_by_key(|x| (x["match_date"].as_str().unwrap_or("").to_string(), x["match_id"].as_u64()));
+                let take = sample.min(metas.len());
+                for i in 0..take {
+                    let x = &metas[i * metas.len() / take];
+                    let name = format!("{} {}", x["competition"]["competition_name"].as_str().unwrap_or(cs), x["season"]["season_name"].as_str().unwrap_or(""));
+                    list.push((name, x["match_id"].as_u64().unwrap_or_default()));
+                }
+            }
+            let e = ml::eval::run(&m, "StatsBomb Open Data, seasons outside the training set", list.len(), |i| {
+                let (name, id) = &list[i];
+                match sources::statsbomb::ensure_match_files(&root, *id).and_then(|_| sources::statsbomb::load(&root, *id)) {
+                    Ok(x) => Some((name.clone(), x)),
+                    Err(e) => {
+                        eprintln!("skip {id}: {e:#}");
+                        None
+                    }
+                }
+            });
+            println!("{}", ml::eval::table(&e));
+            if let Some(p) = write {
+                m.holdout = Some(e);
+                std::fs::write(&p, serde_json::to_string(&m)?)?;
+                eprintln!("wrote {}", p.display());
+            }
         }
         Cmd::Season { sb_root, competition, season, store } => {
             let models = embedded_models();

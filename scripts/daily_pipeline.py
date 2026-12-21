@@ -422,6 +422,12 @@ def main() -> int:
         if code != 0:
             ingest_ok = False
             run.problems.append(f"matchhub ingest exited {code}")
+        else:
+            # the models scored on this season's matches, for the provenance sheet; the data is complete without it
+            cmd = [str(matchhub), "evaluate", "--out", str(data), "--season", season]
+            code, _out = run_step(cmd, root / "ingest", env, run)
+            if code != 0:
+                run.say(f"model evaluation exited {code}; the catalog and indexes are not affected")
 
     # ---- step 4: publish to the data branch the phone downloads. A failed publish fails the
     # run loudly, but the local catalog above is already built and stays valid either way.

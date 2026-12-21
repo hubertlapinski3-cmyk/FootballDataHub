@@ -10,7 +10,7 @@
 //! The app never scrapes and never bundles raw matches: it reads the catalog, downloads one packet when
 //! a match is opened and builds the boards from it locally.
 
-use crate::derive::metrics::{Analysis, PlayerStats};
+use crate::derive::metrics::{Analysis, PlayerStats, ACTION_FAMILIES};
 use crate::model::{Match, Role, Side};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -387,6 +387,28 @@ pub struct ScoutPlayerRow {
     /// `ScoutIndex::pool_minutes` minutes, all leagues together; aligned with `METRICS`
     #[serde(default)]
     pub pct: Vec<u8>,
+    /// aligned with `METRICS`: `m` pulled towards the role average by how little the player has played
+    /// (`ScoutIndex::prior_minutes`). This is what `pct` ranks; `m` stays the plain season figure.
+    #[serde(default)]
+    pub est: Vec<f32>,
+    /// aligned with `ACTION_FAMILIES`: [actions per 90, VAEP per 90]; empty while any of the player's
+    /// match rows predates the split
+    #[serde(default)]
+    pub actions: Vec<[f32; 2]>,
+    /// the player's matches, oldest first; only for players past the pool floor
+    #[serde(default)]
+    pub form: Vec<FormPoint>,
+}
+
+/// Metrics the form history keeps, in the order of `FormPoint::v`.
+pub const FORM_METRICS: [&str; 4] = ["xG", "Inferred xA", "Progressive actions", "VAEP"];
+
+/// One match in a player's form history (match totals, not per 90).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct FormPoint {
+    pub d: String,
+    pub min: f32,
+    pub v: [f32; 4],
 }
 
 impl ScoutPlayerRow {
@@ -395,6 +417,15 @@ impl ScoutPlayerRow {
     }
     pub fn percentile_of(&self, label: &str) -> f64 {
         metric_index(label).and_then(|i| self.pct.get(i)).copied().unwrap_or(50) as f64
+    }
+    /// Per-90 figures of `FORM_METRICS` over the last `n` matches; None until there are more than `n`.
+    pub fn recent(&self, n: usize) -> Option<[f64; 4]> {
+        if self.form.len() <= n {
+            return None;
+        }
+        let last = &self.form[self.form.len() - n..];
+        let min: f64 = last.iter().map(|p| p.min as f64).sum();
+        (min > 0.0).then(|| std::array::from_fn(|i| last.iter().map(|p| p.v[i] as f64).sum::<f64>() * 90.0 / min))
     }
     pub fn xg90(&self) -> f64 {
         self.value("xG")
@@ -419,6 +450,13 @@ pub struct ScoutIndex {
     pub pool_minutes: f32,
     pub metrics: Vec<String>,
     pub players: Vec<ScoutPlayerRow>,
+    /// role -> per metric, the minutes at which a player's own figure and the role average weigh the
+    /// same. Measured from the season's own match-to-match spread; 0 where it cannot be measured.
+    #[serde(default)]
+    pub prior_minutes: BTreeMap<ScoutRole, Vec<f32>>,
+    /// the models scored on this season's own matches (`matchhub evaluate`)
+    #[serde(default)]
+    pub evaluation: Option<crate::ml::eval::Evaluation>,
 }
 
 impl ScoutIndex {
@@ -478,6 +516,9 @@ pub struct PlayerMatchRow {
     pub minutes: f64,
     /// aligned with `METRICS`, match totals and rates
     pub m: Vec<f64>,
+    /// aligned with `ACTION_FAMILIES`: [count, VAEP]; empty in rows written before the split
+    #[serde(default)]
+    pub actions: Vec<[f64; 2]>,
     /// average position in the team's own attacking frame (metres: x 0 own goal .. 105, y 0..68)
     #[serde(default)]
     pub avg_x: f64,
@@ -719,6 +760,7 @@ pub fn match_rows(m: &Match, a: &Analysis, league: League) -> Vec<PlayerMatchRow
                 role: Some(ScoutRole::from_position(&pl.position, pl.role)),
                 minutes: p.minutes,
                 m: metric_vector(p),
+                actions: p.actions.iter().map(|(n, v)| [*n as f64, (v * 1e5).round() / 1e5]).collect(),
                 avg_x: p.avg_x,
                 avg_y: p.avg_y,
             })
@@ -768,6 +810,43 @@ pub fn build_competition_index(rows: &[PlayerMatchRow], league: League, season: 
     build_index_of(&own, season, generated_at, pool_minutes)
 }
 
+/// The role average of one metric and the minutes it is worth against a player's own figure, from the
+/// spread of the season itself (one-way random effects, method of moments): figures that jump around
+/// from match to match but differ little between players need many minutes before they mean anything.
+/// None when no player has two matches or fewer than ten players are there to compare.
+fn prior_for(metric: usize, games: &[Vec<&PlayerMatchRow>]) -> Option<(f64, f64)> {
+    let per90 = matches!(METRICS[metric].1, MetricKind::Per90);
+    if games.len() < 10 {
+        return None;
+    }
+    // (weight in 90s, mean) per player, and the pooled spread within players
+    let mut players: Vec<(f64, f64)> = vec![];
+    let (mut within, mut dof) = (0.0, 0.0);
+    for g in games {
+        let obs: Vec<(f64, f64)> = g.iter().map(|r| (r.minutes / 90.0, if per90 { r.m[metric] * 90.0 / r.minutes } else { r.m[metric] })).collect();
+        let w: f64 = obs.iter().map(|o| o.0).sum();
+        let mean = obs.iter().map(|o| o.0 * o.1).sum::<f64>() / w;
+        within += obs.iter().map(|o| o.0 * (o.1 - mean).powi(2)).sum::<f64>();
+        dof += obs.len() as f64 - 1.0;
+        players.push((w, mean));
+    }
+    if dof < 1.0 {
+        return None;
+    }
+    let s2 = within / dof;
+    let w: f64 = players.iter().map(|p| p.0).sum();
+    let mean = players.iter().map(|p| p.0 * p.1).sum::<f64>() / w;
+    if s2 <= 1e-12 {
+        return Some((mean, 0.0));
+    }
+    let q: f64 = players.iter().map(|p| p.0 * (p.1 - mean).powi(2)).sum();
+    let c = w - players.iter().map(|p| p.0 * p.0).sum::<f64>() / w;
+    let between = (q - (players.len() as f64 - 1.0) * s2) / c.max(1e-9);
+    // no measurable difference between players: the cap leaves a full season's own figure about a third of the weight
+    const MAX_MINUTES: f64 = 5400.0;
+    Some((mean, if between > 0.0 { (90.0 * s2 / between).min(MAX_MINUTES) } else { MAX_MINUTES }))
+}
+
 fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
     #[derive(Default)]
     struct Acc {
@@ -778,10 +857,11 @@ fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, poo
         last_date: String,
         ax: f64,
         ay: f64,
+        games: Vec<usize>,
     }
     let mut acc: BTreeMap<u64, Acc> = BTreeMap::new();
     let mut seen: std::collections::HashSet<(String, u64)> = Default::default();
-    for r in rows {
+    for (ri, r) in rows.iter().enumerate() {
         // a match listed twice (re-ingest) counts once
         if !seen.insert((r.match_id.clone(), r.player_id)) || r.minutes <= 0.0 || r.m.len() != METRICS.len() {
             continue;
@@ -791,6 +871,7 @@ fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, poo
             a.sums = vec![0.0; METRICS.len()];
         }
         a.matches += 1;
+        a.games.push(ri);
         a.minutes += r.minutes;
         a.ax += r.avg_x * r.minutes;
         a.ay += r.avg_y * r.minutes;
@@ -806,10 +887,12 @@ fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, poo
             a.row = Some(r.clone());
         }
     }
+    let mut games_of: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
     let mut players: Vec<ScoutPlayerRow> = acc
         .into_values()
         .filter_map(|a| {
             let r = a.row?;
+            games_of.insert(r.player_id, a.games);
             let m: Vec<f32> = METRICS
                 .iter()
                 .enumerate()
@@ -818,36 +901,58 @@ fn build_index_of(rows: &[PlayerMatchRow], season: &str, generated_at: &str, poo
                     MetricKind::Mean => round3(a.sums[i] / a.minutes),
                 })
                 .collect();
-            Some(ScoutPlayerRow { id: r.player_id, name: r.name, short: r.short, team: r.team, league: r.league, role: r.role, matches: a.matches, minutes: a.minutes as f32, avg_x: (a.ax / a.minutes) as f32, avg_y: (a.ay / a.minutes) as f32, m, pct: vec![] })
+            Some(ScoutPlayerRow { id: r.player_id, name: r.name, short: r.short, team: r.team, league: r.league, role: r.role, matches: a.matches, minutes: a.minutes as f32, avg_x: (a.ax / a.minutes) as f32, avg_y: (a.ay / a.minutes) as f32, m, ..Default::default() })
         })
         .collect();
     players.sort_by(|a, b| b.minutes.partial_cmp(&a.minutes).unwrap().then(a.id.cmp(&b.id)));
-    // role percentiles over the qualifying pool
-    let mut pools: BTreeMap<ScoutRole, Vec<usize>> = BTreeMap::new();
-    for (i, p) in players.iter().enumerate() {
-        if let (Some(r), true) = (p.role, p.minutes >= pool_minutes) {
-            pools.entry(r).or_default().push(i);
+    for p in players.iter_mut() {
+        let mut g: Vec<&PlayerMatchRow> = games_of[&p.id].iter().map(|&i| &rows[i]).collect();
+        g.sort_by(|a, b| a.date.cmp(&b.date).then(a.match_id.cmp(&b.match_id)));
+        // a season total with matches missing would be wrong, so the split waits until every row has it
+        if g.iter().all(|r| r.actions.len() == ACTION_FAMILIES.len()) {
+            p.actions = (0..ACTION_FAMILIES.len()).map(|f| [0, 1].map(|c| (g.iter().map(|r| r.actions[f][c]).sum::<f64>() * 90.0 / p.minutes as f64 * 1e4).round() as f32 / 1e4)).collect();
+        }
+        if p.minutes >= pool_minutes {
+            let k = FORM_METRICS.map(|l| metric_index(l).unwrap());
+            p.form = g.iter().map(|r| FormPoint { d: r.date.clone(), min: r.minutes.round() as f32, v: k.map(|i| round3(r.m[i])) }).collect();
         }
     }
-    let values: Vec<Vec<f32>> = players.iter().map(|p| p.m.clone()).collect();
-    for (_, idx) in &pools {
-        for k in 0..METRICS.len() {
-            let pool: Vec<f64> = idx.iter().map(|&i| values[i][k] as f64).collect();
-            for &i in idx {
-                let pc = percentile(values[i][k] as f64, &pool).round() as u8;
-                if players[i].pct.is_empty() {
-                    players[i].pct = vec![50; METRICS.len()];
-                }
-                players[i].pct[k] = pc;
-            }
+    // Small samples are pulled towards the role average before anyone is ranked, then every player gets a
+    // percentile against the qualifying pool: below the floor too, but only the pool shapes the scale.
+    let mut prior_minutes: BTreeMap<ScoutRole, Vec<f32>> = BTreeMap::new();
+    for role in ScoutRole::ALL {
+        let of_role: Vec<usize> = (0..players.len()).filter(|&i| players[i].role == Some(role)).collect();
+        if of_role.is_empty() {
+            continue;
         }
+        let games: Vec<Vec<&PlayerMatchRow>> = of_role.iter().map(|&i| games_of[&players[i].id].iter().map(|&g| &rows[g]).collect()).collect();
+        let mut priors = Vec::with_capacity(METRICS.len());
+        for k in 0..METRICS.len() {
+            let prior = prior_for(k, &games);
+            for &i in &of_role {
+                let p = &mut players[i];
+                let own = p.m[k] as f64;
+                p.est.push(match prior {
+                    Some((mean, minutes)) => round3((own * p.minutes as f64 + mean * minutes) / (p.minutes as f64 + minutes)),
+                    None => p.m[k],
+                });
+            }
+            let pool: Vec<f64> = of_role.iter().filter(|&&i| players[i].minutes >= pool_minutes).map(|&i| players[i].est[k] as f64).collect();
+            for &i in &of_role {
+                let pc = percentile(players[i].est[k] as f64, &pool).round() as u8;
+                players[i].pct.push(pc);
+            }
+            priors.push(prior.map(|p| p.1.round() as f32).unwrap_or(0.0));
+        }
+        prior_minutes.insert(role, priors);
     }
     for p in players.iter_mut() {
         if p.pct.is_empty() {
             p.pct = vec![50; METRICS.len()];
+            p.est = p.m.clone();
         }
     }
-    ScoutIndex { version: CATALOG_VERSION, season: season.into(), generated_at: generated_at.into(), pool_minutes, metrics: METRICS.iter().map(|(l, _)| l.to_string()).collect(), players }
+    ScoutIndex { version: CATALOG_VERSION, season: season.into(), generated_at: generated_at.into(), pool_minutes, metrics: METRICS.iter().map(|(l, _)| l.to_string()).collect(), players, prior_minutes, evaluation: None }
 }
 
 // ---------------------------------------------------------------- packets
