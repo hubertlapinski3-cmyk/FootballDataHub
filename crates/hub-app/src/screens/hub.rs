@@ -124,6 +124,79 @@ impl App {
         self.hub_chart(ui, &s);
         ui.add_space(14.0);
         self.hub_players(ui, m, e);
+        #[cfg(not(target_os = "android"))]
+        {
+            ui.add_space(14.0);
+            self.recap_video_card(ui, e);
+        }
+    }
+
+    /// The recap video: this match as a short on the tactics board (video/, rendered on this computer).
+    #[cfg(not(target_os = "android"))]
+    fn recap_video_card(&mut self, ui: &mut Ui, e: &Arc<library::Entry>) {
+        use crate::recap_video::{self, Format};
+        let ctx = ui.ctx().clone();
+        let id = e.s.id.clone();
+        let st = self.recap_job.lock().unwrap().clone();
+        let mine = st.match_id == id;
+        card(false).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            eyebrow(ui, "RECAP VIDEO");
+            ui.label(RichText::new("This match as a short: the goals and big moments replayed on a tactics board from the event data, the players as cartoon puppets, with stats and captions. It renders on this computer.").font(body(12.0)).color(sub()));
+            if mine && st.running {
+                ui.add(egui::ProgressBar::new(st.frac).animate(st.frac == 0.0).desired_height(6.0).fill(accent()));
+                ui.label(RichText::new(&st.line).font(body(12.0)).color(sub()));
+                if ghost(ui, "Cancel", false) {
+                    self.recap_job.lock().unwrap().cancel = true;
+                }
+                return;
+            }
+            if mine {
+                if let Some(err) = &st.error {
+                    ui.label(RichText::new(err.chars().take(300).collect::<String>()).font(body(12.0)).color(RATING_LOW));
+                }
+                if let Some(p) = &st.done {
+                    ui.label(RichText::new(format!("Saved {}", p.display())).font(semi(12.0)).color(fg()));
+                    ui.horizontal(|ui| {
+                        if cta(ui, "Play video", true) {
+                            recap_video::play(p);
+                        }
+                        if ghost(ui, "Show in folder", false) {
+                            crate::screens::reveal_in_file_manager(p);
+                        }
+                    });
+                }
+            }
+            let busy = st.running;
+            let mut fmt = if mine { st.format } else { Format::Vertical };
+            ui.horizontal(|ui| {
+                for (f, label) in [(Format::Vertical, "Vertical 9:16"), (Format::Wide, "Wide 16:9")] {
+                    if chip(ui, label, fmt == f, false) && !busy {
+                        fmt = f;
+                        let mut g = self.recap_job.lock().unwrap();
+                        g.format = f;
+                        g.match_id = id.clone();
+                    }
+                }
+            });
+            if let Some(why) = recap_video::missing() {
+                ui.label(RichText::new(why).font(body(12.0)).color(sub()));
+                return;
+            }
+            if busy {
+                ui.label(RichText::new("Another recap video is rendering.").font(body(12.0)).color(sub()));
+            } else if cta(ui, "Make recap video", true) {
+                let packet = self.hub_packet_path(&id);
+                recap_video::spawn(&self.root, &id, &e.dir, packet, fmt, &self.recap_job, &ctx);
+            }
+        });
+    }
+
+    /// The packet file of a match in the data store, when it is on the device.
+    #[cfg(not(target_os = "android"))]
+    fn hub_packet_path(&self, id: &str) -> Option<std::path::PathBuf> {
+        let cat = self.data.catalog.clone()?;
+        cat.leagues.iter().find_map(|l| l.matches.iter().find(|x| x.id == id)).and_then(|cm| self.data.store.cached_packet(cm))
     }
 
     /// Card 01: crests, the two names in their team colours, the score, and who scored when.

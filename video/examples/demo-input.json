@@ -1,0 +1,796 @@
+{
+ "input": {
+  "match": {
+   "id": "demo-001",
+   "competition": "Bundesliga",
+   "season": "2026-27",
+   "matchday": 15,
+   "date": "2026-12-19",
+   "home": {
+    "name": "Rheinufer 04",
+    "short": "RHE",
+    "kit": {
+     "shirt": "#c8202c",
+     "trim": "#f6f1e6",
+     "shorts": "#f6f1e6",
+     "socks": "#c8202c",
+     "pattern": "stripes",
+     "second": "#f6f1e6"
+    },
+    "keeper": {
+     "shirt": "#2f8a4a",
+     "trim": "#101418",
+     "shorts": "#101418",
+     "socks": "#2f8a4a"
+    }
+   },
+   "away": {
+    "name": "SV Nordhafen",
+    "short": "NOR",
+    "kit": {
+     "shirt": "#1d2f5e",
+     "trim": "#7cc4ff",
+     "shorts": "#1d2f5e",
+     "socks": "#7cc4ff",
+     "pattern": "plain"
+    },
+    "keeper": {
+     "shirt": "#f29a1e",
+     "trim": "#1a1410",
+     "shorts": "#1a1410",
+     "socks": "#f29a1e"
+    }
+   },
+   "score": [
+    2,
+    0
+   ],
+   "coords": "attacking"
+  },
+  "players": [
+   {
+    "id": "h1",
+    "name": "Jonas Brenner",
+    "number": 1,
+    "side": "home",
+    "pos": "GK",
+    "slot": [
+     5,
+     34
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#3a2a1c"
+    }
+   },
+   {
+    "id": "h2",
+    "name": "Lukas Hart",
+    "number": 2,
+    "side": "home",
+    "pos": "DF",
+    "slot": [
+     26,
+     10
+    ],
+    "look": {
+     "hair": "side",
+     "hairColor": "#8a5a2a"
+    }
+   },
+   {
+    "id": "h4",
+    "name": "Milan Vogt",
+    "number": 4,
+    "side": "home",
+    "pos": "DF",
+    "slot": [
+     19,
+     26
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#1e1612"
+    }
+   },
+   {
+    "id": "h5",
+    "name": "Theo Kramer",
+    "number": 5,
+    "side": "home",
+    "pos": "DF",
+    "slot": [
+     19,
+     42
+    ],
+    "look": {
+     "hair": "sides",
+     "hairColor": "#c9a46a"
+    }
+   },
+   {
+    "id": "h3",
+    "name": "Emil Sander",
+    "number": 3,
+    "side": "home",
+    "pos": "DF",
+    "slot": [
+     26,
+     58
+    ],
+    "look": {
+     "hair": "curly",
+     "hairColor": "#2a1a12"
+    }
+   },
+   {
+    "id": "h6",
+    "name": "Finn Wolter",
+    "number": 6,
+    "side": "home",
+    "pos": "MF",
+    "slot": [
+     38,
+     34
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#6a4a2a"
+    }
+   },
+   {
+    "id": "h8",
+    "name": "Noah Reinholt",
+    "number": 8,
+    "side": "home",
+    "pos": "MF",
+    "slot": [
+     45,
+     50
+    ],
+    "look": {
+     "hair": "bun",
+     "hairColor": "#4a3020"
+    }
+   },
+   {
+    "id": "h10",
+    "name": "Ben Okafor",
+    "number": 10,
+    "side": "home",
+    "pos": "MF",
+    "slot": [
+     45,
+     18
+    ],
+    "look": {
+     "hair": "curly",
+     "hairColor": "#140e0c"
+    }
+   },
+   {
+    "id": "h7",
+    "name": "Leon Brandt",
+    "number": 7,
+    "side": "home",
+    "pos": "FW",
+    "slot": [
+     62,
+     10
+    ],
+    "look": {
+     "hair": "side",
+     "hairColor": "#d8c08a"
+    }
+   },
+   {
+    "id": "h9",
+    "name": "Mats Ahlgren",
+    "number": 9,
+    "side": "home",
+    "pos": "FW",
+    "slot": [
+     66,
+     34
+    ],
+    "look": {
+     "hair": "long",
+     "hairColor": "#e0c890",
+     "facial": "moustache"
+    }
+   },
+   {
+    "id": "h11",
+    "name": "Kai Lindqvist",
+    "number": 11,
+    "side": "home",
+    "pos": "FW",
+    "slot": [
+     62,
+     58
+    ],
+    "look": {
+     "hair": "side",
+     "hairColor": "#b07040"
+    }
+   },
+   {
+    "id": "a1",
+    "name": "Paul Ostermann",
+    "number": 1,
+    "side": "away",
+    "pos": "GK",
+    "slot": [
+     5,
+     34
+    ],
+    "look": {
+     "hair": "none",
+     "hairColor": "#2a2018"
+    }
+   },
+   {
+    "id": "a2",
+    "name": "Jan Petrov",
+    "number": 2,
+    "side": "away",
+    "pos": "DF",
+    "slot": [
+     23,
+     12
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#2a2018"
+    }
+   },
+   {
+    "id": "a4",
+    "name": "Ole Hansen",
+    "number": 4,
+    "side": "away",
+    "pos": "DF",
+    "slot": [
+     17,
+     27
+    ],
+    "look": {
+     "hair": "sides",
+     "hairColor": "#e8d8b0"
+    }
+   },
+   {
+    "id": "a5",
+    "name": "Tim Becker",
+    "number": 5,
+    "side": "away",
+    "pos": "DF",
+    "slot": [
+     17,
+     41
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#5a3a24"
+    }
+   },
+   {
+    "id": "a3",
+    "name": "Ivo Maric",
+    "number": 3,
+    "side": "away",
+    "pos": "DF",
+    "slot": [
+     23,
+     56
+    ],
+    "look": {
+     "hair": "side",
+     "hairColor": "#1a1410",
+     "facial": "big"
+    }
+   },
+   {
+    "id": "a6",
+    "name": "Rafael Duarte",
+    "number": 6,
+    "side": "away",
+    "pos": "MF",
+    "slot": [
+     36,
+     26
+    ],
+    "look": {
+     "hair": "curly",
+     "hairColor": "#1a1410"
+    }
+   },
+   {
+    "id": "a8",
+    "name": "Can Yilmaz",
+    "number": 8,
+    "side": "away",
+    "pos": "MF",
+    "slot": [
+     36,
+     42
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#140e0c"
+    }
+   },
+   {
+    "id": "a7",
+    "name": "Nico Falk",
+    "number": 7,
+    "side": "away",
+    "pos": "MF",
+    "slot": [
+     50,
+     12
+    ],
+    "look": {
+     "hair": "side",
+     "hairColor": "#7a4a2a"
+    }
+   },
+   {
+    "id": "a10",
+    "name": "Elias Moreau",
+    "number": 10,
+    "side": "away",
+    "pos": "MF",
+    "slot": [
+     52,
+     34
+    ],
+    "look": {
+     "hair": "long",
+     "hairColor": "#3a2416"
+    }
+   },
+   {
+    "id": "a11",
+    "name": "David Kern",
+    "number": 11,
+    "side": "away",
+    "pos": "MF",
+    "slot": [
+     50,
+     56
+    ],
+    "look": {
+     "hair": "short",
+     "hairColor": "#c89a5a"
+    }
+   },
+   {
+    "id": "a9",
+    "name": "Samu Ndiaye",
+    "number": 9,
+    "side": "away",
+    "pos": "FW",
+    "slot": [
+     64,
+     34
+    ],
+    "look": {
+     "hair": "none",
+     "hairColor": "#140e0c"
+    }
+   }
+  ],
+  "actions": [
+   {
+    "id": "a1",
+    "period": 1,
+    "t": 1380,
+    "minute": 23,
+    "side": "home",
+    "player": "h4",
+    "kind": "pass",
+    "success": true,
+    "x": 30,
+    "y": 40,
+    "end_x": 47,
+    "end_y": 51,
+    "vaep_off": 0.02,
+    "vaep_def": 0,
+    "xt_added": 0.012
+   },
+   {
+    "id": "a2",
+    "period": 1,
+    "t": 1381.4,
+    "minute": 23,
+    "side": "home",
+    "player": "h8",
+    "kind": "carry",
+    "success": true,
+    "x": 47,
+    "y": 51,
+    "end_x": 59,
+    "end_y": 55,
+    "vaep_off": 0.04,
+    "vaep_def": 0,
+    "xt_added": 0.024
+   },
+   {
+    "id": "a3",
+    "period": 1,
+    "t": 1383.2,
+    "minute": 23,
+    "side": "home",
+    "player": "h8",
+    "kind": "pass",
+    "success": true,
+    "x": 59,
+    "y": 55,
+    "end_x": 83,
+    "end_y": 60,
+    "vaep_off": 0.09,
+    "vaep_def": 0,
+    "xt_added": 0.054
+   },
+   {
+    "id": "a4",
+    "period": 1,
+    "t": 1384.6,
+    "minute": 23,
+    "side": "home",
+    "player": "h11",
+    "kind": "carry",
+    "success": true,
+    "x": 83,
+    "y": 60,
+    "end_x": 92,
+    "end_y": 51,
+    "vaep_off": 0.11,
+    "vaep_def": 0,
+    "xt_added": 0.066
+   },
+   {
+    "id": "a5",
+    "period": 1,
+    "t": 1386.1,
+    "minute": 23,
+    "side": "home",
+    "player": "h11",
+    "kind": "cross",
+    "success": true,
+    "x": 92,
+    "y": 51,
+    "end_x": 97,
+    "end_y": 36,
+    "vaep_off": 0.21,
+    "vaep_def": 0,
+    "xt_added": 0.126
+   },
+   {
+    "id": "a6",
+    "period": 1,
+    "t": 1386.7,
+    "minute": 23,
+    "side": "home",
+    "player": "h9",
+    "kind": "shot",
+    "success": true,
+    "x": 97,
+    "y": 36,
+    "end_x": 105,
+    "end_y": 33,
+    "vaep_off": 0.48,
+    "vaep_def": 0,
+    "xt_added": 0.288,
+    "goal": true,
+    "xg": 0.41,
+    "psxg": 0.66
+   },
+   {
+    "id": "b1",
+    "period": 2,
+    "t": 360,
+    "minute": 51,
+    "side": "away",
+    "player": "a10",
+    "kind": "pass",
+    "success": true,
+    "x": 58,
+    "y": 31,
+    "end_x": 81,
+    "end_y": 38,
+    "vaep_off": 0.08,
+    "vaep_def": 0,
+    "xt_added": 0.048
+   },
+   {
+    "id": "b2",
+    "period": 2,
+    "t": 361.5,
+    "minute": 51,
+    "side": "away",
+    "player": "a9",
+    "kind": "carry",
+    "success": true,
+    "x": 81,
+    "y": 38,
+    "end_x": 87,
+    "end_y": 36,
+    "vaep_off": 0.06,
+    "vaep_def": 0,
+    "xt_added": 0.036
+   },
+   {
+    "id": "b3",
+    "period": 2,
+    "t": 362.4,
+    "minute": 51,
+    "side": "away",
+    "player": "a9",
+    "kind": "shot",
+    "success": false,
+    "x": 87,
+    "y": 36,
+    "end_x": 104.6,
+    "end_y": 40.6,
+    "vaep_off": -0.02,
+    "vaep_def": 0,
+    "xt_added": 0,
+    "xg": 0.38
+   },
+   {
+    "id": "c1",
+    "period": 2,
+    "t": 1210,
+    "minute": 67,
+    "side": "away",
+    "player": "a7",
+    "kind": "carry",
+    "success": true,
+    "x": 70,
+    "y": 12,
+    "end_x": 85,
+    "end_y": 22,
+    "vaep_off": 0.07,
+    "vaep_def": 0,
+    "xt_added": 0.042
+   },
+   {
+    "id": "c2",
+    "period": 2,
+    "t": 1212.4,
+    "minute": 67,
+    "side": "away",
+    "player": "a7",
+    "kind": "shot",
+    "success": false,
+    "x": 85,
+    "y": 22,
+    "end_x": 104,
+    "end_y": 35,
+    "vaep_off": 0.05,
+    "vaep_def": 0,
+    "xt_added": 0.03,
+    "xg": 0.24,
+    "psxg": 0.52
+   },
+   {
+    "id": "c3",
+    "period": 2,
+    "t": 1212.9,
+    "minute": 67,
+    "side": "home",
+    "player": "h1",
+    "kind": "save",
+    "success": true,
+    "x": 1.6,
+    "y": 33.4,
+    "end_x": 6,
+    "end_y": 46,
+    "vaep_off": 0,
+    "vaep_def": 0.34,
+    "xt_added": 0
+   },
+   {
+    "id": "d1",
+    "period": 2,
+    "t": 1980,
+    "minute": 78,
+    "side": "home",
+    "player": "h5",
+    "kind": "pass",
+    "success": true,
+    "x": 32,
+    "y": 22,
+    "end_x": 77,
+    "end_y": 29,
+    "vaep_off": 0.12,
+    "vaep_def": 0,
+    "xt_added": 0.072
+   },
+   {
+    "id": "d2",
+    "period": 2,
+    "t": 1982.6,
+    "minute": 78,
+    "side": "home",
+    "player": "h9",
+    "kind": "carry",
+    "success": true,
+    "x": 77,
+    "y": 29,
+    "end_x": 88,
+    "end_y": 31,
+    "vaep_off": 0.15,
+    "vaep_def": 0,
+    "xt_added": 0.09
+   },
+   {
+    "id": "d3",
+    "period": 2,
+    "t": 1984,
+    "minute": 78,
+    "side": "home",
+    "player": "h9",
+    "kind": "shot",
+    "success": true,
+    "x": 88,
+    "y": 31,
+    "end_x": 105,
+    "end_y": 36.2,
+    "vaep_off": 0.44,
+    "vaep_def": 0,
+    "xt_added": 0.264,
+    "goal": true,
+    "xg": 0.29,
+    "psxg": 0.71
+   }
+  ],
+  "recap": {
+   "player_of_match": {
+    "player": "h9",
+    "vaep": 1.12,
+    "outlier": {
+     "metric": "xG",
+     "value": "0.70",
+     "pct": 97,
+     "baseline": "Bundesliga strikers"
+    },
+    "stats": [
+     [
+      "Goals",
+      "2"
+     ],
+     [
+      "xG",
+      "0.70"
+     ],
+     [
+      "VAEP",
+      "+1.12"
+     ]
+    ]
+   },
+   "best": [
+    {
+     "player": "h9",
+     "vaep": 1.12
+    },
+    {
+     "player": "h11",
+     "vaep": 0.58
+    },
+    {
+     "player": "h1",
+     "vaep": 0.41
+    }
+   ],
+   "quiet": [
+    {
+     "player": "a4",
+     "vaep": -0.31
+    }
+   ],
+   "key_actions": [
+    {
+     "id": "k1",
+     "kind": "goal",
+     "minute": 23,
+     "side": "home",
+     "player": "h9",
+     "assist": "h11",
+     "chain": [
+      "a1",
+      "a2",
+      "a3",
+      "a4",
+      "a5",
+      "a6"
+     ],
+     "vaep": 0.48,
+     "xg": 0.41,
+     "score_after": [
+      1,
+      0
+     ]
+    },
+    {
+     "id": "k2",
+     "kind": "chance",
+     "minute": 51,
+     "side": "away",
+     "player": "a9",
+     "assist": "a10",
+     "chain": [
+      "b1",
+      "b2",
+      "b3"
+     ],
+     "vaep": -0.02,
+     "xg": 0.38
+    },
+    {
+     "id": "k3",
+     "kind": "save",
+     "minute": 67,
+     "side": "home",
+     "player": "h1",
+     "chain": [
+      "c1",
+      "c2",
+      "c3"
+     ],
+     "vaep": 0.34
+    },
+    {
+     "id": "k4",
+     "kind": "goal",
+     "minute": 78,
+     "side": "home",
+     "player": "h9",
+     "assist": "h5",
+     "chain": [
+      "d1",
+      "d2",
+      "d3"
+     ],
+     "vaep": 0.44,
+     "xg": 0.29,
+     "score_after": [
+      2,
+      0
+     ]
+    }
+   ]
+  },
+  "copy": {
+   "headline": "Ahlgren double sinks Nordhafen",
+   "hook_vo": "Two goals. One striker.",
+   "actions": [
+    {
+     "id": "k1",
+     "caption": "Lindqvist cuts it back, Ahlgren finishes",
+     "voiceover": "Lindqvist burns down the left, cuts it back, and Ahlgren sweeps it in."
+    },
+    {
+     "id": "k2",
+     "caption": "Ndiaye drags it wide",
+     "voiceover": "Nordhafen's best chance. Ndiaye is clean through and drags it wide."
+    },
+    {
+     "id": "k3",
+     "caption": "Brenner keeps it at one",
+     "voiceover": "Falk cuts inside and Brenner gets down fast to keep it at one-nil."
+    },
+    {
+     "id": "k4",
+     "caption": "One long ball, two-nil",
+     "voiceover": "Then one long ball from Kramer, and Ahlgren makes it two."
+    }
+   ],
+   "potm_line": "Player of the match: Ahlgren. A ninety-seventh percentile night."
+  },
+  "credit": "Synthetic demo data. Positions reconstructed from event data."
+ }
+}
