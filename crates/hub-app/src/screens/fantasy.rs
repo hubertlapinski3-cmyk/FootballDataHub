@@ -295,7 +295,7 @@ impl App {
         self.fantasy_start(&ctx);
         self.fantasy_refresh(ui.ctx().input(|i| i.pointer.any_down()));
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Fantasy", true) {
+            if top_bar(ui, "Build your", "Fantasy") {
                 self.back();
             }
             let (running, err, matches) = {
@@ -810,8 +810,10 @@ impl App {
                 let chosen: Vec<u64> = if self.fantasy.keep.stars.len() == 3 && self.fantasy.keep.stars.iter().all(|i| l.eleven.ids.contains(i)) { self.fantasy.keep.stars.clone() } else { l.stars.to_vec() };
                 let total = fx::with_stars(&l.eleven, &members, &chosen);
                 ui.label(RichText::new(format!("Auto-11 · {}-{}-{} · {:.0} projected points", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, total)).font(bold(13.0)).color(fg()));
-                let names: Vec<String> = l.eleven.ids.iter().filter_map(|i| by_id.get(i)).map(|p| if chosen.contains(&p.id) { format!("{} (1.5x)", p.short) } else { p.short.clone() }).collect();
-                ui.label(RichText::new(names.join(" · ")).font(body(12.0)).color(sub()));
+                let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| by_id.get(i)).map(|p| (p.pos, p.short.clone(), score(p), chosen.contains(&p.id))).collect();
+                ui.add_space(6.0);
+                tactics_pitch(ui, &eleven);
+                ui.label(RichText::new("Shirts carry the projected points; lime marks the three Stars at 1.5x.").font(body(12.0)).color(sub()));
             }
             if squad.is_empty() {
                 ui.label(RichText::new("Shortlist players, select one and add it here. Three Stars score 1.5x.").font(body(12.0)).color(sub()));
@@ -859,6 +861,41 @@ impl App {
     }
 }
 
+/// Position, name, projected points, and whether the player is one of the three Stars.
+type PitchPlayer = (Pos, String, f64, bool);
+
+/// The eleven as shirts on a dark pitch, attack at the top.
+fn tactics_pitch(ui: &mut Ui, eleven: &[PitchPlayer]) {
+    let w = ui.available_width();
+    let h = (w * 1.12).min(520.0);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let p = ui.painter_at(r);
+    let line = Stroke::new(1.0, BORDER_SUBTLE);
+    p.rect_filled(r, 20.0, BG_BASE);
+    p.rect_stroke(r, 20.0, line, egui::StrokeKind::Inside);
+    p.line_segment([r.left_center(), r.right_center()], line);
+    p.circle_stroke(r.center(), w * 0.13, line);
+    for top in [true, false] {
+        for (bw, bh) in [(0.52, 0.13), (0.24, 0.05)] {
+            let y = if top { r.top() } else { r.bottom() - h * bh };
+            p.rect_stroke(egui::Rect::from_min_size(egui::pos2(r.center().x - w * bw / 2.0, y), Vec2::new(w * bw, h * bh)), 4.0, line, egui::StrokeKind::Inside);
+        }
+    }
+    for (pos, y) in [(Pos::FOR, 0.14), (Pos::MID, 0.38), (Pos::DEF, 0.63), (Pos::GK, 0.86)] {
+        let row: Vec<&PitchPlayer> = eleven.iter().filter(|x| x.0 == pos).collect();
+        let cell = w / row.len().max(1) as f32;
+        for (i, (_, name, pts, star)) in row.iter().enumerate() {
+            // the outer players of a line sit a little deeper, so a line reads as a shape and not as a row
+            let off = if row.len() > 2 { ((i as f32 + 0.5) / row.len() as f32 - 0.5).abs() * 0.07 * h } else { 0.0 };
+            let c = egui::pos2(r.left() + cell * (i as f32 + 0.5), r.top() + h * y + off - 6.0);
+            shirt(&p, c, 34.0, if *star { ACCENT } else { TEXT_PRIMARY });
+            p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, format!("{pts:.0}"), egui::FontId::new(13.0, head(13.0).family), ON_SILVER);
+            let g = super::one_line(ui, name, semi(10.5), TEXT_PRIMARY, cell - 4.0);
+            p.galley(egui::pos2(c.x - g.size().x / 2.0, c.y + 19.0), g, TEXT_PRIMARY);
+        }
+    }
+}
+
 // ------------------------------------------------------------------ planner and accuracy
 
 impl App {
@@ -881,16 +918,35 @@ impl App {
                     pane_spacing(ui);
                     self.fantasy_sandbox(ui);
                     ui.add_space(12.0);
+                    self.fantasy_eleven(ui);
+                    ui.add_space(12.0);
                     self.fantasy_accuracy(ui);
                 });
             });
         } else {
             self.fantasy_matrix(ui, w);
             ui.add_space(12.0);
+            self.fantasy_eleven(ui);
+            ui.add_space(12.0);
             self.fantasy_sandbox(ui);
             ui.add_space(12.0);
             self.fantasy_accuracy(ui);
         }
+    }
+
+    /// The best eleven of the squad for the next matchday, on the pitch.
+    fn fantasy_eleven(&mut self, ui: &mut Ui) {
+        let Some(l) = fx::optimize_xi(&self.fantasy_members()) else { return };
+        let stars = &self.fantasy.keep.stars;
+        let chosen: Vec<u64> = if stars.len() == 3 && stars.iter().all(|i| l.eleven.ids.contains(i)) { stars.clone() } else { l.stars.to_vec() };
+        let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| self.fantasy.rated.iter().find(|p| p.id == *i)).map(|p| (p.pos, p.short.clone(), self.fantasy.proj.expected(p.id, 1), chosen.contains(&p.id))).collect();
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Explore").font(body(16.0)).color(TEXT_SECONDARY));
+            ui.add_space(-8.0);
+            headline(ui, &format!("Tactics {}-{}-{}", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2), 34.0);
+            tactics_pitch(ui, &eleven);
+        });
     }
 
     fn fantasy_matrix(&mut self, ui: &mut Ui, width: f32) {

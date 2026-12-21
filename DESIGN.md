@@ -94,17 +94,21 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
 - Primary button (`style::cta`): lime pill, black label. Secondary (`style::ghost`): charcoal pill,
   hairline, white label, lime hover stroke.
 - Chip (`style::chip`): inactive charcoal pill with hairline and secondary text; active lime fill with
-  black text. Tabs (`style::tab_row`) are a segmented pill bar: charcoal track, lime active segment.
+  black text. Tabs (`style::tab_row`) are a dark track with one charcoal pill per tab, the active one lime.
 - Cards: BG_SURFACE, 1px BORDER_SUBTLE, 24px radius, flat, 20 of padding. Panels 28.
-- Top bar: 64pt black band, circular charcoal back button, condensed uppercase title at 34px, truncating.
+- Top bar: circular charcoal back button, a light eyebrow word ("Explore") and under it the huge condensed
+  uppercase title (52px, 32px on a phone) whose letters fade from white into silver (`style::faded`).
   Section titles: lime tick plus condensed uppercase 24px.
 - Navigation: Compact gets a floating charcoal pill bottom bar (Home, Matches, BVB, Fantasy, Tables,
   Compare, Settings) with the active destination an elongated lime pill with black icon and label;
   Regular/Wide get the sidebar with the active row a lime pill. Scout stays a sidebar destination.
-- Match cards are ticket cards: competition/date eyebrow, crests on silver plates, condensed uppercase
-  team names, hero score, black VS disc, ticket notches cut into both sides, metric chips below. The
-  first/latest card on Home (and the latest Dortmund match in the BVB tab) is the featured lime card
-  with black text.
+- Match cards are tickets (`screens::ticket`, body in `style::ticket_body`): a plate with both crests, the club
+  names on two lines (last word quieter) and a black VS disc, over a strip with the score between two facts.
+  The two pieces have their own round corners, so the seam notches itself; the upper edge dips and the lower
+  edge bulges in the middle, so stacked tickets nest. In a newest-first grid the first ticket is lime, the
+  rest of the first row silver, all others charcoal (`Tone::at`). The beaten side's score is the quieter one.
+- Won, drawn and lost are three tiles whose heights follow their share (`style::outcome_tiles`).
+- The fantasy eleven stands on a dark pitch as shirts carrying projected points; lime shirts are the Stars.
 - Inputs: charcoal pill, hairline, white text, TEXT_MUTED hint.
 - Tables: aligned columns with headers over tabular numbers, zebra rows, hover BG_HOVER, points in
   lime. On narrow screens the club/player column stays frozen while the stat columns scroll left–right

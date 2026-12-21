@@ -117,8 +117,9 @@ impl App {
             ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
             egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
                 ui.add_space(8.0);
-                eyebrow(ui, &format!("Borussia Dortmund · Bundesliga{}", if d.season.is_empty() { String::new() } else { format!(" · {}", d.season) }));
-                headline(ui, "BVB", 56.0);
+                ui.label(RichText::new(format!("Borussia Dortmund{}", if d.season.is_empty() { String::new() } else { format!(" · {}", d.season) })).font(body(20.0)).color(TEXT_SECONDARY));
+                ui.add_space(-10.0);
+                headline(ui, "BVB", if ui.available_width() < 560.0 { 60.0 } else { 80.0 });
                 ui.add_space(10.0);
                 if d.row.is_none() && d.matches.is_empty() && d.squad.is_empty() {
                     card(true).show(ui, |ui| {
@@ -208,6 +209,8 @@ impl App {
                 ui.painter().rect_filled(tick, 2.5, BVB_YELLOW);
                 if let Some(r) = &d.row {
                     ui.add_space(14.0);
+                    outcome_tiles(ui, r.w as u32, r.d as u32, r.l as u32);
+                    ui.add_space(14.0);
                     let xpts = d.xpts.iter().find(|(t, _)| is_dortmund(t)).map(|(_, v)| *v);
                     let xplace = d.xpts.iter().position(|(t, _)| is_dortmund(t)).map(|i| i + 1);
                     // frame rows are chunked by width, never horizontal_wrapped (it widens the screen)
@@ -242,18 +245,19 @@ impl App {
     }
 
     fn bvb_next(&mut self, ui: &mut Ui, f: &Fixture) {
-        card(true).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            eyebrow(ui, &format!("Next fixture · {} · {}", f.competition, super::kickoff_text(&f.kickoff)));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                self.club_crest(ui, &f.home, 34.0);
-                ui.label(RichText::new(f.home.to_uppercase()).font(head(24.0)).color(TEXT_PRIMARY));
-                ui.label(RichText::new("VS").font(head(18.0)).color(TEXT_MUTED));
-                self.club_crest(ui, &f.away, 34.0);
-                ui.label(RichText::new(f.away.to_uppercase()).font(head(24.0)).color(TEXT_PRIMARY));
-            });
-        });
+        let t = super::Ticket {
+            home: &f.home,
+            away: &f.away,
+            crests: self.club_crests(&ui.ctx().clone(), &f.home, &f.away),
+            score: None,
+            over: &super::kickoff_text(&f.kickoff),
+            left: (&f.competition.to_uppercase(), String::new()),
+            right: ("FIXTURE", String::new()),
+            tone: Tone::Silver,
+            progress: None,
+        };
+        let w = ui.available_width();
+        super::ticket(ui, w, &t);
     }
 
     fn bvb_matches(&mut self, ui: &mut Ui, d: &BvbData) {
@@ -266,35 +270,20 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let mut open: Option<CatalogMatch> = None;
-        for (i, (comp, m)) in d.matches.iter().enumerate() {
-            let w = ui.available_width();
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 104.0), Sense::click());
-            let fill = if i == 0 { ACCENT } else if resp.hovered() { BG_HOVER } else { BG_SURFACE };
-            let ink = if i == 0 { ON_PRIMARY } else { TEXT_PRIMARY };
-            let quiet = if i == 0 { ON_PRIMARY } else { TEXT_SECONDARY };
-            let p = ui.painter();
-            p.rect_filled(rect, CARD_RADIUS as f32, fill);
-            if i > 0 {
-                p.rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-            }
-            // ticket notches
-            for cx in [rect.left(), rect.right()] {
-                p.circle_filled(egui::pos2(cx, rect.center().y), 9.0, BG_BASE);
-            }
-            p.text(egui::pos2(rect.left() + 18.0, rect.top() + 16.0), egui::Align2::LEFT_CENTER, format!("{} · {}", comp.to_uppercase(), m.date.get(..10).unwrap_or(&m.date)), semi(10.5), quiet);
-            for (side, name, score) in [(0usize, &m.home, m.score[0]), (1usize, &m.away, m.score[1])] {
-                let y = rect.top() + 42.0 + side as f32 * 34.0;
-                let crest_r = egui::Rect::from_center_size(egui::pos2(rect.left() + 34.0, y), Vec2::splat(28.0));
-                let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
-                self.club_crest(&mut cui, name, 28.0);
-                let g = trunc(ui, &name.to_uppercase(), head(23.0), ink, w - 130.0);
-                ui.painter().galley(egui::pos2(rect.left() + 56.0, y - g.size().y / 2.0), g, ink);
-                ui.painter().text(egui::pos2(rect.right() - 20.0, y), egui::Align2::RIGHT_CENTER, score.to_string(), head(28.0), ink);
-            }
-            if resp.clicked() {
-                open = Some(m.clone());
-            }
-            ui.add_space(10.0);
+        let w = ui.available_width();
+        let cols = crate::layout::columns(w, 270.0, 16.0).clamp(1, 2);
+        let cw = crate::layout::column_w(w, cols, 16.0);
+        let list: Vec<_> = d.matches.iter().enumerate().collect();
+        for row in list.chunks(cols) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for (i, (comp, m)) in row {
+                    if self.catalog_ticket(ui, comp, m, cw, Tone::at(*i, cols)) {
+                        open = Some(m.clone());
+                    }
+                }
+            });
+            ui.add_space(8.0);
         }
         if let Some(m) = open {
             self.open_remote(&ctx, &m);

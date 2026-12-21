@@ -540,35 +540,55 @@ pub fn eyebrow(ui: &mut Ui, t: &str) {
     ui.label(RichText::new(t).font(body(scale::SMALL)).color(TEXT_SECONDARY));
 }
 
-/// Screen headline: huge condensed uppercase, truncating instead of widening the layout.
+/// A line whose letters fade from `from` to `to`, left to right, after holding `from` for the first part.
+/// Used for the screen headlines.
+pub fn faded(text: &str, font: FontId, from: Color32, to: Color32) -> egui::text::LayoutJob {
+    let n = text.chars().count();
+    let mut job = egui::text::LayoutJob::default();
+    for (i, c) in text.chars().enumerate() {
+        let t = if n < 2 { 0.0 } else { ((i as f32 / (n - 1) as f32 - 0.4) / 0.6).clamp(0.0, 1.0) };
+        job.append(&c.to_string(), 0.0, egui::TextFormat::simple(font.clone(), mix(to, from, (t * 100.0) as u32)));
+    }
+    job
+}
+
+/// Screen headline: huge condensed uppercase fading into silver, truncating instead of widening the layout.
 pub fn headline(ui: &mut Ui, t: &str, size: f32) {
     let w = ui.available_width();
     ui.allocate_ui_with_layout(Vec2::new(w, size * 1.15), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_max_width(w);
-        ui.add(egui::Label::new(RichText::new(t.to_uppercase()).font(head(size)).color(TEXT_PRIMARY)).truncate());
+        ui.add(egui::Label::new(faded(&t.to_uppercase(), head(size), TEXT_PRIMARY, TEXT_MUTED)).truncate());
     });
 }
 
-/// Top bar with a back arrow; returns true when back was pressed. Black band, circular charcoal
-/// back button, condensed uppercase title.
-pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
-    let _ = dark;
+/// Top bar with a back arrow; returns true when back was pressed. Circular charcoal back button, a light
+/// eyebrow word and the huge condensed uppercase title under it.
+pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
     let mut back = false;
-    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 64.0));
+    let small = ui.available_width() < 560.0;
+    let (h, over, size) = if small { (64.0, 13.0, 32.0) } else { (96.0, 20.0, 52.0) };
+    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), h));
     ui.painter().rect_filled(band, 0.0, BG_BASE);
     ui.horizontal(|ui| {
-        ui.set_min_height(64.0);
-        ui.spacing_mut().item_spacing.x = 12.0;
-        let r = back_button(ui, TEXT_PRIMARY);
-        if r.clicked() {
+        ui.set_min_height(h);
+        ui.spacing_mut().item_spacing.x = if small { 12.0 } else { 18.0 };
+        if back_button(ui, TEXT_PRIMARY).clicked() {
             back = true;
         }
-        // long titles truncate instead of widening the screen
+        // painted, so a long title is cut instead of widening the screen
         let w = ui.available_width();
-        ui.allocate_ui_with_layout(Vec2::new(w, 56.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).font(head(34.0)).color(TEXT_PRIMARY)).truncate());
-        });
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h - 4.0), Sense::hover());
+        let mut job = faded(&title.to_uppercase(), head(size), TEXT_PRIMARY, TEXT_MUTED);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+        let title_g = ui.painter().layout_job(job);
+        let over_g = ui.painter().layout_no_wrap(eyebrow.to_string(), body(over), TEXT_SECONDARY);
+        // the two lines sit close together: the condensed face carries a lot of empty line height
+        let lap = size * 0.12;
+        let top = r.center().y - (over_g.size().y + title_g.size().y - lap) / 2.0;
+        let ty = top + over_g.size().y - lap;
+        ui.painter().galley(egui::pos2(r.left() + 1.0, top), over_g, TEXT_SECONDARY);
+        ui.painter().galley(egui::pos2(r.left(), ty), title_g, TEXT_PRIMARY);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title));
     });
     back
 }
@@ -637,8 +657,8 @@ pub fn halftone(ui: &Ui, c: egui::Pos2, radius: f32, col: Color32, strength: f32
     }
 }
 
-/// Segmented pill tab bar; returns the index tapped. Charcoal track, lime pill for the active tab
-/// with black text. Scrollable so it is never wider than the screen at large text sizes.
+/// Segmented pill tab bar; returns the index tapped. A dark track holding one charcoal pill per tab,
+/// the active one lime with black text. Scrollable so it is never wider than the screen at large text sizes.
 pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
     let mut hit = None;
     egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels.len())).show(ui, |ui| {
@@ -649,7 +669,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         let h = control_h(ui);
         let (track, _) = ui.allocate_exact_size(Vec2::new(if even { track_w } else { 0.0 }, h + 8.0), Sense::hover());
         if even {
-            ui.painter().rect_filled(track, (h + 8.0) / 2.0, BG_CONTROL);
+            ui.painter().rect_filled(track, (h + 8.0) / 2.0, BG_SURFACE);
         }
         // draw the segments over the track in a child ui pinned to it (or flowing, when scrolling)
         let mut row = if even {
@@ -660,7 +680,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         row.spacing_mut().item_spacing.x = 4.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
-            let (fill, col) = if on { (ACCENT, ON_PRIMARY) } else { (Color32::TRANSPARENT, TEXT_SECONDARY) };
+            let (fill, col) = if on { (ACCENT, ON_PRIMARY) } else { (BG_CONTROL, TEXT_SECONDARY) };
             let w = if even { cell - 4.0 } else { 0.0 };
             let r = row.add(egui::Button::new(RichText::new(*l).font(semi(scale::BODY)).color(col)).fill(fill).stroke(Stroke::NONE).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(w, h)));
             if r.clicked() {
@@ -671,6 +691,177 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
     hit
 }
 
+
+/// The three looks of a match ticket. The newest match is lime, the ones beside it silver, the rest charcoal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    Lime,
+    Silver,
+    Charcoal,
+}
+
+impl Tone {
+    /// Tone of the `i`th card of a newest-first grid with `cols` columns.
+    pub fn at(i: usize, cols: usize) -> Tone {
+        if i == 0 {
+            Tone::Lime
+        } else if i < cols.max(2) {
+            Tone::Silver
+        } else {
+            Tone::Charcoal
+        }
+    }
+    /// Fill of the plate with the clubs.
+    pub fn plate(self) -> Color32 {
+        match self {
+            Tone::Lime => ACCENT,
+            Tone::Silver => SILVER,
+            Tone::Charcoal => BG_SURFACE,
+        }
+    }
+    /// Fill of the strip with the score.
+    pub fn strip(self) -> Color32 {
+        match self {
+            Tone::Charcoal => BG_CONTROL,
+            _ => TEXT_PRIMARY,
+        }
+    }
+    pub fn ink(self) -> Color32 {
+        match self {
+            Tone::Charcoal => TEXT_PRIMARY,
+            _ => ON_SILVER,
+        }
+    }
+    /// The quieter ink on the plate: second line of a name.
+    pub fn quiet(self) -> Color32 {
+        match self {
+            Tone::Charcoal => TEXT_SECONDARY,
+            _ => blend(ON_SILVER, self.plate(), 74),
+        }
+    }
+    /// The quieter ink on the strip: captions and the date.
+    pub fn strip_quiet(self) -> Color32 {
+        match self {
+            Tone::Charcoal => TEXT_SECONDARY,
+            _ => blend(ON_SILVER, self.strip(), 66),
+        }
+    }
+}
+
+/// How far a ticket's upper edge dips, and its lower edge bulges, in the middle: stacked tickets nest.
+pub const TICKET_DIP: f32 = 8.0;
+
+/// Outline of one ticket plate, clockwise. With `dip` the upper edge is high at both shoulders and lower in
+/// the middle; with `bulge` the lower edge reaches further down in the middle.
+fn plate_path(r: egui::Rect, radius: f32, dip: bool, bulge: bool) -> Vec<egui::Pos2> {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let ease = |t: f32| (1.0 - (t * PI).cos()) / 2.0;
+    let mut v = Vec::with_capacity(96);
+    let arc = |v: &mut Vec<egui::Pos2>, cx: f32, cy: f32, from: f32| {
+        for k in 0..=10 {
+            let a = from + FRAC_PI_2 * k as f32 / 10.0;
+            v.push(egui::pos2(cx + radius * a.cos(), cy + radius * a.sin()));
+        }
+    };
+    let (a, b, c, d) = (r.left() + r.width() * 0.30, r.left() + r.width() * 0.40, r.left() + r.width() * 0.60, r.left() + r.width() * 0.70);
+    let low = r.bottom() - if bulge { TICKET_DIP } else { 0.0 };
+    arc(&mut v, r.left() + radius, r.top() + radius, PI);
+    if dip {
+        for k in 0..=10 {
+            let t = k as f32 / 10.0;
+            v.push(egui::pos2(a + (b - a) * t, r.top() + TICKET_DIP * ease(t)));
+        }
+        for k in 0..=10 {
+            let t = k as f32 / 10.0;
+            v.push(egui::pos2(c + (d - c) * t, r.top() + TICKET_DIP * (1.0 - ease(t))));
+        }
+    }
+    arc(&mut v, r.right() - radius, r.top() + radius, -FRAC_PI_2);
+    arc(&mut v, r.right() - radius, low - radius, 0.0);
+    if bulge {
+        for k in 0..=10 {
+            let t = k as f32 / 10.0;
+            v.push(egui::pos2(d + (c - d) * t, low + TICKET_DIP * ease(t)));
+        }
+        for k in 0..=10 {
+            let t = k as f32 / 10.0;
+            v.push(egui::pos2(b + (a - b) * t, low + TICKET_DIP * (1.0 - ease(t))));
+        }
+    }
+    arc(&mut v, r.left() + radius, low - radius, FRAC_PI_2);
+    v
+}
+
+/// Fill a plate outline from its centre (every outline point is visible from there), edge smoothed by a line.
+fn fill_plate(p: &egui::Painter, pts: Vec<egui::Pos2>, center: egui::Pos2, fill: Color32, edge: Stroke) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, fill);
+    let n = pts.len() as u32;
+    for q in &pts {
+        mesh.colored_vertex(*q, fill);
+    }
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    p.add(egui::Shape::mesh(mesh));
+    p.add(egui::Shape::closed_line(pts, edge));
+}
+
+/// The body of a match ticket: a plate for the clubs over a strip for the score, two rounded pieces that meet
+/// at `seam` (measured from the top). Returns the plate and the strip.
+pub fn ticket_body(p: &egui::Painter, rect: egui::Rect, seam: f32, tone: Tone, hovered: bool) -> [egui::Rect; 2] {
+    let y = rect.top() + seam;
+    let top = egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), y - 1.0));
+    let low = egui::Rect::from_min_max(egui::pos2(rect.left(), y + 1.0), rect.max);
+    let radius = 20.0;
+    for (r, fill, dip) in [(top, tone.plate(), true), (low, tone.strip(), false)] {
+        let edge = if hovered {
+            Stroke::new(1.5, if tone == Tone::Lime { TEXT_PRIMARY } else { ACCENT })
+        } else if tone == Tone::Charcoal {
+            Stroke::new(1.0, BORDER_SUBTLE)
+        } else {
+            Stroke::new(1.0, fill)
+        };
+        fill_plate(p, plate_path(r, radius, dip, !dip), r.center(), fill, edge);
+    }
+    [top, low]
+}
+
+/// Won, drawn and lost as three tiles whose heights follow their share of the matches played.
+pub fn outcome_tiles(ui: &mut Ui, w: u32, d: u32, l: u32) {
+    let n = (w + d + l).max(1) as f32;
+    let width = ui.available_width();
+    let k = text_scale_pct() as f32 / 100.0;
+    let (low, high) = (44.0 * k, 92.0 * k);
+    let gap = 8.0;
+    let cw = (width - 2.0 * gap) / 3.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, high), Sense::hover());
+    let most = w.max(d).max(l).max(1) as f32;
+    let soft = blend(ACCENT, TEXT_PRIMARY, 60);
+    for (i, (v, label, fill)) in [(w, "WON", ACCENT), (d, "DRAWN", soft), (l, "LOST", TEXT_PRIMARY)].into_iter().enumerate() {
+        let h = low + (high - low) * v as f32 / most;
+        let x = rect.left() + i as f32 * (cw + gap);
+        let r = egui::Rect::from_min_max(egui::pos2(x, rect.bottom() - h), egui::pos2(x + cw, rect.bottom()));
+        ui.painter().rect_filled(r, 14.0, fill);
+        let mut job = egui::text::LayoutJob::default();
+        job.append(&format!("{:.0}%", v as f32 / n * 100.0), 0.0, egui::TextFormat::simple(head(22.0), ON_SILVER));
+        job.append(label, 5.0, egui::TextFormat::simple(head(15.0), blend(ON_SILVER, fill, 74)));
+        let g = ui.painter().layout_job(job);
+        ui.painter().galley(egui::pos2(r.center().x - g.size().x / 2.0, r.bottom() - 10.0 * k - g.size().y), g, ON_SILVER);
+    }
+}
+
+/// A football shirt centred on `c`, `size` wide.
+pub fn shirt(p: &egui::Painter, c: egui::Pos2, size: f32, fill: Color32) {
+    let u = size / 20.0;
+    let at = |x: f32, y: f32| egui::pos2(c.x + x * u, c.y + y * u);
+    let edge = Stroke::new(1.0, fill);
+    p.rect_filled(egui::Rect::from_min_max(at(-6.0, -8.0), at(6.0, 9.0)), 1.5 * u, fill);
+    for s in [-1.0f32, 1.0] {
+        p.add(egui::Shape::convex_polygon(vec![at(5.0 * s, -8.0), at(10.0 * s, -4.5), at(8.0 * s, 0.0), at(5.0 * s, -1.0)], fill, edge));
+    }
+    p.circle_filled(at(0.0, -8.6), 2.6 * u, BG_BASE);
+}
 
 /// Mark used when no crest image is available. Team colour is data, not chrome: the mark is a neutral shield.
 pub fn monogram(ui: &mut Ui, name: &str, col: Color32, size: f32) {
@@ -760,6 +951,22 @@ mod palette_tests {
         assert_ne!(SERIES_A, SERIES_B);
         assert!(contrast(SERIES_A, BG_SURFACE) >= 4.5);
         assert!(contrast(SERIES_B, BG_SURFACE) >= 4.5);
+    }
+    #[test]
+    fn ticket_text_reads_on_every_tone() {
+        for t in [Tone::Lime, Tone::Silver, Tone::Charcoal] {
+            for (bg, quiet) in [(t.plate(), t.quiet()), (t.strip(), t.strip_quiet())] {
+                assert!(contrast(t.ink(), bg) >= 7.0, "{t:?} ink on {bg:?}");
+                assert!(contrast(quiet, bg) >= 4.5, "{t:?} quiet on {bg:?}");
+            }
+        }
+    }
+    #[test]
+    fn a_ticket_plate_stays_inside_its_rect() {
+        let r = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), Vec2::new(260.0, 90.0));
+        for (dip, bulge) in [(true, false), (false, true), (true, true)] {
+            assert!(plate_path(r, 20.0, dip, bulge).iter().all(|q| r.expand(0.01).contains(*q)));
+        }
     }
     #[test]
     fn canvas_is_near_black_and_accent_is_lime() {

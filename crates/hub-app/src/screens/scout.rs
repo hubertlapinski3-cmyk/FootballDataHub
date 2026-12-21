@@ -113,44 +113,30 @@ impl App {
         library::spawn_build(self.root.clone(), Source::Packet(Box::new(job)), false, None, None, self.build.clone(), ctx.clone());
     }
 
-    /// One catalog match as a card. Returns true when tapped.
-    fn remote_card(&mut self, ui: &mut Ui, l: &LeagueCatalog, m: &CatalogMatch, width: f32) -> bool {
+    /// One catalog match as a ticket. Returns true when tapped.
+    fn remote_card(&mut self, ui: &mut Ui, l: &LeagueCatalog, m: &CatalogMatch, width: f32, tone: Tone) -> bool {
+        let comp = League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name).to_string();
+        self.catalog_ticket(ui, &comp, m, width, tone)
+    }
+
+    /// The ticket of a catalog match: competition on the left, whether it is on this device on the right.
+    pub(crate) fn catalog_ticket(&mut self, ui: &mut Ui, comp: &str, m: &CatalogMatch, width: f32, tone: Tone) -> bool {
         let saved = self.lib.entries.iter().any(|e| e.s.id == m.id);
         let st = self.build.lock().unwrap().clone();
         let building = st.running && st.target.as_deref() == Some(m.id.as_str());
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, if building { 132.0 } else { 112.0 }), Sense::click());
-        let p = ui.painter();
-        p.rect_filled(rect, CARD_RADIUS as f32, if resp.hovered() { BG_HOVER } else { BG_SURFACE });
-        p.rect_stroke(rect, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-        for cx in [rect.left(), rect.right()] {
-            p.circle_filled(egui::pos2(cx, rect.center().y), 9.0, BG_BASE);
-        }
-        let comp = League::from_slug(&l.slug).map(|x| x.pill()).unwrap_or(&l.name);
-        p.text(egui::pos2(rect.left() + 18.0, rect.top() + 16.0), egui::Align2::LEFT_CENTER, format!("{} · {}", comp.to_uppercase(), m.date.get(..10).unwrap_or(&m.date)), semi(10.5), TEXT_SECONDARY);
-        for (side, name, score) in [(0usize, &m.home, m.score[0]), (1usize, &m.away, m.score[1])] {
-            let y = rect.top() + 44.0 + side as f32 * 34.0;
-            let crest_r = egui::Rect::from_center_size(egui::pos2(rect.left() + 34.0, y), Vec2::splat(28.0));
-            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
-            self.club_crest(&mut cui, name, 28.0);
-            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(egui::pos2(rect.left() + 56.0, y - 14.0), egui::pos2(rect.right() - 64.0, y + 14.0))));
-            cui.add(egui::Label::new(RichText::new(name.to_uppercase()).font(head(23.0)).color(TEXT_PRIMARY)).truncate());
-            ui.painter().text(egui::pos2(rect.right() - 20.0, y), egui::Align2::RIGHT_CENTER, score.to_string(), head(28.0), TEXT_PRIMARY);
-        }
-        // black VS disc between the rows
-        let vs = egui::pos2(rect.right() - 52.0, rect.top() + 61.0);
-        ui.painter().circle_filled(vs, 13.0, BG_BASE);
-        ui.painter().text(vs, egui::Align2::CENTER_CENTER, "VS", head(13.0), TEXT_PRIMARY);
-        if building {
-            let bar = egui::Rect::from_min_size(egui::pos2(rect.left() + 18.0, rect.bottom() - 26.0), Vec2::new(width - 36.0, 6.0));
-            let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-            bui.add(egui::ProgressBar::new(st.frac).fill(accent()).desired_height(6.0));
-            ui.painter().text(egui::pos2(rect.left() + 18.0, rect.bottom() - 36.0), egui::Align2::LEFT_CENTER, format!("Building · {}", super::step_text(&st.step, &st.detail)), semi(11.5), accent());
-        } else {
-            let (txt, col) = if saved { ("ON DEVICE", accent()) } else if self.data.mode == crate::data::MODE_MAC { ("OPEN", TEXT_SECONDARY) } else { ("DOWNLOAD", TEXT_SECONDARY) };
-            ui.painter().text(egui::pos2(rect.right() - 20.0, rect.top() + 16.0), egui::Align2::RIGHT_CENTER, txt, semi(10.5), col);
-        }
-        press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
-        resp.clicked()
+        let state = if saved { "READY" } else if self.data.mode == crate::data::MODE_MAC { "OPEN" } else { "DOWNLOAD" };
+        let t = super::Ticket {
+            home: &m.home,
+            away: &m.away,
+            crests: self.club_crests(&ui.ctx().clone(), &m.home, &m.away),
+            score: Some([m.score[0] as u32, m.score[1] as u32]),
+            over: m.date.get(..10).unwrap_or(&m.date),
+            left: (&comp.to_uppercase(), String::new()),
+            right: (state, String::new()),
+            tone,
+            progress: building.then(|| (st.frac, super::step_text(&st.step, &st.detail).to_string())),
+        };
+        super::ticket(ui, width, &t).clicked()
     }
 
     /// The catalog matches of the current league filter as cards (at most `limit`).
@@ -187,11 +173,11 @@ impl App {
         let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 280.0, 16.0) };
         let w = crate::layout::column_w(ui.available_width(), cols, 16.0);
         let list: Vec<_> = rows.iter().take(shown).collect();
-        for row in list.chunks(cols) {
+        for (ri, row) in list.chunks(cols).enumerate() {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
-                for (l, m) in row {
-                    if self.remote_card(ui, l, m, w) {
+                for (ci, (l, m)) in row.iter().enumerate() {
+                    if self.remote_card(ui, l, m, w, Tone::at(ri * cols + ci, cols)) {
                         open = Some((*m).clone());
                     }
                 }
@@ -437,7 +423,7 @@ impl App {
 
     pub fn scout_screen(&mut self, ui: &mut Ui) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "League scout", true) {
+            if top_bar(ui, "Explore", "Scout") {
                 self.back();
             }
             ScrollArea::vertical().id_salt("scout").show(ui, |ui| {
@@ -807,7 +793,7 @@ impl App {
             return;
         };
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, &row.short, true) {
+            if top_bar(ui, "Player", &row.short) {
                 self.back();
             }
             ScrollArea::vertical().id_salt("scout_player").show(ui, |ui| {

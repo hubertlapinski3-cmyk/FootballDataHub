@@ -500,8 +500,7 @@ impl App {
         });
     }
 
-    /// Match card used on home and the match list: ticket card with side notches, crests on silver
-    /// plates, condensed uppercase names and the score as the hero figure.
+    /// Match card used on home and the match list: a ticket (see `ticket`) of `width` plus 42.
     pub fn match_card(&mut self, ui: &mut Ui, m: usize, width: f32) -> bool {
         self.match_card_kind(ui, m, width, false)
     }
@@ -513,68 +512,149 @@ impl App {
 
     fn match_card_kind(&mut self, ui: &mut Ui, m: usize, width: f32, featured: bool) -> bool {
         let e = self.lib.entries[m].clone();
-        let (ink, quiet) = if featured { (BG_BASE, mix(BG_BASE, ACCENT, 72)) } else { (TEXT_PRIMARY, TEXT_SECONDARY) };
-        let frame = egui::Frame::new()
-            .fill(if featured { ACCENT } else { BG_SURFACE })
-            .corner_radius(CornerRadius::same(CARD_RADIUS))
-            .inner_margin(Margin::same(20))
-            .stroke(Stroke::new(1.0, if featured { ACCENT } else { BORDER_SUBTLE }));
-        let r = frame.show(ui, |ui| ui.vertical(|ui| {
-            ui.set_width(width);
-            ui.label(RichText::new(format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date).to_uppercase()).font(semi(11.0)).color(quiet));
-            ui.add_space(10.0);
-            // one name per line with the score beside the home one: a long club name truncates
-            // instead of widening the card; the black VS disc sits between the two rows
-            let name_w = (width - 24.0 - 8.0 - 64.0).max(60.0);
-            ui.horizontal(|ui| {
-                self.crest(ui, m, 0, 30.0);
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(Vec2::new(name_w, 32.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_max_width(name_w);
-                    ui.add(egui::Label::new(RichText::new(e.s.home.to_uppercase()).font(head(24.0)).color(ink)).truncate());
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{}–{}", e.s.score[0], e.s.score[1])).font(head(36.0)).color(ink));
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.add_space(3.0);
-                let (disc, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                ui.painter().circle_filled(disc.center(), 12.0, BG_BASE);
-                ui.painter().text(disc.center(), egui::Align2::CENTER_CENTER, "VS", semi(9.0), TEXT_PRIMARY);
-            });
-            ui.horizontal(|ui| {
-                self.crest(ui, m, 1, 30.0);
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(Vec2::new(name_w + 64.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_max_width(name_w + 64.0);
-                    ui.add(egui::Label::new(RichText::new(e.s.away.to_uppercase()).font(head(24.0)).color(ink)).truncate());
-                });
-            });
-            ui.add_space(10.0);
-            // two chips per row on compact widths or large text, three otherwise: never clipped
-            let pv = self.ppda_variant();
-            let f = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or("–".into());
-            let chips = [("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])), ("PPDA", format!("{}–{}", f(e.s.ppda_for(pv, 0)), f(e.s.ppda_for(pv, 1)))), ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1]))];
-            let chip_w = 128.0 * style::text_scale_pct() as f32 / 100.0;
-            let per_row = ((width / chip_w).floor() as usize).clamp(1, 3);
-            for row in chips.chunks(per_row) {
-                ui.horizontal(|ui| {
-                    for (k, v) in row {
-                        metric_chip(ui, k, v, lt());
-                    }
-                });
-            }
-        }));
-        // ticket notches cut into both sides at mid-height
-        let rect = r.response.rect;
-        for x in [rect.left(), rect.right()] {
-            ui.painter().circle_filled(egui::pos2(x, rect.center().y), 10.0, BG_BASE);
-        }
-        let resp = r.response.interact(Sense::click());
-        press_overlay(ui, &resp, CARD_RADIUS as f32, lt());
-        resp.clicked()
+        let crests = self.crest_ids(&ui.ctx().clone(), m);
+        let over = format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date);
+        let t = Ticket {
+            home: &e.s.home,
+            away: &e.s.away,
+            crests,
+            score: Some([e.s.score[0] as u32, e.s.score[1] as u32]),
+            over: &over,
+            left: ("npxG", format!("{:.2}–{:.2}", e.s.npxg[0], e.s.npxg[1])),
+            right: ("xPts", format!("{:.1}–{:.1}", e.s.xpts[0], e.s.xpts[1])),
+            tone: if featured { Tone::Lime } else { Tone::Charcoal },
+            progress: None,
+        };
+        ticket(ui, width + 42.0, &t).clicked()
     }
+
+    /// Crest textures of two clubs, for a ticket.
+    pub fn club_crests(&mut self, ctx: &egui::Context, home: &str, away: &str) -> [Option<egui::TextureId>; 2] {
+        [self.club_tex(ctx, home, None).map(|t| t.id()), self.club_tex(ctx, away, None).map(|t| t.id())]
+    }
+}
+
+/// One match as a ticket: both crests with their club names under them and a VS disc between, over a strip
+/// with the score in the middle and a fact on each side.
+pub struct Ticket<'a> {
+    pub home: &'a str,
+    pub away: &'a str,
+    pub crests: [Option<egui::TextureId>; 2],
+    /// None for a fixture that has not been played.
+    pub score: Option<[u32; 2]>,
+    /// Competition and date, or the kickoff: the small line under the score.
+    pub over: &'a str,
+    pub left: (&'a str, String),
+    pub right: (&'a str, String),
+    pub tone: Tone,
+    /// A running build: its share done and what it is doing, shown instead of the small line.
+    pub progress: Option<(f32, String)>,
+}
+
+/// A club name on two lines, the way a ticket prints it: the last word drops to the quieter second line.
+fn name_lines(name: &str) -> (String, String) {
+    let up = name.to_uppercase();
+    match up.trim().rsplit_once(' ') {
+        Some((a, b)) => (a.to_string(), b.to_string()),
+        None => (up, String::new()),
+    }
+}
+
+pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
+    let k = text_scale_pct() as f32 / 100.0;
+    let crest = 40.0;
+    let seam = 16.0 + crest + 6.0 + 38.0 * k + 12.0;
+    let strip_h = 64.0 * k + TICKET_DIP;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, seam + strip_h), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} v {}", t.home, t.away)));
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
+    let [top, low] = ticket_body(ui.painter(), rect, seam, t.tone, resp.hovered() || resp.has_focus());
+    let (ink, quiet) = (t.tone.ink(), t.tone.quiet());
+    let centred = |ui: &Ui, g: std::sync::Arc<egui::Galley>, x: f32, y: f32| {
+        let at = egui::pos2(x - g.size().x / 2.0, y - g.size().y / 2.0);
+        ui.painter().galley(at, g, ink);
+    };
+    // the clubs: a third of the plate each, the disc in the middle
+    let side_w = (width - 44.0) / 2.0 - 10.0;
+    for (side, name) in [t.home, t.away].into_iter().enumerate() {
+        let x = if side == 0 { rect.left() + 8.0 + side_w / 2.0 } else { rect.right() - 8.0 - side_w / 2.0 };
+        let cr = egui::Rect::from_center_size(egui::pos2(x, top.top() + 16.0 + crest / 2.0), Vec2::splat(crest));
+        match t.crests[side] {
+            Some(tex) => {
+                if t.tone == Tone::Charcoal {
+                    ui.painter().circle_filled(cr.center(), crest / 2.0, SILVER);
+                }
+                let r = if t.tone == Tone::Charcoal { cr.shrink(crest * 0.14) } else { cr };
+                ui.painter().image(tex, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
+            }
+            None => {
+                let mut c = ui.new_child(egui::UiBuilder::new().max_rect(cr));
+                shield(&mut c, name, crest);
+            }
+        }
+        let (a, b) = name_lines(name);
+        let y = cr.bottom() + 6.0 + 10.0 * k;
+        if b.is_empty() {
+            centred(ui, one_line(ui, &a, head(19.0), ink, side_w), x, y + 5.0 * k);
+        } else {
+            centred(ui, one_line(ui, &a, head(18.0), ink, side_w), x, y);
+            centred(ui, one_line(ui, &b, head(18.0), quiet, side_w), x, y + 18.0 * k);
+        }
+    }
+    let disc = egui::pos2(rect.center().x, top.center().y);
+    ui.painter().circle_filled(disc, 18.0, BG_BASE);
+    ui.painter().text(disc, egui::Align2::CENTER_CENTER, "VS", head(15.0), TEXT_PRIMARY);
+    // the strip: score and its small line in the middle, a fact on each side
+    let quiet = t.tone.strip_quiet();
+    let mid_y = low.top() + 32.0 * k;
+    let mid_w = width * 0.40 - 12.0;
+    let (line, line_col) = match &t.progress {
+        Some((_, what)) => (what.as_str(), ink),
+        None => (t.over, quiet),
+    };
+    match t.score {
+        Some([h, a]) => {
+            // the beaten side's figure is the quieter one
+            let mut job = egui::text::LayoutJob::default();
+            for (txt, col) in [(h.to_string(), if h < a { quiet } else { ink }), (":".to_string(), quiet), (a.to_string(), if a < h { quiet } else { ink })] {
+                job.append(&txt, 0.0, egui::TextFormat::simple(head(34.0), col));
+            }
+            let g = ui.painter().layout_job(job);
+            centred(ui, g, rect.center().x, mid_y - 9.0 * k);
+        }
+        None => centred(ui, ui.painter().layout_no_wrap("NEXT".into(), head(26.0), ink), rect.center().x, mid_y - 9.0 * k),
+    }
+    centred(ui, one_line(ui, line, semi(10.5), line_col, mid_w), rect.center().x, mid_y + 16.0 * k);
+    let fact_w = width * 0.30 - 14.0;
+    for (left, (label, value)) in [(true, &t.left), (false, &t.right)] {
+        let x = if left { rect.left() + 10.0 + fact_w / 2.0 } else { rect.right() - 10.0 - fact_w / 2.0 };
+        if value.is_empty() {
+            // two lines only when one is too narrow for the words
+            let whole = ui.painter().layout_no_wrap(label.to_string(), head(16.0), ink).size().x <= fact_w;
+            match if whole { (label.to_string(), String::new()) } else { name_lines(label) } {
+                (a, b) if b.is_empty() => centred(ui, one_line(ui, &a, head(16.0), ink, fact_w), x, mid_y),
+                (a, b) => {
+                    centred(ui, one_line(ui, &a, head(16.0), ink, fact_w), x, mid_y - 8.0 * k);
+                    centred(ui, one_line(ui, &b, head(16.0), quiet, fact_w), x, mid_y + 9.0 * k);
+                }
+            }
+        } else {
+            centred(ui, one_line(ui, value, head(17.0), ink, fact_w), x, mid_y - 8.0 * k);
+            centred(ui, one_line(ui, label, semi(10.5), quiet, fact_w), x, mid_y + 11.0 * k);
+        }
+        // a dashed rule between the fact and the score, like a perforation
+        let rx = if left { rect.left() + width * 0.30 } else { rect.right() - width * 0.30 };
+        ui.painter().extend(egui::Shape::dashed_line(&[egui::pos2(rx, low.top() + 12.0), egui::pos2(rx, low.bottom() - TICKET_DIP - 12.0)], Stroke::new(1.0, mix(ink, t.tone.strip(), 26)), 3.0, 3.0));
+    }
+    if let Some((f, _)) = &t.progress {
+        let y = low.bottom() - TICKET_DIP - 5.0;
+        let (a, b) = (rect.left() + 24.0, rect.right() - 24.0);
+        ui.painter().line_segment([egui::pos2(a, y), egui::pos2(b, y)], Stroke::new(3.0, mix(ink, t.tone.strip(), 26)));
+        ui.painter().line_segment([egui::pos2(a, y), egui::pos2(a + (b - a) * f.clamp(0.0, 1.0), y)], Stroke::new(3.0, if t.tone == Tone::Charcoal { ACCENT } else { ink }));
+    }
+    resp
 }
 
 /// Height of the title + badge block under a hub card preview; grows with the text size.

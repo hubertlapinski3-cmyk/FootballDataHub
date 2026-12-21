@@ -66,8 +66,9 @@ impl App {
 
     /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
     fn home_build_panel(&mut self, ui: &mut Ui) {
-                eyebrow(ui, "Top 5 leagues · Bundesliga to Ligue 1 · plus BVB");
-                headline(ui, "Data Hub", 52.0);
+                ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
+                ui.add_space(-14.0);
+                headline(ui, "Data Hub", if self.class == crate::layout::Class::Compact { 60.0 } else { 80.0 });
                 ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 let running = self.build.lock().unwrap().running;
                 if !cfg!(target_os = "android") {
@@ -254,7 +255,7 @@ impl App {
                 let mut open = None;
                 if self.lib.entries.len() == 1 {
                     // one match: a full-width card, outside any horizontal scroller (which would give it unbounded width)
-                    let w = ui.available_width() - 34.0;
+                    let w = ui.available_width() - 42.0;
                     if self.match_card_featured(ui, 0, w) {
                         open = Some(0);
                     }
@@ -338,7 +339,7 @@ impl App {
     // ------------------------------------------------------------------ match list
     pub fn matches(&mut self, ui: &mut Ui) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Matches", lt()) {
+            if top_bar(ui, "Explore", "Matches") {
                 self.back();
             }
             let mut open = None;
@@ -429,7 +430,7 @@ impl App {
     /// A catalog match that is being built after the tap: its progress, or a readable failure with Retry.
     pub fn opening(&mut self, ui: &mut Ui, id: &str) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 4)).show(ui, |ui| {
-            if top_bar(ui, "Match report", true) {
+            if top_bar(ui, "Read the", "Match report") {
                 self.opening = None;
                 self.build_error = None;
                 self.back();
@@ -511,7 +512,7 @@ impl App {
         // team colours never colour text: names in the report read in the text colour
         let (hc, ac) = (fg(), fg());
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 4)).show(ui, |ui| {
-            if top_bar(ui, "Match report", lt()) {
+            if top_bar(ui, "Read the", "Match report") {
                 self.back();
             }
             ScrollArea::vertical().id_salt("report").show(ui, |ui| {
@@ -570,7 +571,7 @@ impl App {
     // ------------------------------------------------------------------ 6 players
     pub fn players(&mut self, ui: &mut Ui, m: usize) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Players", true) {
+            if top_bar(ui, "Explore", "Players") {
                 self.back();
             }
             // two tabs must both stay visible: the long labels give way to short ones at large text or on narrow screens
@@ -671,7 +672,7 @@ impl App {
             return;
         };
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, &p.short, true) {
+            if top_bar(ui, "Player", &p.short) {
                 self.back();
             }
             ScrollArea::vertical().id_salt("player").show(ui, |ui| {
@@ -699,7 +700,7 @@ impl App {
     pub fn compare_screen(&mut self, ui: &mut Ui) {
         let teams: Vec<(usize, usize, String)> = self.lib.entries.iter().enumerate().flat_map(|(i, e)| (0..2).map(move |s| (i, s, format!("{} ({} {}–{} {}, {})", if s == 0 { &e.s.home } else { &e.s.away }, e.s.home_short, e.s.score[0], e.s.score[1], e.s.away_short, e.s.date)))).collect();
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Compare", true) {
+            if top_bar(ui, "Side by side", "Compare") {
                 self.back();
             }
             if teams.len() < 2 && !self.compare.season_mode {
@@ -1103,7 +1104,7 @@ impl App {
 
     fn settings_inner(&mut self, ui: &mut Ui) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 4)).show(ui, |ui| {
-            if top_bar(ui, "Settings", lt()) {
+            if top_bar(ui, "Data Hub", "Settings") {
                 self.back();
             }
             ScrollArea::vertical().id_salt("settings").show(ui, |ui| {

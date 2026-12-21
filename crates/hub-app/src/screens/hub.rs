@@ -137,9 +137,11 @@ impl App {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.x = 0.0;
             let narrow = w < 560.0;
-            let name_font = if narrow { head(20.0) } else { head(26.0) };
-            let score_w = ((s.score[0].to_string().len() + s.score[1].to_string().len()) as f32 * 13.0 + 42.0).clamp(88.0, 132.0);
-            let crest = if narrow { 26.0 } else { 34.0 };
+            let roomy = w >= 640.0;
+            let name_font = head(if narrow { 20.0 } else if roomy { 32.0 } else { 26.0 });
+            let row_h = if roomy { 76.0 } else { 52.0 };
+            let score_w = ((s.score[0].to_string().len() + s.score[1].to_string().len()) as f32 * if roomy { 26.0 } else { 13.0 } + 42.0).clamp(88.0, 180.0);
+            let crest = if narrow { 26.0 } else if roomy { 56.0 } else { 34.0 };
             let dot = if narrow { 8.0 } else { 10.0 };
             // the chip only shares the row when there is room for it beside both names
             let chip_text_w = scope_chip.as_ref().map(|c| c.chars().count() as f32 * 6.4 + 34.0).unwrap_or(0.0);
@@ -157,17 +159,17 @@ impl App {
                 }
             };
             ui.horizontal(|ui| {
-                seg(ui, side_w, 52.0, Layout::left_to_right(Align::Center), |ui| {
+                seg(ui, side_w, row_h, Layout::left_to_right(Align::Center), |ui| {
                     dot_n(ui, dot, hc);
                     ui.add_space(6.0);
                     ui.add(egui::Label::new(RichText::new(name(&s.home, &s.home_short)).font(name_font.clone()).color(hc)).truncate());
                     ui.add_space(6.0);
                     self.crest(ui, m, 0, crest);
                 });
-                seg(ui, score_w, 52.0, Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{}–{}", s.score[0], s.score[1])).font(head(if narrow { 30.0 } else { 40.0 })).color(TEXT_PRIMARY));
+                seg(ui, score_w, row_h, Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(RichText::new(format!("{}:{}", s.score[0], s.score[1])).font(head(if narrow { 30.0 } else if roomy { 68.0 } else { 40.0 })).color(TEXT_PRIMARY));
                 });
-                seg(ui, side_w, 52.0, Layout::right_to_left(Align::Center), |ui| {
+                seg(ui, side_w, row_h, Layout::right_to_left(Align::Center), |ui| {
                     // right-to-left, so the name goes in first: crest, dot, name on screen
                     ui.add(egui::Label::new(RichText::new(name(&s.away, &s.away_short)).font(name_font.clone()).color(ac)).truncate());
                     ui.add_space(6.0);
@@ -177,7 +179,7 @@ impl App {
                 });
                 if chip_inline {
                     if let Some(c) = scope_chip.as_deref() {
-                        seg(ui, chip_w, 52.0, Layout::right_to_left(Align::Center), |ui| pill(ui, c));
+                        seg(ui, chip_w, row_h, Layout::right_to_left(Align::Center), |ui| pill(ui, c));
                     }
                 }
             });
@@ -573,8 +575,7 @@ fn seg(ui: &mut Ui, w: f32, h: f32, layout: Layout, add: impl FnOnce(&mut Ui)) {
 fn hub_top_bar(ui: &mut Ui, title: &str, pill_text: Option<&str>) -> bool {
     let mut back = false;
     let band = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 56.0));
-    ui.painter().rect_filled(band, 0.0, BG_SURFACE);
-    ui.painter().line_segment([band.left_bottom(), band.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
+    ui.painter().rect_filled(band, 0.0, BG_BASE);
     ui.horizontal(|ui| {
         ui.set_min_height(56.0);
         if back_button(ui, TEXT_PRIMARY).clicked() {
@@ -584,7 +585,7 @@ fn hub_top_bar(ui: &mut Ui, title: &str, pill_text: Option<&str>) -> bool {
         let pill_w = pill_text.map(|p| (p.chars().count() as f32 * 6.6 + 34.0).min(260.0)).unwrap_or(0.0);
         ui.spacing_mut().item_spacing.x = 12.0;
         seg(ui, (w - pill_w).max(80.0), 48.0, Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(RichText::new(title).font(head(scale::PAGE)).color(TEXT_PRIMARY)).truncate());
+            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).font(head(scale::PAGE)).color(TEXT_PRIMARY)).truncate());
         });
         if let Some(p) = pill_text {
             seg(ui, pill_w.min(w), 48.0, Layout::left_to_right(Align::Center), |ui| pill(ui, p));

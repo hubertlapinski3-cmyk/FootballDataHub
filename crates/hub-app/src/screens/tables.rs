@@ -119,7 +119,7 @@ impl App {
 
     fn table_inner(&mut self, ui: &mut Ui) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "League tables", true) {
+            if top_bar(ui, "League", "Tables") {
                 self.back();
             }
             let Some(t) = self.team_data() else {
@@ -282,7 +282,7 @@ impl App {
                 for (label, value, sub) in chunk {
                     ui.allocate_ui_with_layout(Vec2::new(cw, 0.0), Layout::top_down(Align::Min), |ui| {
                         card(true).show(ui, |ui| {
-                            ui.set_width(cw - 34.0);
+                            ui.set_width(cw - 42.0);
                             ui.label(RichText::new(label).font(semi(11.5)).color(TEXT_SECONDARY));
                             ui.label(RichText::new(value).font(head(26.0)).color(TEXT_PRIMARY));
                             ui.label(RichText::new(sub).font(body(12.0)).color(TEXT_SECONDARY));
@@ -301,7 +301,7 @@ impl App {
 
     fn team_inner(&mut self, ui: &mut Ui, league: &str, team: &str) {
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, team, true) {
+            if top_bar(ui, &format!("{} · {}", competition_name(league), self.data.season()), team) {
                 self.back();
             }
             let Some(t) = self.team_data() else {
@@ -320,9 +320,10 @@ impl App {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     self.club_crest_in(ui, team, matchhub::crests::country_of_slug(league), 56.0);
+                    ui.add_space(4.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(team.to_uppercase()).font(head(34.0)).color(TEXT_PRIMARY));
-                        ui.label(RichText::new(format!("{} · season {} · {} of {}", competition_name(league), season, if place > 0 { format!("{place}{}", ordinal(place)) } else { "–".into() }, table.len())).font(body(13.0)).color(TEXT_SECONDARY));
+                        ui.label(RichText::new(if place > 0 { format!("{place}{} OF {}", ordinal(place).to_uppercase(), table.len()) } else { "–".into() }).font(head(30.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(format!("{} · {} points", competition_name(league), p.pts)).font(body(13.0)).color(TEXT_SECONDARY));
                     });
                 });
                 if let Some(club) = self.club_of(league, team) {
@@ -372,6 +373,10 @@ impl App {
             cards.push(("Shots".to_string(), format!("{:.1}", p.shots as f64 / p.box_matches as f64), format!("per game, {:.1} on target", p.shots_on_target as f64 / p.box_matches as f64)));
             cards.push(("Corners".to_string(), format!("{:.1}", p.corners as f64 / p.box_matches as f64), "per game".to_string()));
         }
+        ui.label(RichText::new("Season results").font(body(20.0)).color(TEXT_SECONDARY));
+        ui.add_space(4.0);
+        outcome_tiles(ui, p.w as u32, p.d as u32, p.l as u32);
+        ui.add_space(12.0);
         self.stat_cards(ui, &cards);
         ui.add_space(6.0);
         section_title(ui, "Match log", true);
