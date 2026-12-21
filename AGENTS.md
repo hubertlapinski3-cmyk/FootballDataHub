@@ -104,6 +104,24 @@ these and never bundles raw matches.
    packet folders. Discovery and fetching have not been run against the live site from this sandbox.
 5. Test fixture: `crates/hub-core/tests/fixtures/scout/` (synthetic clubs and players, one real packet). Regenerate
    with `cargo test -p hub-core --test scout regenerate_fixture -- --ignored` after changing `METRICS`.
+6. Percentiles rank `est`, not `m`: each figure is pulled towards the role average by the weight in
+   `ScoutIndex::prior_minutes`, which `catalog::prior_for` measures from the season's own match-to-match spread.
+   `m` stays the plain season figure and is what the app prints. Leagues are not adjusted for strength: domestic
+   matches alone hold no evidence for it, so do not add a factor without a source.
+7. VAEP splits into `derive::metrics::ACTION_FAMILIES`; every valued event belongs to one family and the families add
+   up to the total. A row file older than `ingest::ROWS_REV` is rebuilt from its packet on the next ingest (no
+   download); bump `ROWS_REV` when rows gain a figure. Player form (`ScoutPlayerRow::form`) is rebuilt from the match
+   rows every time, so it covers the whole season and needs no snapshots.
+
+## Model evaluation
+
+- `ml/eval.rs` scores xG, PSxG and VAEP against outcomes by competition and role, and tests on held-out matches
+  whether a correction per group would help. `matchhub evaluate --sb-root <dir> --write crates/hub-core/assets/models.json`
+  stores the holdout inside the models file (run it after every `train`); `matchhub evaluate --out <data checkout>`
+  scores the season's own WhoScored packets into `model_eval.json` and `scout_index.json`. The daily pipeline runs the
+  second one. Both reach the provenance manifest.
+- Holdout of models 1.0.0 (405 matches: 2015/16 of the five leagues, Euro 2024): no correction by league or role gave
+  a reliable gain, so none is applied. The Bundesliga part is small (34 matches, every one with Leverkusen: all StatsBomb has published).
 
 ## macOS app, weekly update and the Champions League
 

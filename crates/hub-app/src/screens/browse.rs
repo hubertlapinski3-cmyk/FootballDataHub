@@ -1493,6 +1493,8 @@ fn match_totals(p: &library::PlayerMeta) -> Vec<f64> {
 
 /// One side of a comparison in season units (per 90 for counts), whatever its source.
 struct CmpP {
+    /// stored role percentiles of the radar axes, for season rows
+    pct: Option<[f64; 8]>,
     short: String,
     role_text: String,
     role: ScoutRole,
@@ -1502,7 +1504,7 @@ struct CmpP {
 impl CmpP {
     fn new(s: &CmpSrc) -> CmpP {
         match s {
-            CmpSrc::Scout(r) => CmpP { short: r.short.clone(), role_text: role_text(r.role).to_string(), role: r.role.unwrap_or(ScoutRole::CM), vals: r.m.iter().map(|v| *v as f64).collect() },
+            CmpSrc::Scout(r) => CmpP { pct: Some(std::array::from_fn(|i| r.percentile_of(RADAR[i].1))), short: r.short.clone(), role_text: role_text(r.role).to_string(), role: r.role.unwrap_or(ScoutRole::CM), vals: r.m.iter().map(|v| *v as f64).collect() },
             CmpSrc::Match(_, p) => {
                 let role = match p.role.as_str() {
                     "Goalkeeper" => ScoutRole::GK,
@@ -1512,7 +1514,7 @@ impl CmpP {
                 };
                 let totals = match_totals(p);
                 let vals = totals.iter().enumerate().map(|(i, v)| season_unit(i, *v, p.minutes)).collect();
-                CmpP { short: p.short.clone(), role_text: p.role.clone(), role, vals }
+                CmpP { short: p.short.clone(), role_text: p.role.clone(), role, vals, pct: None }
             }
         }
     }
@@ -1521,6 +1523,10 @@ impl CmpP {
     }
     /// Role percentile of every radar axis against the season pool, as 0..1.
     fn fractions(&self, ix: &ScoutIndex) -> [f64; 8] {
+        // a season row already has its percentiles, the same ones its card shows
+        if let Some(p) = self.pct {
+            return p.map(|x| x / 100.0);
+        }
         let v = self.axis_values();
         std::array::from_fn(|i| percentile(v[i], &ix.role_values(self.role, RADAR[i].1, ix.pool_minutes, 20)) / 100.0)
     }

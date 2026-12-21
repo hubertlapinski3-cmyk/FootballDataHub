@@ -137,7 +137,7 @@ fn regenerate_fixture() {
                     if rng.next() < 0.2 {
                         continue;
                     }
-                    rows.push(PlayerMatchRow { match_id: id.clone(), league: l.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: if rng.next() < 0.8 { 90.0 } else { 45.0 + 30.0 * rng.next() }, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next() });
+                    rows.push(PlayerMatchRow { match_id: id.clone(), league: l.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: if rng.next() < 0.8 { 90.0 } else { 45.0 + 30.0 * rng.next() }, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next(), actions: vec![] });
                 }
             }
             let short = |n: &str| n.split(' ').next().unwrap().chars().take(3).collect::<String>().to_uppercase();
@@ -167,7 +167,7 @@ fn regenerate_fixture() {
                     if rng.next() < 0.25 {
                         continue;
                     }
-                    rows.push(PlayerMatchRow { match_id: id.clone(), league: comp.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: 90.0, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next() });
+                    rows.push(PlayerMatchRow { match_id: id.clone(), league: comp.slug().into(), date: date.clone(), player_id: *pid, name: name.clone(), short: short.clone(), team: tname.clone(), position: role.label().into(), role: Some(*role), minutes: 90.0, m: synthetic_vector(*role, *q, &mut rng), avg_x: role_x(*role) + 6.0 * rng.next(), avg_y: 14.0 + 40.0 * rng.next(), actions: vec![] });
                 }
             }
             let short = |n: &str| n.split(' ').next().unwrap().chars().take(3).collect::<String>().to_uppercase();
@@ -318,7 +318,7 @@ fn index_percentiles_are_role_pools_over_all_leagues() {
     let mk = |id: u64, league: &str, role: ScoutRole, minutes: f64, xg: f64| {
         let mut m = vec![0.0; METRICS.len()];
         m[metric_index("xG").unwrap()] = xg;
-        PlayerMatchRow { match_id: format!("m{id}"), league: league.into(), date: "2026-09-01".into(), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: role.label().into(), role: Some(role), minutes, m, avg_x: 0.0, avg_y: 0.0 }
+        PlayerMatchRow { match_id: format!("m{id}"), league: league.into(), date: "2026-09-01".into(), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: role.label().into(), role: Some(role), minutes, m, avg_x: 0.0, avg_y: 0.0, actions: vec![] }
     };
     let rows = vec![
         mk(1, "premier-league", ScoutRole::FW, 90.0, 0.2),
@@ -354,7 +354,7 @@ fn season_values_sum_per_90_and_weight_rates_by_minutes() {
         let mut m = vec![0.0; METRICS.len()];
         m[ix] = shots;
         m[ic] = comp;
-        PlayerMatchRow { match_id: mid.into(), league: "la-liga".into(), date: format!("2026-09-{}", mid), player_id: 7, name: "P".into(), short: "P".into(), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes, m, avg_x: 0.0, avg_y: 0.0 }
+        PlayerMatchRow { match_id: mid.into(), league: "la-liga".into(), date: format!("2026-09-{}", mid), player_id: 7, name: "P".into(), short: "P".into(), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes, m, avg_x: 0.0, avg_y: 0.0, actions: vec![] }
     };
     let idx = build_index(&[mk("01", 90.0, 3.0, 0.8), mk("02", 30.0, 3.0, 0.6)], "2026-27", "now", 90.0);
     let p = idx.find(7).unwrap();
@@ -498,7 +498,7 @@ fn league_percentiles_ignore_champions_league_rows_and_the_ucl_index_holds_only_
     let mk = |id: u64, mid: &str, league: &str, xg: f64| {
         let mut m = vec![0.0; METRICS.len()];
         m[metric_index("xG").unwrap()] = xg;
-        PlayerMatchRow { match_id: mid.into(), league: league.into(), date: "2026-09-20".into(), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes: 90.0, m, avg_x: 0.0, avg_y: 0.0 }
+        PlayerMatchRow { match_id: mid.into(), league: league.into(), date: "2026-09-20".into(), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes: 90.0, m, avg_x: 0.0, avg_y: 0.0, actions: vec![] }
     };
     // player 1 scores 1.0 in a league match and 5.0 in a Champions League match
     let rows = vec![mk(1, "a", "premier-league", 1.0), mk(1, "b", "champions-league", 5.0), mk(2, "c", "premier-league", 0.5)];

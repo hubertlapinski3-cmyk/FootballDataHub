@@ -120,6 +120,21 @@ pub fn load_match(input: &Input, opts: &BuildOptions, progress: &mut dyn FnMut(&
     }
 }
 
+/// Adds the out-of-sample scores to the manifest's model block: the stored StatsBomb holdout, and the
+/// season's own WhoScored matches when the scouting index carries that evaluation.
+fn model_notes(mut v: serde_json::Value, models: &ml::Models, scout: Option<&catalog::ScoutIndex>) -> serde_json::Value {
+    for (tag, e) in [("holdout", models.holdout.as_ref()), ("this_season", scout.and_then(|s| s.evaluation.as_ref()))] {
+        let Some(e) = e else { continue };
+        v[format!("{tag}_set")] = e.data.clone().into();
+        for m in &e.models {
+            if let Some(t) = ml::eval::summary(e, &m.model) {
+                v[format!("{tag}_{}", m.model)] = t.into();
+            }
+        }
+    }
+    v
+}
+
 pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: Progress) -> Result<BuildOutput> {
     progress("ingest", 0.05);
     let mut m = load_match(input, opts, &mut |msg: &str| progress(&format!("ingest: {msg}"), 0.05)).context("ingest")?;
@@ -194,13 +209,13 @@ pub fn build(input: &Input, opts: &BuildOptions, models: &ml::Models, progress: 
         match_id: m.id.clone(),
         source: m.source.clone(),
         metric_version: METRIC_VERSION.into(),
-        models: serde_json::json!({
-            "xg": format!("{} (logistic, {} shots, log-loss {:.4})", models.version, models.xg.n_train, models.xg.log_loss),
+        models: model_notes(serde_json::json!({
+            "xg": format!("{} (logistic, {} shots, training log-loss {:.4})", models.version, models.xg.n_train, models.xg.log_loss),
             "psxg_local": format!("{} (placement logistic, {} shots)", models.version, models.psxg.n_train),
             "xt": format!("{} (16x12 value iteration)", models.version),
             "vaep": format!("{} (logistic pair, {} actions)", models.version, models.vaep_score.n_train),
             "training_set": format!("{} ({} matches)", models.trained_on, models.training_matches),
-        }),
+        }), models, opts.scout.as_deref()),
         sources_used: {
             let mut v = vec![m.source.clone()];
             if m.events.iter().any(|e| e.shot.as_ref().map(|s| s.xgot_ext.is_some()).unwrap_or(false)) {
