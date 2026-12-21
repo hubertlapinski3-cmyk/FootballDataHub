@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod derive;
 pub mod fonts;
 pub mod ingest;
+pub mod leagues;
 pub mod ml;
 pub mod model;
 pub mod net;

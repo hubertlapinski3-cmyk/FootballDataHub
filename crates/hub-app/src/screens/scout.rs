@@ -338,7 +338,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Club crests").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Crests come from Transfermarkt, matched to each club through the Reep register. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Crests download straight into the app from Transfermarkt, matched to each club through the Reep register — no scripts or computer needed. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{on_device} crests on this device")).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(6.0).fill(accent()));
@@ -380,7 +380,7 @@ impl App {
             ui.label(RichText::new(if mac {
                 "This Mac fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder."
             } else {
-                "The nightly job publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) and a season scouting index to the data-catalog branch of the repository above. The app reads it with the same token."
+                "League data is scraped on the Mac by the nightly job, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. Scraping WhoScored locally stays Mac-only."
             }).font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
             if t.running {

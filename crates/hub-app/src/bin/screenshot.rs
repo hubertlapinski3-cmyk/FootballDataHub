@@ -544,6 +544,7 @@ fn main() {
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("zz_top.png"), -9000.0);
     h.shot(&o("21_settings_league_data.png"), 1020.0);
+    h.shot(&o("21c_settings_crests.png"), 700.0);
     h.app.data.switch_mode("mac");
     h.shot(&o("zz_top2.png"), -9000.0);
     h.shot(&o("21b_settings_mac_source.png"), 1020.0);

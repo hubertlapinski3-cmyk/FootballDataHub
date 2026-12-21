@@ -148,7 +148,7 @@ it and stays light. Legends double as layer toggles; colour is never the only ch
 
 ## Club crests
 
-`scripts/fetch_crests.py` saves Transfermarkt crests to `<data>/crests/<key>.png`; `matchhub::crests::key` names the files. `App::club_crest` draws the file on the silver plate, or the shield fallback on the same plate.
+The app downloads Transfermarkt crests natively (`matchhub::crests::fetch_all`, one request per second) to `<data>/crests/<tm id>.png`; `scripts/fetch_crests.py` is only a CLI twin. `App::club_crest` draws the file on the silver plate, or the shield fallback on the same plate.
 
 ## Cached boards
 
@@ -163,7 +163,7 @@ hover vs selected distinct with selected green-dominant, rating colours on their
 and away red, near-black canvas with lime accent and light silver. `tests/palette.rs` rejects every
 previous palette (blue-grey, emerald, violet, peacock, warm paper) in `#hex`, `0x` and decimal r, g, b form.
 
-Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.gz` and `entity_players.tsv.gz` from the Reep register (release 2026-11-23.1, CC0, https://reep.football): canonical clubs and players with WhoScored, Transfermarkt, Opta, FotMob, SofaScore and Understat ids plus aliases. `hub-core/src/entities.rs` is the only resolver every feed goes through; ESPN ids and FPL ids are not in Reep, so FPL matches by Opta code and ESPN by name aliases. `fetch_crests.py` reads the same tables.
+Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.gz` and `entity_players.tsv.gz` from the Reep register (release 2026-11-23.1, CC0, https://reep.football): canonical clubs and players with WhoScored, Transfermarkt, Opta, FotMob, SofaScore and Understat ids plus aliases. `hub-core/src/entities.rs` is the only resolver every feed goes through; ESPN ids and FPL ids are not in Reep, so FPL matches by Opta code and ESPN by name aliases. The crest download reads the same tables.
 
 ## Tables, team seasons, BVB and season compare
 

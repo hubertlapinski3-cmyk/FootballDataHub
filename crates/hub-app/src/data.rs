@@ -369,7 +369,7 @@ impl App {
     /// Downloads catalog.json and the scout indexes in the background ("Download season files").
     pub fn refresh_data(&mut self, ctx: &egui::Context) {
         let Some(remote) = self.data_remote() else {
-            self.data.task.lock().unwrap().error = Some("Set the repository under Settings > Scrape relay to load league data".into());
+            self.data.task.lock().unwrap().error = Some("Add your GitHub token under Settings > Scrape relay to load league data (the repository is already filled in)".into());
             return;
         };
         let Some(task) = self.begin_task("season files") else { return };
@@ -447,7 +447,7 @@ impl App {
         let Some(remote) = self.data_remote() else {
             let mut t = task.lock().unwrap();
             t.running = false;
-            t.error = Some("Set the repository under Settings > Scrape relay".into());
+            t.error = Some("Add your GitHub token under Settings > Scrape relay".into());
             return;
         };
         std::thread::spawn(move || {

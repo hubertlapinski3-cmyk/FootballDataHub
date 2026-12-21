@@ -78,22 +78,11 @@ pub fn fetch_command(root: &Path, scripts: &Path, backfill: bool) -> (PathBuf, V
 }
 
 /// True when a configured league has no raw match file yet: that league's first run needs the whole season.
-fn first_run_leagues(root: &Path, scripts: &Path) -> bool {
-    let Ok(bytes) = std::fs::read(scripts.join("leagues.json")) else { return false };
-    let Ok(cfg) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return false };
-    let Some(leagues) = cfg["leagues"].as_array() else { return false };
-    leagues.iter().any(|l| {
-        l["enabled"].as_bool() != Some(false)
-            && l["url"].as_str().is_some_and(|u| !u.is_empty())
-            && l["slug"].as_str().is_some_and(|s| {
-                std::fs::read_dir(root.join("ingest").join("raw").join(s)).map(|mut d| d.next().is_none()).unwrap_or(true)
-            })
+/// The league list comes from the embedded copy of scripts/leagues.json (`matchhub::leagues`).
+fn first_run_leagues(root: &Path) -> bool {
+    matchhub::leagues::enabled_slugs().iter().any(|s| {
+        std::fs::read_dir(root.join("ingest").join("raw").join(s)).map(|mut d| d.next().is_none()).unwrap_or(true)
     })
-}
-
-/// Season label of scripts/leagues.json ("2026-27").
-fn season_of(scripts: &Path) -> String {
-    std::fs::read(scripts.join("leagues.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["season"].as_str().map(String::from)).unwrap_or_else(|| "2026-27".into())
 }
 
 fn say(task: &SharedTask, ctx: &egui::Context, label: &str, done: usize, total: usize) -> bool {
@@ -168,7 +157,7 @@ pub fn run(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<Weekly
     std::fs::create_dir_all(root.join("ingest").join("raw"))?;
     say(task, ctx, "Opening Chrome", 0, 0);
     // a league with nothing on disk yet gets the backfill walk; later runs only add the recent results
-    let backfill = first_run_leagues(root, &scripts);
+    let backfill = first_run_leagues(root);
     let (python, args, src) = fetch_command(root, &scripts, backfill);
     let mut cmd = Command::new(python);
     cmd.args(args).env("PYTHONPATH", src).current_dir(root.join("ingest"));
@@ -177,7 +166,7 @@ pub fn run(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<Weekly
     if task.lock().unwrap().cancel {
         return Ok(WeeklySummary { cancelled: true, ..Default::default() });
     }
-    let season = season_of(&scripts);
+    let season = matchhub::leagues::season();
     let opts = matchhub::ingest::IngestOptions { raw_dir: root.join("ingest").join("raw"), out_dir: root.join("ingest").join("data"), cache_dir: root.join("cache"), season: season.clone(), league: None, max_matches: None, online: true, force: false, pool_minutes: 270.0 };
     let (t2, c2) = (task.clone(), ctx.clone());
     let rep = matchhub::ingest::ingest(&opts, &mut |s| {

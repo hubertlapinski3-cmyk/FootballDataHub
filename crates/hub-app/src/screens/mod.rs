@@ -329,7 +329,7 @@ impl App {
         }
     }
 
-    /// Club crest: `<data>/crests/<tm id>.png` (fetched by scripts/fetch_crests.py; the id comes from the club
+    /// Club crest: `<data>/crests/<tm id>.png` (downloaded in-app by crest_fetch; the id comes from the club
     /// name through the embedded Reep table) on a silver plate, or the shield fallback when there is none.
     pub fn club_crest(&mut self, ui: &mut Ui, club: &str, size: f32) {
         self.club_crest_in(ui, club, None, size);

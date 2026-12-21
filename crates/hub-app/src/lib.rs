@@ -51,7 +51,7 @@ impl Screen {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Prefs {
     pub onboarded: bool,
     /// Personal-use flag: allows fetching WhoScored/FotMob/SofaScore from this device.
@@ -92,6 +92,25 @@ fn default_theme() -> String {
 
 fn default_relay() -> String {
     "hubertlapinski3-cmyk/FootballDataHub".into()
+}
+
+/// A fresh install starts with the repository filled in, so on the phone only the token is missing.
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            onboarded: false,
+            personal_fetch: false,
+            reduced_motion: false,
+            relay_repo: default_relay(),
+            relay_token: String::new(),
+            theme: default_theme(),
+            screen_theme: Default::default(),
+            text_scale: 0,
+            ppda_variant: String::new(),
+            data_mode: String::new(),
+            last_weekly: String::new(),
+        }
+    }
 }
 
 impl Prefs {
@@ -219,7 +238,11 @@ impl App {
     pub fn new(ctx: &egui::Context, root: PathBuf) -> App {
         style::install_fonts(ctx);
         let _ = std::fs::create_dir_all(&root);
-        let prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // prefs saved before the repository had a default carry an empty one: fill it in, keep everything else
+        if prefs.relay_repo.trim().is_empty() {
+            prefs.relay_repo = default_relay();
+        }
         library::set_ppda_variant(matchhub::derive::metrics::PpdaVariant::from_key(&prefs.ppda_variant));
         let lib = Library::open(&root);
         let start = if prefs.onboarded { Screen::Home } else { Screen::Onboarding };
