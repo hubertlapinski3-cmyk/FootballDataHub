@@ -146,8 +146,10 @@ pub fn setup(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<()> 
 fn counts(store: &CatalogStore) -> (usize, [usize; 3]) {
     match store.load_catalog() {
         Some(c) => {
-            let european = League::EUROPEAN.map(|l| c.league(l.slug()).map(|x| x.matches.len()).unwrap_or(0));
-            (c.total_matches() - european.iter().sum::<usize>(), european)
+            // Top 5 league matches, Champions League apart; dormant competitions are not counted
+            let league = League::TOP5.iter().map(|l| c.league(l.slug()).map(|x| x.matches.len()).unwrap_or(0)).sum();
+            let european = [c.league(League::ChampionsLeague.slug()).map(|x| x.matches.len()).unwrap_or(0), 0, 0];
+            (league, european)
         }
         None => (0, [0; 3]),
     }

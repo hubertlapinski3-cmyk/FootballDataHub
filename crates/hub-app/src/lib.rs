@@ -37,6 +37,8 @@ pub enum Screen {
     Table,
     /// Fantasy scouting: Bundesliga Fantasy Manager points, buys, squad
     Fantasy,
+    /// Borussia Dortmund: hero, matches (Bundesliga + Champions League), table context, squad
+    Bvb,
     /// A club's season in one competition: summary, match log, aggregate boards
     Team { league: String, team: String },
     Compare,
@@ -45,7 +47,7 @@ pub enum Screen {
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Table | Screen::Team { .. } | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare)
     }
 }
 
@@ -63,7 +65,8 @@ pub struct Prefs {
     /// Token used only to start relay runs / read a private relay repo. Stored in app-private storage.
     #[serde(default)]
     pub relay_token: String,
-    /// "dark" (violet, default) or "light". Older saved "system" values read as dark.
+    /// Stored theme name ("dark" default, "light", older "system"): every value resolves to the
+    /// one Black / Lime design; the field stays so saved prefs keep reading.
     #[serde(default = "default_theme")]
     pub theme: String,
     /// Per-screen override: key "home" | "matches" | "report" | "settings", value "light" | "dark" (absent = follow `theme`).
@@ -470,7 +473,7 @@ impl App {
                 }
                 inner = c;
             } else {
-                let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Compare | Screen::Settings);
+                let top_level = matches!(scr, Screen::Home | Screen::Matches | Screen::Bvb | Screen::Fantasy | Screen::Table | Screen::Compare | Screen::Settings);
                 if top_level {
                     let nav = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - 80.0), inner.max);
                     inner.max.y = nav.top();
@@ -492,6 +495,7 @@ impl App {
                 Screen::ScoutPlayer(id) => self.scout_player(&mut child, id),
                 Screen::Table => self.table_screen(&mut child),
                 Screen::Fantasy => self.fantasy_screen(&mut child),
+                Screen::Bvb => self.bvb_screen(&mut child),
                 Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),
@@ -501,7 +505,7 @@ impl App {
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
                 egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -32.0]).show(&ctx, |ui| {
-                    egui::Frame::new().fill(style::BG_SIDEBAR).stroke(egui::Stroke::new(1.0, style::BORDER_SUBTLE)).corner_radius(12).inner_margin(12).show(ui, |ui| {
+                    egui::Frame::new().fill(style::BG_CONTROL).stroke(egui::Stroke::new(1.0, style::ACCENT)).corner_radius(style::PILL_RADIUS).inner_margin(egui::Margin::symmetric(18, 12)).show(ui, |ui| {
                         ui.set_max_width(360.0);
                         ui.label(egui::RichText::new(msg).color(style::TEXT_PRIMARY));
                     });

@@ -171,6 +171,34 @@ impl Harness {
     }
 }
 
+fn rename_dortmund(app: &mut App) {
+    if let Some(cat) = app.data.catalog.as_mut() {
+        let cat = std::sync::Arc::make_mut(cat);
+        for l in cat.leagues.iter_mut().filter(|l| l.slug == "bundesliga" || l.slug == "champions-league") {
+            for t in l.teams.iter_mut() {
+                if t == "Alder Rovers" { *t = "Borussia Dortmund".into(); }
+            }
+            for m in l.matches.iter_mut() {
+                if m.home == "Alder Rovers" { m.home = "Borussia Dortmund".into(); m.home_short = "BVB".into(); }
+                if m.away == "Alder Rovers" { m.away = "Borussia Dortmund".into(); m.away_short = "BVB".into(); }
+            }
+        }
+    }
+    if let Some(tm) = app.data.team_rows.as_mut() {
+        let tm = std::sync::Arc::make_mut(tm);
+        for r in tm.rows.iter_mut().filter(|r| r.league == "bundesliga" || r.league == "champions-league") {
+            if r.team == "Alder Rovers" { r.team = "Borussia Dortmund".into(); }
+            if r.opp == "Alder Rovers" { r.opp = "Borussia Dortmund".into(); }
+        }
+    }
+    if let Some(ix) = app.data.index.as_mut() {
+        let ix = std::sync::Arc::make_mut(ix);
+        for p in ix.players.iter_mut().filter(|p| p.league == "bundesliga") {
+            if p.team == "Alder Rovers" { p.team = "Borussia Dortmund".into(); }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let root = PathBuf::from(args.get(1).cloned().unwrap_or("shot_data".into()));
@@ -187,8 +215,6 @@ fn main() {
     std::fs::write(root.join("catalog/team_matches_history.json.gz"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches_history.json.gz")).unwrap();
     std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
     std::fs::write(root.join("catalog/scout_index_champions-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_champions-league.json")).unwrap();
-    std::fs::write(root.join("catalog/scout_index_europa-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_europa-league.json")).unwrap();
-    std::fs::write(root.join("catalog/scout_index_conference-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_conference-league.json")).unwrap();
     let mut app = App::new(&ctx, root.clone());
     app.data.refresh_started = true;
     // Tuesday 1 Dec 2026, a week after the last update: the weekly update is due
@@ -222,6 +248,7 @@ fn main() {
     if let Some(t) = std::env::var("TEXT_SCALE").ok().and_then(|v| v.parse().ok()) {
         app.prefs.text_scale = t;
     }
+    rename_dortmund(&mut app);
     let mut h = Harness { time: 100.0, ctx, app, texs: HashMap::new(), size: Vec2::new(w, shot_h), ppp: 2.0 };
     let o = |n: &str| out.join(n).display().to_string();
     // SHOT_MATCH=<id prefix>: shoot that built match instead of the first one
@@ -308,9 +335,9 @@ fn main() {
     h.app.data.league = 1;
     h.app.stack = vec![Screen::Home, Screen::Matches];
     h.shot(&o("15_matches_leagues.png"), 0.0);
-    h.app.data.league = 8;
+    h.app.data.league = 4; // Bundesliga (0 Saved, 1 All 5, then Top 5)
     h.app.stack = vec![Screen::Home, Screen::Matches];
-    h.shot(&o("15b_matches_ekstraklasa.png"), 0.0);
+    h.shot(&o("15b_matches_bundesliga.png"), 0.0);
     h.app.data.league = 2;
     h.app.stack = vec![Screen::Home];
     h.shot(&o("16_home_leagues.png"), 1100.0);
@@ -437,6 +464,7 @@ fn main() {
         h.app.fantasy.keep.shortlist = top.clone();
         h.app.fantasy.selected = top.first().copied();
         h.app.stack = vec![Screen::Home, Screen::Fantasy];
+        let _ = std::fs::create_dir_all("/tmp/shots");
         h.shot("/tmp/shots/fantasy_warmup.png", 0.0);
         // the best buy is selected and a squad of shortlisted players fills the drawer
         let mut best: Vec<_> = h.app.fantasy.rated.iter().map(|p| (p.buy_score, p.id, p.pos)).collect();
@@ -472,11 +500,11 @@ fn main() {
     h.app.data.scout_on = true;
     h.app.stack = vec![Screen::Home, Screen::Players(sample)];
     h.shot(&o("17_players_scout.png"), 0.0);
-    h.app.data.s_league = 2; // Premier League: availability badges
+    h.app.data.s_league = 1; // Premier League: availability badges
     h.shot(&o("29_scout_fpl_status.png"), 0.0);
     h.app.data.s_league = 0;
     h.app.data.s_role = 1; // FW
-    h.app.data.s_league = 1; // Top 5
+    h.app.data.s_league = 4; // Bundesliga
     h.shot(&o("17b_scout_filtered.png"), 0.0);
     h.app.data.s_role = 0;
     h.app.data.s_league = 0;
@@ -484,7 +512,7 @@ fn main() {
     // a real catalog without a scouting index skips the Scout player and cross-league compare presets
     if let Some(ix) = h.app.data.index.clone() {
     let pick = |league: &str| ix.players.iter().filter(|p| p.league == league && p.role == Some(matchhub::catalog::ScoutRole::FW) && p.minutes >= 270.0).max_by(|a, b| a.xg90().partial_cmp(&b.xg90()).unwrap()).unwrap().id;
-    let (ek, pl) = (pick("ekstraklasa"), pick("premier-league"));
+    let (ek, pl) = (pick("bundesliga"), pick("premier-league"));
     h.app.stack = vec![Screen::Home, Screen::Players(sample), Screen::ScoutPlayer(ek)];
     h.shot(&o("18_scout_player.png"), 0.0);
     h.shot(&o("18b_scout_player_pitch.png"), 1500.0);
@@ -508,7 +536,7 @@ fn main() {
     h.shot(&o("20b_home_weekly_running.png"), -5000.0);
     {
         let mut t = h.app.data.task.lock().unwrap();
-        *t = hub_app::data::Task { summary: Some("12 league matches · 3 Champions League · 2 Europa League · 1 Conference League".into()), ..Default::default() };
+        *t = hub_app::data::Task { summary: Some("12 league matches · 3 Champions League".into()), ..Default::default() };
     }
     h.app.prefs.last_weekly = "2026-12-01".into();
     h.shot(&o("20c_home_weekly_done.png"), -5000.0);
@@ -520,15 +548,15 @@ fn main() {
     h.shot(&o("zz_top2.png"), -9000.0);
     h.shot(&o("21b_settings_mac_source.png"), 1020.0);
     h.app.data.switch_mode("download");
-    h.app.data.league = hub_app::data::FIRST_EUROPEAN_PILL;
-    h.app.stack = vec![Screen::Home, Screen::Matches];
-    h.shot(&o("22_matches_ucl.png"), -5000.0);
-    h.app.data.league = 0;
+    rename_dortmund(&mut h.app);
+    h.app.stack = vec![Screen::Home, Screen::Bvb];
+    h.shot(&o("22_bvb.png"), -5000.0);
+    h.shot(&o("22b_bvb_scrolled.png"), 1000.0);
     h.app.data.scout_on = true;
-    h.app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL;
-    h.app.stack = vec![Screen::Home, Screen::Players(sample)];
-    h.shot(&o("23_scout_ucl.png"), -5000.0);
-    h.app.data.s_league = 0;
+    h.app.data.league = 1; // All 5: the Top-5-only league filter
+    h.app.stack = vec![Screen::Home, Screen::Matches];
+    h.shot(&o("23_matches_top5.png"), -5000.0);
+    h.app.data.league = 0;
     h.app.data.scout_on = false;
     // league tables, a team season and the season comparison
     h.app.data.t_league = 0;

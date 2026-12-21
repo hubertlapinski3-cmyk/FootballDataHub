@@ -1,6 +1,6 @@
 # Data Hub
 
-A pure-Rust football analysis app for the MacBook. One WhoScored match goes in. Out come 39 analysis boards, a player card per player, a written match report and a provenance manifest per board. Season data for seven leagues plus the Champions League, Europa League and Conference League powers the scouting comparison.
+A pure-Rust football analysis app for the MacBook. One WhoScored match goes in. Out come 39 analysis boards, a player card per player, a written match report and a provenance manifest per board. Season data for the Top 5 leagues (Premier League, La Liga, Bundesliga, Serie A, Ligue 1) powers the scouting comparison, and a separate BVB tab follows Borussia Dortmund across the Bundesliga and Champions League.
 
 Android and iOS are a side project: the same code runs on a phone (Compact layout). Windows follows from the same adaptive layout.
 
@@ -55,7 +55,7 @@ Two sources, chosen in Settings > League data:
 - Download: the `data-catalog` branch, filled nightly by `ingest-leagues.yml` on a self-hosted runner.
 - This Mac: `scripts/mac_ingest_setup.sh` once, then the app runs the ingest with the installed Chrome.
 
-Every Tuesday the app offers a weekly update that fetches the weekend matches. The Champions League, Europa League and Conference League are kept apart from league percentiles, each with its own scouting index. Their entries in `scripts/leagues.json` stay disabled until the season page ids are filled in.
+Every Tuesday the app offers a weekly update that fetches the weekend matches (the pull lives on Home). The Champions League is kept apart from league percentiles with its own scouting index and surfaces only in the BVB tab; its entry in `scripts/leagues.json` stays disabled until the season page ids are filled in. Belgian Pro League, Ekstraklasa, Europa League and Conference League are dormant: not offered or ingested, but old cached data still reads.
 
 ## Nightly pipeline on this Mac (launchd)
 

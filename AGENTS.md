@@ -28,9 +28,9 @@ compiles to DEX.
 | `crates/hub-app/src/style.rs` | **Design tokens and shared widgets.** Screens take colours, type and components only from here |
 | `crates/hub-app/src/android_bridge.rs` | JNI helpers (raw `jni-sys`) for system font scale, keyboard inset and gesture exclusion; no-ops off Android |
 | `crates/hub-app/src/scene.rs` | Native painter for board scenes: tooltips, legend toggles, motion |
-| `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
+| `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `bvb.rs` (Borussia Dortmund tab), `hub.rs`, `tables.rs`, `scout.rs`, `fantasy.rs`, `upcoming.rs`, `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
 | `crates/hub-app/src/bin/screenshot.rs` | Headless screenshot harness: runs the real `App` without a GPU and rasterises in software |
-| `DESIGN.md` | Steel Sky design system (dark and light themes, tokens, Visuals mapping, contrast, type). Read it before any UI change |
+| `DESIGN.md` | Black / Lime design system (one dark theme, tokens, Visuals mapping, contrast, type, Top 5 scope, BVB tab). Read it before any UI change |
 | `.github/workflows/android-apk.yml` | CI: tests, then `cargo apk build` → `DataHub-apk` artifact |
 | `.github/workflows/scrape-whoscored.yml` | WhoScored scrape relay (currently blocked by Cloudflare on GitHub runners) |
 
@@ -75,9 +75,12 @@ request through `net`, and never retry a 403 or 429.
 
 Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live network access to these hosts from the cloud sandbox: every feed is tested with fixtures.
 
-## League data (seven leagues)
+## League data (Top 5 leagues)
 
-Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Belgian Pro League and Ekstraklasa. The app never scrapes
+Premier League, La Liga, Bundesliga, Serie A and Ligue 1 are the app-facing scope (`League::TOP5`,
+`League::ALL` is the same five). Belgian Pro League and Ekstraklasa are dormant: variants, slugs and
+parsers stay so cached catalogs/history still read, but they are not offered in pills/filters/tables,
+not ingested (`scripts/leagues.json` disables them) and not pulled weekly. The app never scrapes
 these and never bundles raw matches.
 
 1. `ingest-leagues.yml` runs on a self-hosted runner (labels `self-hosted`, `whoscored`), nightly and on demand
@@ -110,10 +113,15 @@ these and never bundles raw matches.
 - Weekly update (`catalog::weekly`, `data.rs`): due once per week from Tuesday (`is_due`), offered on Home. It
   refreshes the catalog, then fetches the packets of matches played since two days before the last update that
   are not on the device; league matches and Champions League matches are counted apart.
-- The Champions League is `League::ChampionsLeague`: in `League::COMPETITIONS` (ingested, catalogued) but not in
-  `League::ALL`. `LeagueFilter::All` and `Top5` never include it; `build_index` leaves its rows out and
-  `build_ucl_index` makes `scout_index_ucl.json` from them (lower minute floors). Its entry in
-  `scripts/leagues.json` is `enabled: false` until the 2026-27 WhoScored page is filled in.
+- The Champions League is `League::ChampionsLeague`: in `League::COMPETITIONS` (catalogued) but not in
+  `League::ALL`/`TOP5`. It surfaces only in the BVB tab (Dortmund's matches, fixtures, xPts context and
+  squad), never as a general league offering. `LeagueFilter::All` and `Top5` never include it;
+  `build_index` leaves its rows out and its own scouting index is built apart (lower minute floors).
+  Europa League and Conference League are dormant like Pro League/Ekstraklasa. The Champions League
+  entry in `scripts/leagues.json` is `enabled: false` until the 2026-27 WhoScored page is filled in.
+- The BVB tab (`screens/bvb.rs`, `Screen::Bvb`) is a first-class nav destination (Compact bottom pill
+  and Wide sidebar) built only from existing data: catalog matches, team rows, scout index, ESPN
+  fixtures. xPts there is Poisson expected points from per-match xG for/against, labelled in the UI.
 
 ## Rules
 

@@ -17,7 +17,7 @@ fn app_with_fixture(tag: &str) -> (App, egui::Context) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("catalog")).unwrap();
     let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
-    for f in ["catalog.json", "scout_index.json", "scout_index_champions-league.json", "scout_index_europa-league.json", "scout_index_conference-league.json"] {
+    for f in ["catalog.json", "scout_index.json", "scout_index_champions-league.json"] {
         std::fs::copy(fx.join(f), dir.join("catalog").join(f)).unwrap();
     }
     let ctx = egui::Context::default();
@@ -38,10 +38,10 @@ fn cached_files_load_at_start_and_filters_narrow_the_leaderboard() {
     let fw = app.data.leaderboard();
     assert!(!fw.is_empty() && fw.iter().all(|p| p.role == Some(ScoutRole::FW)));
     let fw_n = fw.len();
-    app.data.s_league = 1; // Top 5
-    assert!(app.data.leaderboard().iter().all(|p| League::from_slug(&p.league).unwrap().top5()));
-    app.data.s_league = 8; // Ekstraklasa
-    assert!(app.data.leaderboard().iter().all(|p| p.league == "ekstraklasa"));
+    app.data.s_league = 0; // All 5
+    assert!(app.data.leaderboard().iter().all(|p| League::from_slug(&p.league).unwrap().top5()), "dormant leagues are not offered");
+    app.data.s_league = 3; // Bundesliga (0 All 5, then Top 5)
+    assert!(!app.data.leaderboard().is_empty() && app.data.leaderboard().iter().all(|p| p.league == "bundesliga"));
     app.data.s_league = 0;
     app.data.s_min = 2; // 900'
     assert!(app.data.leaderboard().len() <= fw_n && app.data.leaderboard().iter().all(|p| p.minutes >= 900.0));
@@ -110,35 +110,32 @@ fn day(s: &str) -> NaiveDate {
 }
 
 #[test]
-fn the_champions_league_has_its_own_pill_and_scout_index() {
-    let (mut app, _ctx) = app_with_fixture("ucl");
-    assert_eq!(app.data.euro_index.len(), 3);
-    // pills 9, 10, 11 are the Champions, Europa and Conference League; "All 7" never includes them
-    for (k, comp) in League::EUROPEAN.iter().enumerate() {
-        app.data.league = hub_app::data::FIRST_EUROPEAN_PILL + k;
-        let cat = app.data.catalog.clone().unwrap();
+fn top5_scope_and_the_champions_league_only_for_bvb() {
+    let (mut app, ctx) = app_with_fixture("ucl");
+    // only the Champions League index is loaded apart; Europa/Conference are dormant
+    assert_eq!(app.data.euro_index.len(), 1);
+    assert!(app.data.euro_index.contains_key(&League::ChampionsLeague));
+    // "All 5" matches are Top 5 only, even though the cached catalog holds dormant/UEFA leagues
+    app.data.league = 1;
+    let cat = app.data.catalog.clone().unwrap();
+    let m = cat.matches(app.data.league_filter().unwrap(), "");
+    assert!(!m.is_empty() && m.iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().top5()));
+    // each Top 5 pill shows its own league (0 Saved, 1 All 5, then Top 5)
+    for (k, comp) in League::TOP5.iter().enumerate() {
+        app.data.league = 2 + k;
         let m = cat.matches(app.data.league_filter().unwrap(), "");
         assert!(!m.is_empty() && m.iter().all(|(l, _)| l.slug == comp.slug()), "{comp:?}");
     }
-    app.data.league = 1;
-    assert!(app.data.catalog.clone().unwrap().matches(app.data.league_filter().unwrap(), "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
-    // scout chip 9 shows the Champions League index with its lower minute floors
-    let league_players: std::collections::HashSet<u64> = app.data.leaderboard().iter().map(|p| p.id).collect();
-    app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL;
-    assert_eq!(app.data.minutes()[0], 90.0);
-    // Europa and Conference League scouts show their own players
-    for k in 1..3 {
-        app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL + k;
-        assert!(!app.data.leaderboard().is_empty(), "scout of competition {k}");
+    app.data.league = 0;
+    // scout leaderboard is Top 5 only
+    assert!(app.data.leaderboard().iter().all(|p| League::from_slug(&p.league).unwrap().top5()));
+    assert!(app.data.scout_competition().is_none());
+    // the BVB tab renders at phone and wide widths (empty state here: fixture has no Dortmund)
+    for w in [412.0, 1512.0] {
+        app.stack = vec![Screen::Home, Screen::Bvb];
+        run(&mut app, &ctx, w, 3);
+        assert_eq!(app.screen(), Screen::Bvb);
     }
-    app.data.s_league = hub_app::data::FIRST_EUROPEAN_PILL;
-    let ucl_rows = app.data.leaderboard();
-    assert!(!ucl_rows.is_empty());
-    // the same player has different figures in the two competitions (the UCL index holds UCL matches only)
-    let both = ucl_rows.iter().find(|p| league_players.contains(&p.id)).expect("a player in both competitions");
-    app.data.s_league = 0;
-    let dom = app.data.leaderboard().into_iter().find(|p| p.id == both.id).unwrap();
-    assert!((dom.minutes - both.minutes).abs() > 1e-3 || (dom.xg90() - both.xg90()).abs() > 1e-6);
 }
 
 #[test]
@@ -218,9 +215,10 @@ fn the_weekly_download_refreshes_fetches_only_new_matches_and_counts_ucl_apart()
     assert!(asked.iter().all(|r| r.starts_with("matches/")) && progress_calls > 0);
     let line = sum.line();
     assert!(line.contains("league matches"));
-    for (l, n) in League::EUROPEAN.iter().zip(sum.european) {
-        assert_eq!(line.contains(l.name()), n > 0, "{} in {line}", l.name());
-    }
+    // only the Champions League is counted apart now, named either way; dormant UEFA leagues never appear
+    assert!(line.contains("Champions League"), "{line}");
+    assert!(!line.contains("Europa League") && !line.contains("Conference League"), "{line}");
+    assert_eq!(sum.european[1..], [0, 0]);
     // running it again fetches nothing: everything is on the device
     let mut again = 0;
     let sum2 = hub_app::data::weekly_download(&store, &mut || Ok((cat.clone(), None)), &mut |_| { again += 1; Ok(packet.clone()) }, today, last, &mut |_, _, _| true).unwrap();
@@ -287,14 +285,14 @@ fn every_screen_renders_at_macbook_window_sizes_and_picks_the_right_class() {
             run_size(&mut app, &ctx, w, h, 3);
             assert_eq!(app.class, class, "{w}x{h} {s:?}");
         }
-        // league strips, the scout in a UEFA competition, both compare modes
-        for league in [1usize, 9, 10, 11] {
+        // league strips (All 5 and Top 5 pills), both compare modes
+        for league in [1usize, 2, 4, 6] {
             app.data.league = league;
             app.stack = vec![Screen::Home, Screen::Matches];
             run_size(&mut app, &ctx, w, h, 2);
         }
         app.data.league = 0;
-        app.data.s_league = 10;
+        app.data.s_league = 3; // Bundesliga
         app.stack = vec![Screen::Home, Screen::Scout];
         run_size(&mut app, &ctx, w, h, 2);
         app.data.s_league = 0;

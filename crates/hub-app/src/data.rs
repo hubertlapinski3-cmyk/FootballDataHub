@@ -14,9 +14,9 @@ const STALE_SECS: u64 = 6 * 3600;
 pub const MODE_DOWNLOAD: &str = "download";
 pub const MODE_MAC: &str = "mac";
 
-/// Matches pill / scout chip index of the first UEFA competition (Champions League); Europa League and
-/// Conference League follow. Index n >= 2 is `League::COMPETITIONS[n - 2]` on both strips.
-pub const FIRST_EUROPEAN_PILL: usize = 9;
+/// League pill indices are session-only (never persisted), so the Top 5 scope needs no migration:
+/// Matches strip 0 Saved, 1 All 5, then `League::TOP5[n - 2]`; scout strip 0 All 5, then
+/// `League::TOP5[n - 1]`; tables index into `League::TOP5` directly.
 
 #[derive(Default, Clone)]
 pub struct Task {
@@ -49,7 +49,7 @@ pub struct DataState {
     pub team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
     /// ESPN fixtures and standings notes, FPL difficulty and availability: the last pull (`feeds.json`)
     pub feeds: Option<Arc<matchhub::feeds::Feeds>>,
-    /// League table: competition (index into `League::COMPETITIONS`), sort column (`tables::COLUMNS`, `usize::MAX` = league order) and direction
+    /// League table: competition (index into `League::TOP5`), sort column (`tables::COLUMNS`, `usize::MAX` = league order) and direction
     pub t_league: usize,
     /// season shown by League tables, Team season and Compare > Season; empty = the current season
     pub t_season: String,
@@ -57,12 +57,12 @@ pub struct DataState {
     pub t_desc: bool,
     pub task: SharedTask,
     pub refresh_started: bool,
-    /// Matches filter: 0 Saved, 1 All 7, then `League::COMPETITIONS` (seven leagues, then the UEFA competitions)
+    /// Matches filter: 0 Saved, 1 All 5, then `League::TOP5`
     pub league: usize,
     pub query: String,
     /// Players screen mode: false = Match squad, true = League Scout
     pub scout_on: bool,
-    /// Scout filters: league 0 All 7, 1 Top 5, then `League::COMPETITIONS` (a UEFA competition shows its own index);
+    /// Scout filters: league 0 All 5, then `League::TOP5`;
     /// role 0 All then `ScoutRole::ALL`; minutes index into MINUTES
     pub s_league: usize,
     pub s_role: usize,
@@ -126,7 +126,7 @@ impl DataState {
     pub fn reload(&mut self) {
         self.catalog = self.store.load_catalog().map(Arc::new);
         self.index = self.store.load_scout().map(Arc::new);
-        self.euro_index = League::EUROPEAN.iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
+        self.euro_index = [League::ChampionsLeague].iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
         self.team_rows = self.store.load_team_matches_all().map(Arc::new);
         self.feeds = self.store.load_feeds().map(Arc::new);
         self.scenes.clear();
@@ -176,18 +176,18 @@ impl DataState {
         match self.league {
             0 => None,
             1 => Some(LeagueFilter::All),
-            n => League::COMPETITIONS.get(n - 2).map(|l| LeagueFilter::One(*l)),
+            n => League::TOP5.get(n - 2).map(|l| LeagueFilter::One(*l)),
         }
     }
-    /// The UEFA competition the scout currently shows, if any.
+    /// The UEFA competition the scout currently shows: none any more (Champions League data
+    /// surfaces only in the BVB tab); kept so scout scene keys stay stable.
     pub fn scout_competition(&self) -> Option<League> {
-        if self.s_league < 2 { None } else { League::COMPETITIONS.get(self.s_league - 2).copied().filter(|l| !l.domestic()) }
+        None
     }
     pub fn scout_filter(&self) -> LeagueFilter {
         match self.s_league {
             0 => LeagueFilter::All,
-            1 => LeagueFilter::Top5,
-            n => League::COMPETITIONS.get(n - 2).map(|l| LeagueFilter::One(*l)).unwrap_or(LeagueFilter::All),
+            n => League::TOP5.get(n - 1).map(|l| LeagueFilter::One(*l)).unwrap_or(LeagueFilter::All),
         }
     }
     pub fn minutes(&self) -> [f32; 3] {
@@ -196,7 +196,7 @@ impl DataState {
     pub fn scout_role(&self) -> Option<ScoutRole> {
         if self.s_role == 0 { None } else { ScoutRole::ALL.get(self.s_role - 1).copied() }
     }
-    /// The index the scout currently shows: a UEFA competition's own, or the seven leagues'.
+    /// The index the scout currently shows: the Top 5 leagues'.
     pub fn scout_index(&self) -> Option<Arc<ScoutIndex>> {
         match self.scout_competition() {
             Some(l) => self.euro_index.get(&l).cloned(),
@@ -233,7 +233,7 @@ pub fn next_tuesday_after(d: NaiveDate) -> NaiveDate {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct WeeklySummary {
     pub league: usize,
-    /// Champions League, Europa League, Conference League (the order of `League::EUROPEAN`)
+    /// Champions League first (the order of `League::EUROPEAN`); only it is counted now
     pub european: [usize; 3],
     pub failed: usize,
     pub cancelled: bool,
@@ -242,13 +242,12 @@ pub struct WeeklySummary {
 impl WeeklySummary {
     pub fn line(&self) -> String {
         let mut s = format!("{} league matches", self.league);
-        for (l, n) in League::EUROPEAN.iter().zip(self.european) {
-            if n > 0 {
-                s += &format!(" · {n} {}", l.name());
-            }
+        // only the Champions League is counted apart now (it feeds the BVB tab)
+        if self.european[0] > 0 {
+            s += &format!(" · {} Champions League", self.european[0]);
         }
-        if self.european.iter().all(|n| *n == 0) {
-            s += " · no European matches";
+        if self.european[0] == 0 {
+            s += " · no Champions League matches";
         }
         if self.failed > 0 {
             s += &format!(" · {} failed", self.failed);
@@ -402,7 +401,7 @@ impl App {
         let store = self.data.store.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let all: Vec<&CatalogMatch> = cat.leagues.iter().flat_map(|l| l.matches.iter()).collect();
+            let all: Vec<&CatalogMatch> = cat.leagues.iter().filter(|l| League::from_slug(&l.slug).map(|c| c.top5() || c == League::ChampionsLeague).unwrap_or(false)).flat_map(|l| l.matches.iter()).collect();
             let t2 = task.clone();
             let c2 = ctx.clone();
             let rep = store.fetch_packets(&mut |rel| remote.fetch(rel, 60), &all, &mut |done, total, label| {

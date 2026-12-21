@@ -1,4 +1,4 @@
-"""Fetch raw WhoScored match data for the seven covered leagues (step 1 of the nightly ingest).
+"""Fetch raw WhoScored match data for the Top 5 covered leagues (step 1 of the nightly ingest).
 
 Run on the self-hosted runner, where a real Chromium on a normal connection gets past the bot wall that
 blocks GitHub's own runners. For every league in scripts/leagues.json it

@@ -76,7 +76,7 @@ fn tables_team_seasons_and_season_compare_render_at_phone_and_macbook_sizes() {
     let top = matchhub::tables::table(&rows.rows, &rows.season, "premier-league", 0)[0].team.clone();
     let other = matchhub::tables::table(&rows.rows, &rows.season, "bundesliga", 0)[0].team.clone();
     for (w, h) in [(412.0, 915.0), (320.0, 700.0), (1512.0, 982.0), (1280.0, 800.0)] {
-        for t_league in [0usize, 3, 8] {
+        for t_league in [0usize, 2, 4] {
             app.data.t_league = t_league;
             for sort in [usize::MAX, 7, 11] {
                 app.data.t_sort = sort;

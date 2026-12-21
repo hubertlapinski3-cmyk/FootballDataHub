@@ -7,20 +7,15 @@ use crate::entities::entities;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// (ESPN league code, competition slug as `League::slug`, name). The Eredivisie is not one of the app's competitions: its
-/// fixtures are listed, but no club of it has rows to compare.
-pub const LEAGUES: [(&str, &str, &str); 11] = [
+/// (ESPN league code, competition slug as `League::slug`, name): the Top 5 leagues, plus the
+/// Champions League for the BVB tab. Dormant competitions are not pulled.
+pub const LEAGUES: [(&str, &str, &str); 6] = [
     ("eng.1", "premier-league", "Premier League"),
     ("esp.1", "la-liga", "La Liga"),
     ("ger.1", "bundesliga", "Bundesliga"),
     ("ita.1", "serie-a", "Serie A"),
     ("fra.1", "ligue-1", "Ligue 1"),
-    ("ned.1", "eredivisie", "Eredivisie"),
-    ("bel.1", "pro-league", "Pro League"),
-    ("pol.1", "ekstraklasa", "Ekstraklasa"),
     ("uefa.champions", "champions-league", "Champions League"),
-    ("uefa.europa", "europa-league", "Europa League"),
-    ("uefa.europa.conf", "conference-league", "Conference League"),
 ];
 
 /// Pages the fixtures list looks ahead.

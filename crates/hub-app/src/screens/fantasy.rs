@@ -83,7 +83,7 @@ fn tag(n: &Next) -> String {
 
 fn pos_pill(ui: &mut Ui, pos: Pos) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(38.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(BUTTON_RADIUS), if is_dark() { BG_SIDEBAR } else { LIGHT_SIDEBAR });
+    ui.painter().rect_filled(r, CornerRadius::same(BUTTON_RADIUS), BG_CONTROL);
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, pos.label(), semi(11.0), accent());
 }
 
@@ -444,8 +444,8 @@ impl App {
                     let lead = rank == 0;
                     let next = self.fantasy_next_of(&p.club);
                     let (card_rect, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 150.0), Sense::click());
-                    ui.painter().rect_filled(card_rect, CornerRadius::same(BUTTON_RADIUS), BG_SURFACE);
-                    ui.painter().rect_stroke(card_rect, CornerRadius::same(BUTTON_RADIUS), Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+                    ui.painter().rect_filled(card_rect, CornerRadius::same(CARD_RADIUS), BG_SURFACE);
+                    ui.painter().rect_stroke(card_rect, CornerRadius::same(CARD_RADIUS), Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
                     if lead {
                         // the first pick carries the mark: the others are quieter, so the row reads as a ranking
                         ui.painter().rect_filled(egui::Rect::from_min_size(card_rect.min + Vec2::new(12.0, 0.0), Vec2::new(24.0, 2.0)), 1.0, accent());
