@@ -179,7 +179,7 @@ impl App {
                     }
                 }
             });
-            if let Some(why) = recap_video::missing() {
+            if let Some(why) = recap_video::missing_once() {
                 ui.label(RichText::new(why).font(body(12.0)).color(sub()));
                 return;
             }

@@ -205,9 +205,10 @@ pub fn run(root: &Path, task: &SharedTask, ctx: &egui::Context) -> Result<Weekly
     let season = matchhub::leagues::season();
     let opts = matchhub::ingest::IngestOptions { raw_dir: root.join("ingest").join("raw"), out_dir: root.join("ingest").join("data"), cache_dir: root.join("cache"), season: season.clone(), league: None, max_matches: None, online: true, force: false, pool_minutes: 270.0 };
     let (t2, c2) = (task.clone(), ctx.clone());
-    let rep = matchhub::ingest::ingest(&opts, &mut |s| {
-        say(&t2, &c2, &format!("Building {s}"), 0, 0);
-    })?;
+    let rep = matchhub::ingest::ingest_while(&opts, &mut |s| say(&t2, &c2, &format!("Building {s}"), 0, 0))?;
+    if rep.cancelled {
+        return Ok(WeeklySummary { cancelled: true, ..Default::default() });
+    }
     say(task, ctx, "Building the catalog and scouting indexes", 0, 0);
     matchhub::ingest::finalize(&opts.out_dir, &season, 270.0)?;
     let after = counts(&store);

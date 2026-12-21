@@ -51,6 +51,8 @@ pub struct IngestReport {
     /// row files of an older layout rebuilt from their packet
     pub rebuilt: usize,
     pub failed: Vec<(String, String)>,
+    /// stopped by the caller before every file was looked at
+    pub cancelled: bool,
 }
 
 fn packet_rel(l: League, id: &str) -> String {
@@ -99,8 +101,9 @@ fn write_rows(m: &Match, entry: CatalogMatch, league: League, out: &Path) -> Res
     Ok(rf)
 }
 
-/// Rebuilds a row file written by an older version from the packet next to it. Ok(false) when it is current.
-fn refresh_rows(l: League, key: &str, out: &Path) -> Result<bool> {
+/// Rebuilds a row file written by an older version from the packet next to it, calling `start` first.
+/// Ok(false) when it is current.
+fn refresh_rows(l: League, key: &str, out: &Path, start: &mut dyn FnMut()) -> Result<bool> {
     #[derive(Deserialize)]
     struct Head {
         entry: CatalogMatch,
@@ -111,6 +114,7 @@ fn refresh_rows(l: League, key: &str, out: &Path) -> Result<bool> {
     if h.rev >= ROWS_REV {
         return Ok(false);
     }
+    start();
     write_rows(&read_packet(&out.join(packet_rel(l, key)))?, h.entry, l, out)?;
     Ok(true)
 }
@@ -125,6 +129,15 @@ fn raw_files(dir: &Path) -> Vec<PathBuf> {
 /// latter for the BVB tab), newest data last, up to `max_matches`
 /// new matches in total. Matches already ingested are skipped unless `force` is set.
 pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<IngestReport> {
+    ingest_while(opts, &mut |s| {
+        progress(s);
+        true
+    })
+}
+
+/// `ingest` that stops when `progress` returns false; what is written so far stays and the next run goes on
+/// from there. The first run after `ROWS_REV` changes rebuilds every match, so the app needs a way out.
+pub fn ingest_while(opts: &IngestOptions, progress: &mut dyn FnMut(&str) -> bool) -> Result<IngestReport> {
     let mut rep = IngestReport::default();
     let leagues: Vec<League> = match opts.league {
         Some(l) => vec![l],
@@ -135,20 +148,27 @@ pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<In
             let Some(key) = f.file_name().and_then(|n| n.to_str()).and_then(packet_key) else { continue };
             if !opts.force && rows_path(&opts.out_dir, l, &key).exists() && opts.out_dir.join(packet_rel(l, &key)).exists() {
                 rep.skipped += 1;
-                match refresh_rows(l, &key, &opts.out_dir) {
-                    Ok(true) => {
-                        rep.rebuilt += 1;
-                        progress(&format!("{} {key} (new figures)", l.slug()));
-                    }
+                let n = rep.rebuilt + 1;
+                let mut go_on = true;
+                let res = refresh_rows(l, &key, &opts.out_dir, &mut || go_on = progress(&format!("{} {key} (new figures, match {n})", l.slug())));
+                match res {
+                    Ok(true) => rep.rebuilt += 1,
                     Ok(false) => {}
                     Err(e) => rep.failed.push((format!("{}/{key}", l.slug()), format!("rebuild rows: {e:#}"))),
+                }
+                if !go_on {
+                    rep.cancelled = true;
+                    break 'outer;
                 }
                 continue;
             }
             if opts.max_matches.map(|n| rep.processed >= n).unwrap_or(false) {
                 break 'outer;
             }
-            progress(&format!("{} {key}", l.slug()));
+            if !progress(&format!("{} {key}", l.slug())) {
+                rep.cancelled = true;
+                break 'outer;
+            }
             let res = crate::sources::whoscored::load(f.to_str().unwrap_or(""), &opts.cache_dir, None, None, &mut |_| {}).and_then(|m| ingest_match(m, l, &opts.out_dir, &opts.cache_dir, opts.online));
             match res {
                 Ok(_) => rep.processed += 1,

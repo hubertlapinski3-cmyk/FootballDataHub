@@ -1493,7 +1493,8 @@ fn match_totals(p: &library::PlayerMeta) -> Vec<f64> {
 
 /// One side of a comparison in season units (per 90 for counts), whatever its source.
 struct CmpP {
-    /// stored role percentiles of the radar axes, for season rows
+    /// stored role percentiles of the radar axes, for season rows; None for an index written before every
+    /// player got one (below the pool floor it holds a flat 50)
     pct: Option<[f64; 8]>,
     short: String,
     role_text: String,
@@ -1504,7 +1505,7 @@ struct CmpP {
 impl CmpP {
     fn new(s: &CmpSrc) -> CmpP {
         match s {
-            CmpSrc::Scout(r) => CmpP { pct: Some(std::array::from_fn(|i| r.percentile_of(RADAR[i].1))), short: r.short.clone(), role_text: role_text(r.role).to_string(), role: r.role.unwrap_or(ScoutRole::CM), vals: r.m.iter().map(|v| *v as f64).collect() },
+            CmpSrc::Scout(r) => CmpP { pct: (!r.est.is_empty()).then(|| std::array::from_fn(|i| r.percentile_of(RADAR[i].1))), short: r.short.clone(), role_text: role_text(r.role).to_string(), role: r.role.unwrap_or(ScoutRole::CM), vals: r.m.iter().map(|v| *v as f64).collect() },
             CmpSrc::Match(_, p) => {
                 let role = match p.role.as_str() {
                     "Goalkeeper" => ScoutRole::GK,

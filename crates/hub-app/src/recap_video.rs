@@ -134,7 +134,7 @@ fn quiet(cmd: &mut Command) {
 /// What is missing before a video can be made, as one sentence for the card; None when ready.
 pub fn missing() -> Option<String> {
     if video_dir().is_none() {
-        return Some("The video project (the video folder of FootballDataHub) is not next to the app. Run Data Hub from the repository, or set DATAHUB_VIDEO_DIR to that folder.".into());
+        return Some("The video project (the video folder of FootballDataHub) is not next to the app. Run Data Hub from the repository, or set DATAHUB_VIDEO_DIR to that folder, then reopen Data Hub.".into());
     }
     let mut c = Command::new("node");
     c.arg("--version").stdout(Stdio::piped()).stderr(Stdio::null());
@@ -147,6 +147,26 @@ pub fn missing() -> Option<String> {
             (major < 20).then(|| format!("Node.js {v} is too old: install version 20 or newer from nodejs.org."))
         }
     }
+}
+
+/// `missing()` for the card, which is drawn on every frame: asked once per run of the app, because it starts
+/// `node`. Every fix it names needs the app reopened anyway.
+pub fn missing_once() -> Option<String> {
+    static ANSWER: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ANSWER.get_or_init(missing).clone()
+}
+
+/// Stops a child and what it started. On Windows `npx.cmd` is a shell around node: killing only the shell
+/// leaves the render running.
+fn stop(child: &mut std::process::Child) {
+    if cfg!(windows) {
+        let mut c = Command::new("taskkill");
+        c.args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null());
+        quiet(&mut c);
+        let _ = c.status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Where the finished file goes.
@@ -249,8 +269,7 @@ fn run_child(mut cmd: Command, state: &Shared, ctx: &egui::Context, progress: bo
             return Ok(true);
         }
         if state.lock().unwrap().cancel {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop(&mut child);
             return Ok(false);
         }
         std::thread::sleep(std::time::Duration::from_millis(200));

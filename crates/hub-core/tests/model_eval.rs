@@ -134,6 +134,24 @@ fn action_families_add_up_and_old_row_files_are_rebuilt_from_the_packet() {
     let (_, ix) = ingest::finalize(&out, "2026-27", 30.0).unwrap();
     assert!(ix.players.iter().all(|p| p.actions.is_empty()), "no split is shown until every match has it");
     let opts = ingest::IngestOptions { raw_dir: out.join("raw"), out_dir: out.clone(), cache_dir: out.join("cache"), season: "2026-27".into(), league: None, max_matches: None, online: false, force: false, pool_minutes: 30.0 };
+    // Cancel stops a rebuild of many matches after the one at hand, and the next run does the rest
+    let raw = |n: u32| out.join(format!("raw/la-liga/{n}.json.gz"));
+    for n in 2..=3 {
+        std::fs::write(raw(n), b"never read").unwrap();
+        std::fs::copy(&path, out.join(format!("rows/la-liga/ws-{n}.json"))).unwrap();
+        std::fs::copy(out.join("matches/la-liga/ws-1.json.gz"), out.join(format!("matches/la-liga/ws-{n}.json.gz"))).unwrap();
+    }
+    let rep = ingest::ingest_while(&opts, &mut |_| false).unwrap();
+    assert!(rep.cancelled && rep.rebuilt == 1);
+    let rep = ingest::ingest(&opts, &mut |_| {}).unwrap();
+    assert!(!rep.cancelled && rep.rebuilt == 2);
+    for n in 2..=3 {
+        for p in [raw(n), out.join(format!("rows/la-liga/ws-{n}.json")), out.join(format!("matches/la-liga/ws-{n}.json.gz"))] {
+            std::fs::remove_file(p).unwrap();
+        }
+    }
+    std::fs::write(&path, v.to_string()).unwrap();
+
     let rep = ingest::ingest(&opts, &mut |_| {}).unwrap();
     assert_eq!((rep.rebuilt, rep.skipped, rep.processed, rep.failed.len()), (1, 1, 0, 0));
     assert_eq!(ingest::ingest(&opts, &mut |_| {}).unwrap().rebuilt, 0, "once is enough");
