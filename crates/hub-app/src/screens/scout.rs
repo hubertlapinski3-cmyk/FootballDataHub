@@ -316,16 +316,12 @@ impl App {
     pub fn crest_card(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let st = self.crest_job.lock().unwrap().clone();
-        if st.finished {
-            self.crest_job.lock().unwrap().finished = false;
-            self.forget_crests();
-        }
         let on_device = matchhub::crests::count(&crate::crest_fetch::crest_dir(&self.root));
         ui.add_space(12.0);
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Club crests").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Crests download straight into the app from Transfermarkt, matched to each club through the Reep register — no scripts or computer needed. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Missing crests download by themselves when the app starts, straight from Transfermarkt, matched to each club through the Reep register — no scripts or computer needed. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{on_device} crests on this device")).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(6.0).fill(accent()));

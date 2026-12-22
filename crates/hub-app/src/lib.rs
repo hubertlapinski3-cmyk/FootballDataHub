@@ -191,6 +191,10 @@ pub struct App {
     pub compare: CompareState,
     pub data: data::DataState,
     pub crest_job: crest_fetch::Shared,
+    /// The real app fetches missing crests by itself; tests and screenshots stay offline.
+    pub auto_crests: bool,
+    /// the catalog (`generated_at`) crests were last fetched for
+    crests_for: Option<String>,
     /// the match recap video render (desktop)
     pub recap_job: recap_video::Shared,
     pub history_job: history_fetch::Shared,
@@ -283,6 +287,8 @@ impl App {
             theme_text,
             crest_tex: Default::default(),
             crest_job: Default::default(),
+            auto_crests: false,
+            crests_for: None,
             recap_job: Default::default(),
             history_job: Default::default(),
             fantasy: Default::default(),
@@ -417,6 +423,25 @@ impl App {
         }
     }
 
+    /// Takes finished crests onto the screen, and fetches the missing ones once per start and per new catalog.
+    fn poll_crests(&mut self, ctx: &egui::Context) {
+        let running = {
+            let mut st = self.crest_job.lock().unwrap();
+            if std::mem::take(&mut st.finished) {
+                self.crest_tex.retain(|k, _| !k.starts_with("club:"));
+            }
+            st.running
+        };
+        if !self.auto_crests || running {
+            return;
+        }
+        let Some(now) = self.data.catalog.as_ref().map(|c| &c.generated_at) else { return };
+        if self.crests_for.as_ref() != Some(now) {
+            self.crests_for = Some(now.clone());
+            crest_fetch::spawn(&self.root, &self.data.mode, &self.crest_job, ctx);
+        }
+    }
+
     /// Draw one frame for the current screen into `ui` (shared by eframe and tests).
     #[allow(deprecated)]
     pub fn frame(&mut self, ui: &mut egui::Ui) {
@@ -448,6 +473,7 @@ impl App {
         style::set_force_dark(force);
         self.poll_system(&ctx);
         self.poll_data(&ctx);
+        self.poll_crests(&ctx);
         style::set_text_scale(if self.prefs.text_scale == 0 { self.sys_text_scale } else { self.prefs.text_scale });
         self.exclusion = None;
         let dark = scr.dark() || force;
@@ -761,6 +787,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         Box::new(move |cc| {
             let mut a = App::new(&cc.egui_ctx, root);
             a.android = Some(app);
+            a.auto_crests = true;
             Ok(Box::new(a))
         }),
     );

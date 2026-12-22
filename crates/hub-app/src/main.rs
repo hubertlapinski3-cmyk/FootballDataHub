@@ -4,5 +4,9 @@
 
 fn main() -> eframe::Result<()> {
     let root = hub_app::default_data_dir();
-    eframe::run_native("Data Hub", hub_app::native_options(), Box::new(move |cc| Ok(Box::new(hub_app::App::new(&cc.egui_ctx, root)))))
+    eframe::run_native("Data Hub", hub_app::native_options(), Box::new(move |cc| {
+        let mut app = hub_app::App::new(&cc.egui_ctx, root);
+        app.auto_crests = true;
+        Ok(Box::new(app))
+    }))
 }

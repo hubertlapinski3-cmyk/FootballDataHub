@@ -173,3 +173,36 @@ fn crests_keep_their_proportions_and_fit_the_round_plate() {
     assert!(inked.iter().all(|p| (p.0 - mid).hypot(p.1 - mid) <= w as f32 / 2.0), "inside the inscribed circle");
     assert_eq!(hub_app::screens::crest_image(&image::RgbaImage::new(4, 4)).size, [1, 1], "an empty file draws nothing");
 }
+
+/// Needs the network: `cargo test -p hub-app --test batch1 missing_crests -- --ignored`
+#[test]
+#[ignore]
+fn missing_crests_download_by_themselves() {
+    let dir = data_dir("autocrests");
+    let match_ = |id: &str, h: &str, a: &str| serde_json::json!({"id": id, "date": "2026-12-19", "home": h, "away": a, "home_short": h, "away_short": a, "score": [1, 0], "url": ""});
+    let cat = serde_json::json!({"version": 1, "season": "2026-27", "generated_at": "x", "leagues": [
+        {"slug": "bundesliga", "name": "Bundesliga", "teams": ["Bayern", "RBL"], "matches": [match_("1", "Bayern", "RBL")]},
+        {"slug": "ligue-1", "name": "Ligue 1", "teams": ["PSG", "Paris FC"], "matches": [match_("2", "PSG", "Paris FC")]}]});
+    std::fs::write(dir.join("catalog/catalog.json"), cat.to_string()).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    app.data.refresh_started = true;
+    run(&mut app, &ctx, 1512.0, 982.0, 1);
+    assert!(!app.crest_job.lock().unwrap().running, "tests and screenshots stay offline");
+    app.auto_crests = true;
+    run(&mut app, &ctx, 1512.0, 982.0, 1);
+    for _ in 0..300 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        run(&mut app, &ctx, 1512.0, 982.0, 1);
+        if !app.crest_job.lock().unwrap().running {
+            break;
+        }
+    }
+    let st = app.crest_job.lock().unwrap().clone();
+    for id in [27, 23826, 583, 10004] {
+        assert!(dir.join(format!("crests/{id}.png")).exists(), "{id}: {:?} {:?}", st.summary, st.error);
+    }
+    for name in ["Bayern Munich", "RB Leipzig", "Paris Saint-Germain", "Paris FC"] {
+        assert!(app.club_tex(&ctx, name, None).is_some(), "{name}");
+    }
+}

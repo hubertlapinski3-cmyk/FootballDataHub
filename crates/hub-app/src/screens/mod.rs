@@ -555,7 +555,7 @@ fn name_lines(name: &str) -> (String, String) {
 
 pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
     let k = text_scale_pct() as f32 / 100.0;
-    let crest = 40.0;
+    let crest = 48.0;
     let seam = 16.0 + crest + 6.0 + 38.0 * k + 12.0;
     let strip_h = 64.0 * k + TICKET_DIP;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, seam + strip_h), Sense::click());
