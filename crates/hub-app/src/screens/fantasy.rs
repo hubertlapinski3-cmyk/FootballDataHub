@@ -468,7 +468,7 @@ impl App {
                             });
                         });
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(head(if lead { 26.0 } else { 19.0 })).color(if lead { TEXT_PRIMARY } else { TEXT_SECONDARY }));
+                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(fig(if lead { 26.0 } else { 19.0 })).color(if lead { TEXT_PRIMARY } else { TEXT_SECONDARY }));
                             ui.add(egui::Label::new(RichText::new("projected points").font(body(12.0)).color(TEXT_SECONDARY)).truncate());
                         });
                         if let Some(n) = next.first() {
@@ -583,7 +583,7 @@ impl App {
                     x += cols[1].1;
                     ci = 2;
                 }
-                let num = |x: f32, w: f32, v: f64| pt.text(egui::pos2(x + w - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{v:.1}"), head(15.0), TEXT_PRIMARY);
+                let num = |x: f32, w: f32, v: f64| pt.text(egui::pos2(x + w - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{v:.1}"), fig(15.0), TEXT_PRIMARY);
                 num(x, cols[ci].1, p.pts_90);
                 x += cols[ci].1;
                 ci += 1;
@@ -889,7 +889,7 @@ fn tactics_pitch(ui: &mut Ui, eleven: &[PitchPlayer]) {
             let off = if row.len() > 2 { ((i as f32 + 0.5) / row.len() as f32 - 0.5).abs() * 0.07 * h } else { 0.0 };
             let c = egui::pos2(r.left() + cell * (i as f32 + 0.5), r.top() + h * y + off - 6.0);
             shirt(&p, c, 34.0, if *star { ACCENT } else { TEXT_PRIMARY });
-            p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, format!("{pts:.0}"), egui::FontId::new(13.0, head(13.0).family), ON_SILVER);
+            p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, format!("{pts:.0}"), egui::FontId::new(9.5, fig(9.5).family), ON_SILVER);
             let g = super::one_line(ui, name, semi(10.5), TEXT_PRIMARY, cell - 4.0);
             p.galley(egui::pos2(c.x - g.size().x / 2.0, c.y + 19.0), g, TEXT_PRIMARY);
         }
@@ -1015,12 +1015,12 @@ impl App {
                             let code = format!("{}{code}", if pr.estimated { "~" } else { "" });
                             if compact {
                                 pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(13.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(13.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
                                 self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
                                 pt.text(egui::pos2(x + 26.0, r.center().y), egui::Align2::LEFT_CENTER, code, body(11.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), head(15.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(15.0), TEXT_PRIMARY);
                             }
                         }
                         None => {
@@ -1029,7 +1029,7 @@ impl App {
                     }
                     x += cw;
                 }
-                pt.text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{sum:.0}"), head(15.0), accent());
+                pt.text(egui::pos2(x + cols[4].1 - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{sum:.0}"), fig(15.0), accent());
             }
             // the best eleven with Stars in each matchday
             let pool: Vec<fx::PoolPlayer> = squad.iter().map(|p| self.fantasy_pool_player(p)).collect();
@@ -1042,9 +1042,9 @@ impl App {
             let mut x = r.left() + cols[0].1;
             for (k, val) in v.iter().enumerate() {
                 x += cols[k + 1].1;
-                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), head(if compact { 13.0 } else { 15.0 }), TEXT_PRIMARY);
+                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), fig(if compact { 13.0 } else { 15.0 }), TEXT_PRIMARY);
             }
-            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), head(if compact { 13.0 } else { 15.0 }), accent());
+            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), fig(if compact { 13.0 } else { 15.0 }), accent());
         });
     }
 
@@ -1121,7 +1121,7 @@ impl App {
                 ui.add_space(4.0);
                 let c = if res.delta_xp >= 0.0 { RATING_HIGH } else { RATING_LOW };
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(head(26.0)).color(c));
+                    ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(fig(26.0)).color(c));
                     ui.label(RichText::new("3-MD ΔxP").font(body(12.0)).color(sub()));
                 });
                 ui.label(RichText::new(format!("MD+1 {:+.0} · MD+2 {:+.0} · MD+3 {:+.0} · squad {:.1}M of {:.1}M", res.after[0] - res.before[0], res.after[1] - res.before[1], res.after[2] - res.before[2], res.value, budget)).font(body(12.0)).color(sub()));
@@ -1172,7 +1172,7 @@ impl App {
             let mae = self.fantasy.cards.iter().map(|c| c.mae).sum::<f64>() / n;
             let (hits, picks): (usize, usize) = self.fantasy.cards.iter().fold((0, 0), |a, c| (a.0 + c.star_hits, a.1 + c.star_picks));
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{mae:.1}")).font(head(26.0)).color(fg()));
+                ui.label(RichText::new(format!("{mae:.1}")).font(fig(26.0)).color(fg()));
                 ui.add(egui::Label::new(RichText::new(format!("MAE · Stars {hits}/{picks} · {} matchdays", self.fantasy.cards.len())).font(body(12.0)).color(sub())).truncate());
             });
             for c in self.fantasy.cards.iter().take(3) {

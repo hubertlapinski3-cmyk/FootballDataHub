@@ -151,7 +151,7 @@ these and never bundles raw matches.
 
 - No hardcoded colours in screens: add a token to `style.rs` and document it in `DESIGN.md`.
 - Every font goes through `head/bold/semi/body` (app chrome, follows the text size) or `board_font`
-  (boards, fixed). Digits are tabular because the bundled Schibsted Grotesk files have `tnum` frozen in.
+  (boards, fixed). Digits are tabular because the bundled Inter files (`DataHubText-*`) have `tnum` frozen in; headings use `head` (Playfair Display), figures `fig`.
 - Touch targets are 48dp. Rows of frames (chips, cards) must be chunked by width, not put in
   `horizontal_wrapped`: egui cannot measure a frame before placing it, and an overflowing row widens
   the whole screen.

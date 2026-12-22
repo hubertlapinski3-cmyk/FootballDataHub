@@ -252,7 +252,7 @@ impl App {
                                         7 => (row.text(k), ACCENT),
                                         _ => (row.text(k), TEXT_PRIMARY),
                                     };
-                                    p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { head(19.0) } else { body(13.0) }, col);
+                                    p.text(egui::pos2(x, r.center().y), egui::Align2::RIGHT_CENTER, txt, if k == 7 { fig(19.0) } else { body(13.0) }, col);
                                 }
                                 if resp.clicked() {
                                     open = Some(row.team.clone());
@@ -284,7 +284,7 @@ impl App {
                         card(true).show(ui, |ui| {
                             ui.set_width(cw - 42.0);
                             ui.label(RichText::new(label).font(semi(11.5)).color(TEXT_SECONDARY));
-                            ui.label(RichText::new(value).font(head(26.0)).color(TEXT_PRIMARY));
+                            ui.label(RichText::new(value).font(fig(26.0)).color(TEXT_PRIMARY));
                             ui.label(RichText::new(sub).font(body(12.0)).color(TEXT_SECONDARY));
                         });
                     });
@@ -322,7 +322,7 @@ impl App {
                     self.club_crest_in(ui, team, matchhub::crests::country_of_slug(league), 56.0);
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(if place > 0 { format!("{place}{} OF {}", ordinal(place).to_uppercase(), table.len()) } else { "–".into() }).font(head(30.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new(if place > 0 { format!("{place}{} of {}", ordinal(place), table.len()) } else { "–".into() }).font(head(30.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new(format!("{} · {} points", competition_name(league), p.pts)).font(body(13.0)).color(TEXT_SECONDARY));
                     });
                 });
@@ -408,7 +408,7 @@ impl App {
             x += cols[2].1;
             pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.home { "H" } else { "A" }, semi(12.0), TEXT_SECONDARY);
             x += cols[3].1;
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}-{}", r.gf, r.ga), head(15.0), TEXT_PRIMARY);
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}-{}", r.gf, r.ga), fig(15.0), TEXT_PRIMARY);
             x += cols[4].1;
             pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.has_events() { format!("{:.1}-{:.1}", r.xg, r.xga) } else { "—".to_string() }, body(13.0), TEXT_SECONDARY);
         }
@@ -476,8 +476,8 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
                 let p = ui.painter();
                 let mid = rect.center().x;
-                p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &ta, head(19.0), TEXT_PRIMARY);
-                p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &tb, head(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &ta, fig(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &tb, fig(19.0), TEXT_PRIMARY);
                 p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
                 pill_bars(p, rect, rect.top() + 22.0, fa, fb);
                 if let Some(k) = key {

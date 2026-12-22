@@ -67,7 +67,7 @@ impl App {
         ui.add_space(12.0);
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("UPCOMING FIXTURES").font(head(20.0)).color(TEXT_PRIMARY));
+            ui.label(RichText::new("Upcoming fixtures").font(head(20.0)).color(TEXT_PRIMARY));
             for (i, f) in fixtures.iter().enumerate() {
                 if i > 0 {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());

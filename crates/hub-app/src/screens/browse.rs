@@ -25,7 +25,7 @@ impl App {
                 ui.label(RichText::new("DATA HUB · TOP 5 LEAGUES + BVB").font(semi(11.0)).color(TEXT_SECONDARY));
                 // the headline gives back size as the text-size setting grows, so its longest word never breaks mid-word
                 let k = (1.2 / (text_scale_pct() as f32 / 100.0)).min(1.0);
-                ui.label(RichText::new("EVERY MATCH, READ LIKE A BROADCAST").font(head(46.0 * k)).color(TEXT_PRIMARY));
+                ui.label(RichText::new("Every match, read like a broadcast").font(head(46.0 * k)).color(TEXT_PRIMARY));
                 ui.add_space(4.0);
                 ui.label(RichText::new("31 analysis boards and a written report from one WhoScored match").font(body(15.0)).color(TEXT_SECONDARY));
             });
@@ -68,7 +68,7 @@ impl App {
     fn home_build_panel(&mut self, ui: &mut Ui) {
                 ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
                 ui.add_space(-14.0);
-                headline(ui, "Data Hub", if self.class == crate::layout::Class::Compact { 60.0 } else { 80.0 });
+                headline(ui, "Data-Hub", if self.class == crate::layout::Class::Compact { 60.0 } else { 80.0 });
                 ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 let running = self.build.lock().unwrap().running;
                 if !cfg!(target_os = "android") {
@@ -634,7 +634,7 @@ impl App {
                                 ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), TEXT_PRIMARY);
                                 // text column takes what is left after the value; on narrow screens the value moves under the text
                                 let v = p.vaep;
-                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(head(19.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
+                                let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(fig(19.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
                                 let reserve = 96.0 * text_scale_pct() as f32 / 100.0;
                                 let narrow = ui.available_width() - reserve < 170.0;
                                 let col_w = if narrow { ui.available_width() } else { ui.available_width() - reserve };
@@ -930,8 +930,8 @@ impl App {
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
                     let p = ui.painter();
                     let mid = rect.center().x;
-                    p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, head(19.0), TEXT_PRIMARY);
-                    p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, head(19.0), TEXT_PRIMARY);
+                    p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, fig(19.0), TEXT_PRIMARY);
+                    p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, fig(19.0), TEXT_PRIMARY);
                     p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
                     pill_bars(p, rect, rect.top() + 22.0, fa, fb);
                     // the definition under the row: the vendored one (PPDA names the active variant), else the row's own note
@@ -1089,8 +1089,8 @@ impl App {
                 let mid = rect.center().x;
                 // label on its own line so long names never meet the figures
                 p.text(egui::pos2(mid, rect.top() + 4.0), egui::Align2::CENTER_TOP, label, semi(11.5), TEXT_SECONDARY);
-                p.text(egui::pos2(rect.left(), rect.top() + 22.0), egui::Align2::LEFT_TOP, &a, head(19.0), TEXT_PRIMARY);
-                p.text(egui::pos2(rect.right(), rect.top() + 22.0), egui::Align2::RIGHT_TOP, &b, head(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(rect.left(), rect.top() + 22.0), egui::Align2::LEFT_TOP, &a, fig(19.0), TEXT_PRIMARY);
+                p.text(egui::pos2(rect.right(), rect.top() + 22.0), egui::Align2::RIGHT_TOP, &b, fig(19.0), TEXT_PRIMARY);
                 pill_bars(p, rect, rect.top() + 52.0, fa, fb);
             }
         }

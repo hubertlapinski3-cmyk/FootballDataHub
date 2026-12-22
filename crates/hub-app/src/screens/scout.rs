@@ -124,14 +124,14 @@ impl App {
         let saved = self.lib.entries.iter().any(|e| e.s.id == m.id);
         let st = self.build.lock().unwrap().clone();
         let building = st.running && st.target.as_deref() == Some(m.id.as_str());
-        let state = if saved { "READY" } else if self.data.mode == crate::data::MODE_MAC { "OPEN" } else { "DOWNLOAD" };
+        let state = if saved { "Ready" } else if self.data.mode == crate::data::MODE_MAC { "Open" } else { "Download" };
         let t = super::Ticket {
             home: &m.home,
             away: &m.away,
             crests: self.club_crests(&ui.ctx().clone(), &m.home, &m.away),
             score: Some([m.score[0] as u32, m.score[1] as u32]),
             over: m.date.get(..10).unwrap_or(&m.date),
-            left: (&comp.to_uppercase(), String::new()),
+            left: (&comp, String::new()),
             right: (state, String::new()),
             tone,
             progress: building.then(|| (st.frac, super::step_text(&st.step, &st.detail).to_string())),
@@ -573,14 +573,14 @@ impl App {
                                 open = Some(p.id);
                             }
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w - 20.0, row_h), Sense::click());
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), TEXT_PRIMARY);
+                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), fig(15.0), TEXT_PRIMARY);
                             if resp.clicked() {
                                 open = Some(p.id);
                             }
                             for (k2, (_head_label, metric)) in COLUMNS.iter().enumerate() {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, row_h), Sense::click());
                                 let pt = ui.painter();
-                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(r.right() - 8.0, r.top() + row_h * 0.36), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), fig(15.0), TEXT_PRIMARY);
                                 // one percentile badge leads (the first metric); the rest are quiet meta text
                                 let pc = p.percentile_of(metric);
                                 if k2 == 0 {
@@ -739,7 +739,7 @@ impl App {
                     let g = one_line(ui, lg, body(13.0), TEXT_SECONDARY, widths[2] - 12.0);
                     pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
                     x += widths[2];
-                    pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), head(15.0), TEXT_PRIMARY);
+                    pt.text(egui::pos2(x + widths[3] - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), fig(15.0), TEXT_PRIMARY);
                     x += widths[3];
                     for (j, (_, metric)) in cols.iter().enumerate() {
                         let w = widths[4 + j];
@@ -754,7 +754,7 @@ impl App {
                             pt.text(egui::pos2(x + w - 8.0, r.center().y + 7.0), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(11.0), TEXT_MUTED);
                             x + w - 8.0
                         };
-                        pt.text(egui::pos2(right, r.center().y - 6.0), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), head(15.0), TEXT_PRIMARY);
+                        pt.text(egui::pos2(right, r.center().y - 6.0), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), fig(15.0), TEXT_PRIMARY);
                         x += w;
                     }
                     if resp.clicked() {

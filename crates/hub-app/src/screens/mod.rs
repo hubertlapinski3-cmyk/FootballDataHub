@@ -135,9 +135,9 @@ impl App {
         let p = ui.painter();
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
-        // brand: the halftone motif and the name, on the same 4 grid as the rows below it
-        halftone(ui, egui::pos2(rect.left() + 36.0, rect.top() + 44.0), 20.0, ACCENT, 0.9);
-        ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "DATA HUB", head(30.0), ink);
+        // brand: the mark and the name, on the same 4 grid as the rows below it
+        brand_mark(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 36.0, rect.top() + 44.0), Vec2::splat(32.0)));
+        ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data-Hub", head(30.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
             Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
@@ -304,7 +304,7 @@ impl App {
                 }
             }
         }
-        p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), head(34.0), TEXT_PRIMARY);
+        p.text(c, egui::Align2::CENTER_CENTER, n.to_string(), fig(34.0), TEXT_PRIMARY);
         let tx = rect.left() + 14.0;
         ui.painter().text(egui::pos2(tx, inner.bottom() + 10.0), egui::Align2::LEFT_TOP, "Player cards", semi(13.0), TEXT_PRIMARY);
         ui.painter().text(egui::pos2(tx, rect.bottom() - 10.0), egui::Align2::LEFT_BOTTOM, "Every player in the match", body(12.0), accent());
@@ -553,10 +553,9 @@ pub struct Ticket<'a> {
 
 /// A club name on two lines, the way a ticket prints it: the last word drops to the quieter second line.
 fn name_lines(name: &str) -> (String, String) {
-    let up = name.to_uppercase();
-    match up.trim().rsplit_once(' ') {
+    match name.trim().rsplit_once(' ') {
         Some((a, b)) => (a.to_string(), b.to_string()),
-        None => (up, String::new()),
+        None => (name.trim().to_string(), String::new()),
     }
 }
 
@@ -605,7 +604,7 @@ pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
     }
     let disc = egui::pos2(rect.center().x, top.center().y);
     ui.painter().circle_filled(disc, 18.0, BG_BASE);
-    ui.painter().text(disc, egui::Align2::CENTER_CENTER, "VS", head(15.0), TEXT_PRIMARY);
+    ui.painter().text(disc, egui::Align2::CENTER_CENTER, "VS", fig(15.0), TEXT_PRIMARY);
     // the strip: score and its small line in the middle, a fact on each side
     let quiet = t.tone.strip_quiet();
     let mid_y = low.top() + 32.0 * k;
@@ -632,16 +631,16 @@ pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
         let x = if left { rect.left() + 10.0 + fact_w / 2.0 } else { rect.right() - 10.0 - fact_w / 2.0 };
         if value.is_empty() {
             // two lines only when one is too narrow for the words
-            let whole = ui.painter().layout_no_wrap(label.to_string(), head(16.0), ink).size().x <= fact_w;
+            let whole = ui.painter().layout_no_wrap(label.to_string(), fig(14.5), ink).size().x <= fact_w;
             match if whole { (label.to_string(), String::new()) } else { name_lines(label) } {
-                (a, b) if b.is_empty() => centred(ui, one_line(ui, &a, head(16.0), ink, fact_w), x, mid_y),
+                (a, b) if b.is_empty() => centred(ui, one_line(ui, &a, fig(14.5), ink, fact_w), x, mid_y),
                 (a, b) => {
-                    centred(ui, one_line(ui, &a, head(16.0), ink, fact_w), x, mid_y - 8.0 * k);
-                    centred(ui, one_line(ui, &b, head(16.0), quiet, fact_w), x, mid_y + 9.0 * k);
+                    centred(ui, one_line(ui, &a, fig(14.5), ink, fact_w), x, mid_y - 8.0 * k);
+                    centred(ui, one_line(ui, &b, fig(14.5), quiet, fact_w), x, mid_y + 9.0 * k);
                 }
             }
         } else {
-            centred(ui, one_line(ui, value, head(17.0), ink, fact_w), x, mid_y - 8.0 * k);
+            centred(ui, one_line(ui, value, fig(14.5), ink, fact_w), x, mid_y - 8.0 * k);
             centred(ui, one_line(ui, label, semi(10.5), quiet, fact_w), x, mid_y + 11.0 * k);
         }
         // a dashed rule between the fact and the score, like a perforation
@@ -744,7 +743,7 @@ pub fn scope_variants(e: &Entry, id: &str) -> Vec<(String, String)> {
 }
 
 pub fn style_ref() -> &'static str {
-    style::CONDENSED
+    style::DISPLAY
 }
 
 /// A crest in full colour on a consistent silver disc, so dark crests (Schalke blue, Mainz red)

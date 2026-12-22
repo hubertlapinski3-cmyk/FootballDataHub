@@ -124,7 +124,7 @@ impl App {
                 if d.row.is_none() && d.matches.is_empty() && d.squad.is_empty() {
                     card(true).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new("NO DORTMUND DATA YET").font(head(26.0)).color(TEXT_PRIMARY));
+                        ui.label(RichText::new("No Dortmund data yet").font(head(26.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new("The BVB tab is built from the league data on this device: Dortmund's Bundesliga and Champions League matches, the table, expected points and the squad. Download the season files from Home (weekly pull) or Settings > League data, then come back.").font(body(13.0)).color(TEXT_SECONDARY));
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
@@ -186,7 +186,7 @@ impl App {
                     self.club_crest_in(ui, &d.team, Some("Germany"), if narrow { 56.0 } else { 72.0 });
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.add(egui::Label::new(RichText::new("BORUSSIA DORTMUND").font(head(if narrow { 27.0 } else { 34.0 })).color(TEXT_PRIMARY)).truncate());
+                        ui.add(egui::Label::new(RichText::new("Borussia Dortmund").font(head(if narrow { 27.0 } else { 34.0 })).color(TEXT_PRIMARY)).truncate());
                         if let Some(r) = &d.row {
                             ui.label(RichText::new(format!("{}{} in the Bundesliga · {} pts · {} played", d.place, ordinal(d.place), r.pts, r.mp)).font(body(13.0)).color(TEXT_SECONDARY));
                         } else {
@@ -251,8 +251,8 @@ impl App {
             crests: self.club_crests(&ui.ctx().clone(), &f.home, &f.away),
             score: None,
             over: &super::kickoff_text(&f.kickoff),
-            left: (&f.competition.to_uppercase(), String::new()),
-            right: ("FIXTURE", String::new()),
+            left: (&f.competition, String::new()),
+            right: ("Fixture", String::new()),
             tone: Tone::Silver,
             progress: None,
         };
@@ -322,7 +322,7 @@ impl App {
                 }
             }
             let p = ui.painter();
-            p.text(egui::pos2(rect.left() + 16.0, rect.center().y), egui::Align2::CENTER_CENTER, pos.to_string(), head(18.0), if bvb { BVB_YELLOW } else { TEXT_SECONDARY });
+            p.text(egui::pos2(rect.left() + 16.0, rect.center().y), egui::Align2::CENTER_CENTER, pos.to_string(), fig(18.0), if bvb { BVB_YELLOW } else { TEXT_SECONDARY });
             let crest_r = egui::Rect::from_center_size(egui::pos2(rect.left() + 42.0, rect.center().y), Vec2::splat(26.0));
             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
             self.club_crest(&mut cui, &r.team, 26.0);
@@ -332,7 +332,7 @@ impl App {
             let vals = [r.mp.to_string(), format!("{:+}", r.gd()), r.pts.to_string(), xpts];
             for (j, v) in vals.iter().enumerate() {
                 let col = if j == 2 { ACCENT } else { TEXT_PRIMARY };
-                let font = if j == 2 { head(19.0) } else { body(13.0) };
+                let font = if j == 2 { fig(19.0) } else { body(13.0) };
                 ui.painter().text(egui::pos2(rect.left() + cols[j].1, rect.center().y), egui::Align2::RIGHT_CENTER, v, font, col);
             }
             if resp.clicked() {

@@ -358,12 +358,12 @@ impl App {
                             ui.add_space(2.0);
                             // measure the two values: they share a line only when both fit with the leader between
                             let (t0, t1) = (vals[0].map(&fmt).unwrap_or_else(|| "–".into()), vals[1].map(&fmt).unwrap_or_else(|| "–".into()));
-                            let wid = |s: &str| ui.painter().layout_no_wrap(s.to_string(), head(22.0), TEXT_PRIMARY).size().x;
+                            let wid = |s: &str| ui.painter().layout_no_wrap(s.to_string(), fig(22.0), TEXT_PRIMARY).size().x;
                             let stacked = wid(&t0) + wid(&t1) + 16.0 > iw;
                             let value = |ui: &mut Ui, v: Option<f64>, col: Color32, size: f32| {
                                 match v {
-                                    Some(v) => ui.label(RichText::new(fmt(v)).font(head(size)).color(col)),
-                                    None => ui.label(RichText::new("–").font(head(size)).color(TEXT_MUTED)),
+                                    Some(v) => ui.label(RichText::new(fmt(v)).font(fig(size)).color(col)),
+                                    None => ui.label(RichText::new("–").font(fig(size)).color(TEXT_MUTED)),
                                 };
                             };
                             if stacked {
@@ -658,7 +658,7 @@ fn hub_top_bar(ui: &mut Ui, title: &str, pill_text: Option<&str>) -> bool {
         let pill_w = pill_text.map(|p| (p.chars().count() as f32 * 6.6 + 34.0).min(260.0)).unwrap_or(0.0);
         ui.spacing_mut().item_spacing.x = 12.0;
         seg(ui, (w - pill_w).max(80.0), 48.0, Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).font(head(scale::PAGE)).color(TEXT_PRIMARY)).truncate());
+            ui.add(egui::Label::new(RichText::new(title).font(head(scale::PAGE)).color(TEXT_PRIMARY)).truncate());
         });
         if let Some(p) = pill_text {
             seg(ui, pill_w.min(w), 48.0, Layout::left_to_right(Align::Center), |ui| pill(ui, p));
@@ -743,9 +743,9 @@ fn funnel(ui: &mut Ui, entries: usize, shots: usize) {
     let label = |x: f32, y: f32, t: String, col: Color32, font: egui::FontId, align: egui::Align2| {
         p.text(egui::pos2(x, y), align, t, font, col);
     };
-    label(band.left() - 6.0, cy + 4.0, format!("{entries}"), TEXT_PRIMARY, head(22.0), egui::Align2::RIGHT_CENTER);
+    label(band.left() - 6.0, cy + 4.0, format!("{entries}"), TEXT_PRIMARY, fig(22.0), egui::Align2::RIGHT_CENTER);
     label(band.left() - 6.0, cy + 18.0, "Box entries".to_string(), TEXT_SECONDARY, body(11.0), egui::Align2::RIGHT_CENTER);
-    label(band.right() + 8.0, cy - 6.0, format!("{shots} shots"), TEXT_PRIMARY, head(22.0), egui::Align2::LEFT_CENTER);
+    label(band.right() + 8.0, cy - 6.0, format!("{shots} shots"), TEXT_PRIMARY, fig(22.0), egui::Align2::LEFT_CENTER);
     label(band.right() + 8.0, cy + 14.0, format!("({:.0}% conversion)", conv * 100.0), TEXT_SECONDARY, body(11.0), egui::Align2::LEFT_CENTER);
     let _ = half;
 }
@@ -892,7 +892,7 @@ fn lane_split(ui: &mut Ui, _s: &library::Summary, d: &HubData) -> [f32; 3] {
         for (i, name) in ["Left", "Centre", "Right"].iter().enumerate() {
             seg(ui, third, 34.0, Layout::top_down(Align::Center), |ui| {
                 ui.label(RichText::new(*name).font(semi(10.0)).color(TEXT_MUTED));
-                ui.label(RichText::new(format!("{:.0}%", share[i] * 100.0)).font(head(15.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(format!("{:.0}%", share[i] * 100.0)).font(fig(15.0)).color(TEXT_PRIMARY));
             });
         }
     });

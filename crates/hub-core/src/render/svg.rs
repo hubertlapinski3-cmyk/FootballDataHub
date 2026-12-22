@@ -88,7 +88,10 @@ fn attr_dash(extra: &str) -> Option<[f32; 2]> {
     }
 }
 
-pub const HEAD: &str = "Barlow Condensed";
+pub const HEAD: &str = "Data Hub Display";
+/// Heading sizes are named on the scale of the condensed face the boards were laid out with; the wider serif is
+/// set at this share of it. Scenes keep the named size and the app applies the same share (`style::board_font`).
+pub const HEAD_SCALE: f64 = 0.78;
 pub const BODY: &str = "Inter";
 
 pub struct Svg {
@@ -215,7 +218,7 @@ impl Svg {
         };
         let l = self.cur_layer();
         self.scene.prims.push(Prim::T { x: x as f32, y: y as f32, runs: vec![(s.to_string(), fill.to_string())], sz: size as f32, w: weight as u16, hd: family == HEAD, a: anchor as u8, o: 1.0, l });
-        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" fill="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, size, weight, fill, a, esc(s));
+        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" fill="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, f(set_size(size, family)), weight, fill, a, esc(s));
     }
     /// HighlightText-style rich text: coloured runs inside one line.
     #[allow(clippy::too_many_arguments)]
@@ -228,7 +231,7 @@ impl Svg {
         let l = self.cur_layer();
         self.scene.prims.push(Prim::T { x: x as f32, y: y as f32, runs: runs.to_vec(), sz: size as f32, w: weight as u16, hd: family == HEAD, a: anchor as u8, o: 1.0, l });
         let spans: String = runs.iter().map(|(t, c)| format!(r#"<tspan fill="{}">{}</tspan>"#, c, esc(t))).collect();
-        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, size, weight, a, spans);
+        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, f(set_size(size, family)), weight, a, spans);
     }
     /// Curved annotation arrow (quadratic bezier), drawarrow-style.
     pub fn curved_arrow(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, bend: f64, stroke: &str, sw: f64) {
@@ -313,6 +316,10 @@ pub fn base64(data: &[u8]) -> String {
         o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
     }
     o
+}
+
+fn set_size(size: f64, family: &str) -> f64 {
+    if family == HEAD { size * HEAD_SCALE } else { size }
 }
 
 /// Rough text width estimate (px) for layout decisions.

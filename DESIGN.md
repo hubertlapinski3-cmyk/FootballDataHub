@@ -10,8 +10,10 @@ dots, bars, chart series and match headers, never as a page tint. Borussia Dortm
 only inside the BVB tab, as the club accent; lime stays the app accent. Corners are large and round
 (pills for controls, 24px cards, 28px panels), cards are flat with a 1px hairline and no shadow.
 
-Headlines are huge, heavy, condensed and uppercase (Barlow Condensed through `head()`), usually with a
-small light eyebrow line above (`style::eyebrow`, `style::headline`). Body copy stays Schibsted Grotesk.
+Headlines are large serif lines in sentence case (Playfair Display through `head()`), usually with a small light
+eyebrow line above (`style::eyebrow`, `style::headline`). Body copy, controls and figures are Inter. The mark
+(`style::brand_mark`, a pitch arc and spot on a green to yellow square) stands with the name Data-Hub in the sidebar
+and is the app icon.
 
 Colour values live in two roots only: the `:root` block at the top of `crates/hub-app/src/style.rs` (app chrome)
 and the constants at the top of `crates/hub-core/src/theme.rs` (boards). Screens and board renderers hold no hex
@@ -96,9 +98,9 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
 - Chip (`style::chip`): inactive charcoal pill with hairline and secondary text; active lime fill with
   black text. Tabs (`style::tab_row`) are a dark track with one charcoal pill per tab, the active one lime.
 - Cards: BG_SURFACE, 1px BORDER_SUBTLE, 24px radius, flat, 20 of padding. Panels 28.
-- Top bar: circular charcoal back button, a light eyebrow word ("Explore") and under it the huge condensed
-  uppercase title (52px, 32px on a phone) whose letters fade from white into silver (`style::faded`).
-  Section titles: lime tick plus condensed uppercase 24px.
+- Top bar: circular charcoal back button, a light eyebrow word ("Explore") and under it the large serif
+  title (52px, 32px on a phone) whose letters fade from white into silver (`style::faded`).
+  Section titles: lime tick plus serif 24px.
 - Navigation: Compact gets a floating charcoal pill bottom bar (Home, Matches, BVB, Fantasy, Tables,
   Compare, Settings) with the active destination an elongated lime pill with black icon and label;
   Regular/Wide get the sidebar with the active row a lime pill. Scout stays a sidebar destination.
@@ -128,13 +130,15 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
 
 ## Typography
 
-- Headlines and figures: Barlow Condensed Bold/SemiBold through `head()` (bundled in hub-core assets,
-  OFL), uppercase at call sites for headlines, scores and team names.
-- App UI body: Schibsted Grotesk Regular / Medium / SemiBold through `bold()` / `semi()` / `body()`,
-  bundled in `crates/hub-app/assets/fonts/` (OFL), static instances with tabular figures frozen into
-  the digit glyphs, because egui cannot switch OpenType features. All follow Settings > Text size
-  (100 to 150 %).
-- Boards keep Inter and Barlow Condensed (`board_font`) and do not follow the text size.
+- Headings, club names and match scores: Playfair Display Bold through `head()`, sentence case, never forced
+  to capitals. The file (`DataHubDisplay-Bold.ttf`, hub-core assets) is a static instance with lining figures.
+- Everything else is Inter: `bold()` / `semi()` / `body()` for text and controls, `fig()` for figures in tables,
+  bars and tiles. `DataHubText-*.ttf` are static instances with tabular figures frozen into the digits, because
+  egui cannot switch OpenType features. All follow Settings > Text size (100 to 150 %).
+- Both are OFL; the changed files carry their own names because the licence reserves "Playfair Display".
+- `head()` and `fig()` sizes are named on the scale of the earlier condensed face and scaled inside.
+- Boards use the same two faces (`board_font`, `svg::HEAD_SCALE`) and do not follow the text size. Barlow Condensed is
+  bundled only for exports of matches built before the change.
 
 ## Layout
 
@@ -174,7 +178,7 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
 ## Tables, team seasons, BVB and season compare
 
 - League table (`screens/tables.rs`): one pill per Top 5 league, sortable columns (MP W D L GF GA GD Pts xG xGA xGD PPDA Tilt%), frozen club column with the stat columns scrolling sideways on narrow screens, zebra rows, hover BG_HOVER, GD and xGD in the rating colours, points in lime. A row opens the team season.
-- Team season: crest on its silver plate and place, condensed uppercase club name, stat cards, a match log with W/D/L badges, and the aggregate boards (xG for and against by match, average positions of the squad) in the series colour of the side.
+- Team season: crest on its silver plate and place, serif club name, stat cards, a match log with W/D/L badges, and the aggregate boards (xG for and against by match, average positions of the squad) in the series colour of the side.
 - BVB tab (`screens/bvb.rs`): first-class nav destination in both layouts, built only from data the app
   already has. Dortmund hero (crest plate, form, league position/points, xG/xGA/xGD and xPts chips),
   next fixture from the ESPN feed, Dortmund match list across Bundesliga and Champions League opening

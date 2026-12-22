@@ -246,7 +246,7 @@ pub fn sub() -> Color32 {
     TEXT_SECONDARY
 }
 
-pub const CONDENSED: &str = "condensed";
+pub const DISPLAY: &str = "display";
 
 pub fn hex(s: &str) -> Color32 {
     let s = s.trim_start_matches('#');
@@ -275,24 +275,26 @@ pub fn install_fonts(ctx: &egui::Context) {
     for (data, name) in matchhub::fonts::FONTS {
         add(&mut fonts, name, data);
     }
-    // app type: Schibsted Grotesk for body copy (tabular figures frozen into the digits);
-    // headlines use the bundled Barlow Condensed (same files the boards use) via the CONDENSED family
-    add(&mut fonts, "Schibsted Regular", include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf"));
-    add(&mut fonts, "Schibsted Medium", include_bytes!("../assets/fonts/SchibstedGrotesk-Medium.ttf"));
-    add(&mut fonts, "Schibsted SemiBold", include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf"));
+    // app type: Inter for body copy, controls and figures (tabular digits frozen in), Playfair Display for
+    // headings (lining digits frozen in); the changed files carry their own names, as the licence asks
+    add(&mut fonts, "Text Regular", include_bytes!("../assets/fonts/DataHubText-Regular.ttf"));
+    add(&mut fonts, "Text Medium", include_bytes!("../assets/fonts/DataHubText-Medium.ttf"));
+    add(&mut fonts, "Text SemiBold", include_bytes!("../assets/fonts/DataHubText-SemiBold.ttf"));
+    add(&mut fonts, "Text Bold", include_bytes!("../assets/fonts/DataHubText-Bold.ttf"));
     let fb: Vec<String> = ["egui-icons", "NotoEmoji-Regular", "emoji-icon-font"].iter().filter(|k| fonts.font_data.contains_key(**k)).map(|s| s.to_string()).collect();
     let fam = |v: &[&str]| v.iter().map(|s| s.to_string()).chain(fb.clone()).collect::<Vec<String>>();
-    fonts.families.insert(FontFamily::Name(CONDENSED.into()), fam(&["Barlow Condensed Bold", "Barlow Condensed SemiBold", "Schibsted SemiBold"]));
-    fonts.families.insert(FontFamily::Name("bold".into()), fam(&["Schibsted SemiBold", "Inter SemiBold"]));
-    fonts.families.insert(FontFamily::Name("semibold".into()), fam(&["Schibsted Medium", "Inter Medium"]));
-    // boards keep the faces their layouts were measured with (Inter / Barlow Condensed)
-    fonts.families.insert(FontFamily::Name("b_head".into()), fam(&["Barlow Condensed Bold", "Inter Bold"]));
+    fonts.families.insert(FontFamily::Name(DISPLAY.into()), fam(&["Data Hub Display Bold", "Text SemiBold"]));
+    fonts.families.insert(FontFamily::Name("figures".into()), fam(&["Text Bold"]));
+    fonts.families.insert(FontFamily::Name("bold".into()), fam(&["Text SemiBold", "Inter SemiBold"]));
+    fonts.families.insert(FontFamily::Name("semibold".into()), fam(&["Text Medium", "Inter Medium"]));
+    // boards keep the faces their layouts were measured with (Inter / Playfair Display)
+    fonts.families.insert(FontFamily::Name("b_head".into()), fam(&["Data Hub Display Bold", "Inter Bold"]));
     fonts.families.insert(FontFamily::Name("b_bold".into()), fam(&["Inter Bold", "Inter SemiBold"]));
     fonts.families.insert(FontFamily::Name("b_semi".into()), fam(&["Inter SemiBold", "Inter Bold"]));
     fonts.families.insert(FontFamily::Name("b_body".into()), fam(&["Inter Regular"]));
     let prop = fonts.families.entry(FontFamily::Proportional).or_default();
-    prop.insert(0, "Schibsted Regular".into());
-    // symbols Schibsted lacks (▲ ▼ ■) fall back to Inter before the emoji fonts
+    prop.insert(0, "Text Regular".into());
+    // symbols the cut-down text face lacks (▲ ▼ ■) fall back to Inter before the emoji fonts
     prop.insert(1, "Inter Regular".into());
     ctx.set_fonts(fonts);
 }
@@ -316,12 +318,21 @@ fn ts() -> f32 {
 /// Board type: unscaled, in the faces the board generator measured.
 pub fn board_font(size: f32, hd: bool, weight: u16) -> FontId {
     let fam = if hd { "b_head" } else if weight >= 700 { "b_bold" } else if weight >= 600 { "b_semi" } else { "b_body" };
+    // boards name heading sizes on the scale of the condensed face they were laid out with
+    let size = if hd { size * matchhub::render::svg::HEAD_SCALE as f32 } else { size };
     FontId::new(size, FontFamily::Name(fam.into()))
 }
 
+/// Headings, club names and match scores: Playfair Display. Sizes are named on the scale of a condensed face,
+/// and the wide serif is set smaller so the same words take the same room.
 pub fn head(size: f32) -> FontId {
-    let size = size * ts();
-    FontId::new(size, FontFamily::Name(CONDENSED.into()))
+    let size = size * 0.82 * ts();
+    FontId::new(size, FontFamily::Name(DISPLAY.into()))
+}
+/// Figures in tables, bars and tiles: Inter Bold with tabular digits, on the size scale of `head`.
+pub fn fig(size: f32) -> FontId {
+    let size = size * 0.86 * ts();
+    FontId::new(size, FontFamily::Name("figures".into()))
 }
 pub fn bold(size: f32) -> FontId {
     let size = size * ts();
@@ -522,7 +533,7 @@ pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(RichText::new(label).font(semi(scale::MICRO)).color(TEXT_SECONDARY));
-                ui.label(RichText::new(value).font(head(scale::LEAD + 2.0)).color(TEXT_PRIMARY));
+                ui.label(RichText::new(value).font(fig(scale::LEAD + 2.0)).color(TEXT_PRIMARY));
             });
         });
 }
@@ -535,7 +546,7 @@ pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
     });
 }
 
-/// Eyebrow: the small light line above a condensed uppercase headline.
+/// Eyebrow: the small light line above a serif headline.
 pub fn eyebrow(ui: &mut Ui, t: &str) {
     ui.label(RichText::new(t).font(body(scale::SMALL)).color(TEXT_SECONDARY));
 }
@@ -552,17 +563,17 @@ pub fn faded(text: &str, font: FontId, from: Color32, to: Color32) -> egui::text
     job
 }
 
-/// Screen headline: huge condensed uppercase fading into silver, truncating instead of widening the layout.
+/// Screen headline: huge serif fading into silver, truncating instead of widening the layout.
 pub fn headline(ui: &mut Ui, t: &str, size: f32) {
     let w = ui.available_width();
     ui.allocate_ui_with_layout(Vec2::new(w, size * 1.15), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_max_width(w);
-        ui.add(egui::Label::new(faded(&t.to_uppercase(), head(size), TEXT_PRIMARY, TEXT_MUTED)).truncate());
+        ui.add(egui::Label::new(faded(t, head(size), TEXT_PRIMARY, TEXT_MUTED)).truncate());
     });
 }
 
 /// Top bar with a back arrow; returns true when back was pressed. Circular charcoal back button, a light
-/// eyebrow word and the huge condensed uppercase title under it.
+/// eyebrow word and the huge serif title under it.
 pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
     let mut back = false;
     let small = ui.available_width() < 560.0;
@@ -578,7 +589,7 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
         // painted, so a long title is cut instead of widening the screen
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h - 4.0), Sense::hover());
-        let mut job = faded(&title.to_uppercase(), head(size), TEXT_PRIMARY, TEXT_MUTED);
+        let mut job = faded(title, head(size), TEXT_PRIMARY, TEXT_MUTED);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
         let title_g = ui.painter().layout_job(job);
         let over_g = ui.painter().layout_no_wrap(eyebrow.to_string(), body(over), TEXT_SECONDARY);
@@ -612,7 +623,7 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     resp.on_hover_text("Back")
 }
 
-/// Section headline: lime tick, then condensed uppercase. Long titles truncate.
+/// Section headline: lime tick, then serif. Long titles truncate.
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     let _ = dark;
     ui.add_space(28.0);
@@ -623,7 +634,7 @@ pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
         let w = ui.available_width();
         ui.allocate_ui_with_layout(Vec2::new(w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(t.to_uppercase()).font(head(24.0)).color(TEXT_PRIMARY)).truncate());
+            ui.add(egui::Label::new(RichText::new(t).font(head(24.0)).color(TEXT_PRIMARY)).truncate());
         });
     });
     ui.add_space(10.0);
@@ -634,27 +645,17 @@ pub fn backdrop(ui: &Ui, rect: egui::Rect) {
     ui.painter().rect_filled(rect, 0.0, BG_BASE);
 }
 
-/// Halftone / dot-matrix disc: brand motif. Dots shrink toward the edge.
-pub fn halftone(ui: &Ui, c: egui::Pos2, radius: f32, col: Color32, strength: f32) {
-    let p = ui.painter();
-    let step = 9.0;
-    let n = (radius / step) as i32;
-    for iy in -n..=n {
-        for ix in -n..=n {
-            let x = ix as f32 * step + if iy % 2 == 0 { 0.0 } else { step / 2.0 };
-            let y = iy as f32 * step * 0.87;
-            let d = (x * x + y * y).sqrt() / radius;
-            if d >= 1.0 {
-                continue;
-            }
-            let r = (1.0 - d) * step * 0.42;
-            if r < 0.5 {
-                continue;
-            }
-            let a = ((1.0 - d) * strength * 255.0) as u8;
-            p.circle_filled(egui::pos2(c.x + x, c.y + y), r, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), a));
-        }
-    }
+/// The Data-Hub mark (the pitch with its arc and spot), drawn into `r`; the texture is made once per context.
+pub fn brand_mark(ui: &Ui, r: egui::Rect) {
+    let id = egui::Id::unique("brand-mark");
+    let tex = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let img = image::load_from_memory(include_bytes!("../assets/brand_mark.png")).map(|i| i.to_rgba8()).unwrap_or_default();
+        let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+        let t = ui.ctx().load_texture("brand-mark", ci, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    });
+    ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
 }
 
 /// Segmented pill tab bar; returns the index tapped. A dark track holding one charcoal pill per tab,
@@ -844,8 +845,8 @@ pub fn outcome_tiles(ui: &mut Ui, w: u32, d: u32, l: u32) {
         let r = egui::Rect::from_min_max(egui::pos2(x, rect.bottom() - h), egui::pos2(x + cw, rect.bottom()));
         ui.painter().rect_filled(r, 14.0, fill);
         let mut job = egui::text::LayoutJob::default();
-        job.append(&format!("{:.0}%", v as f32 / n * 100.0), 0.0, egui::TextFormat::simple(head(22.0), ON_SILVER));
-        job.append(label, 5.0, egui::TextFormat::simple(head(15.0), blend(ON_SILVER, fill, 74)));
+        job.append(&format!("{:.0}%", v as f32 / n * 100.0), 0.0, egui::TextFormat::simple(fig(22.0), ON_SILVER));
+        job.append(label, 5.0, egui::TextFormat::simple(fig(15.0), blend(ON_SILVER, fill, 74)));
         let g = ui.painter().layout_job(job);
         ui.painter().galley(egui::pos2(r.center().x - g.size().x / 2.0, r.bottom() - 10.0 * k - g.size().y), g, ON_SILVER);
     }
