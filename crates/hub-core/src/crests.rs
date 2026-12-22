@@ -85,6 +85,8 @@ pub struct FetchReport {
     pub failed: usize,
     pub unmatched: usize,
     pub clubs: usize,
+    /// clubs left without a crest, by name: no match or a failed download
+    pub missing: Vec<String>,
 }
 
 /// Downloads the crest of every club into `dir`, one request per `pause`, keeping files already there.
@@ -104,6 +106,7 @@ pub fn fetch_all(
     for (name, country) in clubs {
         let Some(id) = tm_id(name, country.as_deref()) else {
             rep.unmatched += 1;
+            rep.missing.push(crate::entities::display_name(name).to_string());
             continue;
         };
         if done.contains_key(&id) {
@@ -117,6 +120,7 @@ pub fn fetch_all(
             rep.cached += 1;
             continue;
         }
+        let had = rep.fetched;
         match fetch(&image_url(id)) {
             Ok(bytes) if is_png(&bytes) => {
                 let tmp = dir.join(format!("{id}.png.tmp"));
@@ -130,6 +134,9 @@ pub fn fetch_all(
                 }
             }
             _ => rep.failed += 1,
+        }
+        if rep.fetched == had {
+            rep.missing.push(crate::entities::display_name(name).to_string());
         }
         if !pause.is_zero() {
             std::thread::sleep(pause);
@@ -199,7 +206,7 @@ mod tests {
             asked.push(url.to_string());
             if url.ends_with("/418.png") { Ok(png.clone()) } else { Ok(b"<html>blocked</html>".to_vec()) }
         }, &mut |n, name| seen.push((n, name.to_string()))).unwrap();
-        assert_eq!(rep, FetchReport { fetched: 1, cached: 1, failed: 1, unmatched: 1, clubs: 3 });
+        assert_eq!(rep, FetchReport { fetched: 1, cached: 1, failed: 1, unmatched: 1, clubs: 3, missing: vec!["Bayern Munich".into(), "Nowhere Rovers United".into()] });
         assert_eq!(asked.len(), 2, "cached and duplicate clubs are not requested: {asked:?}");
         assert_eq!(std::fs::read(path(&dir, 11)).unwrap(), b"old");
         assert!(is_png(&std::fs::read(path(&dir, 418)).unwrap()));

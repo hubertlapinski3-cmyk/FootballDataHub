@@ -224,7 +224,7 @@ fn sofascore(m: &mut Match, cache: &Path) -> Result<()> {
             }
         }
         if let Some(sn) = ev[*k]["shortName"].as_str() {
-            m.teams[i].short_name = sn.to_string();
+            m.teams[i].short_name = crate::entities::display_name(sn).to_string();
         }
         if let Some(id) = ev[*k]["id"].as_u64() {
             m.teams[i].crest_url.get_or_insert(format!("https://api.sofascore.app/api/v1/team/{id}/image"));

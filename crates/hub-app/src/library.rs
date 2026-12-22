@@ -119,9 +119,13 @@ impl Summary {
 pub struct Summary {
     pub id: String,
     pub source: String,
+    #[serde(deserialize_with = "matchhub::entities::de_name")]
     pub home: String,
+    #[serde(deserialize_with = "matchhub::entities::de_name")]
     pub away: String,
+    #[serde(deserialize_with = "matchhub::entities::de_name")]
     pub home_short: String,
+    #[serde(deserialize_with = "matchhub::entities::de_name")]
     pub away_short: String,
     pub score: [u32; 2],
     pub competition: String,

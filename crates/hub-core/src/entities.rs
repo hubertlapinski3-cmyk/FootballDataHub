@@ -41,6 +41,10 @@ pub struct Player {
 pub struct Entities {
     pub clubs: Vec<Club>,
     by_name: HashMap<String, Vec<usize>>,
+    /// the same names with their club-type words kept: "Paris FC" is not "Paris"
+    by_full: HashMap<String, Vec<usize>>,
+    /// curated feed spelling -> club: decides before any name
+    curated: HashMap<String, Vec<usize>>,
     by_tm: HashMap<u32, usize>,
     by_ws: HashMap<u64, usize>,
     by_opta_num: HashMap<u32, usize>,
@@ -50,8 +54,52 @@ pub struct Entities {
     p_by_name: HashMap<String, Vec<usize>>,
 }
 
+/// The name of a club as the app prints it. WhoScored shortens three clubs ("Bayern", "RBL", "PSG"); other names pass.
+pub fn display_name(name: &str) -> &str {
+    match name.trim() {
+        "Bayern" | "Bayern München" | "FC Bayern München" | "FC Bayern Munich" => "Bayern Munich",
+        "RBL" | "RasenBallsport Leipzig" => "RB Leipzig",
+        "PSG" | "Paris SG" | "Paris Saint Germain" => "Paris Saint-Germain",
+        _ => name,
+    }
+}
+
+/// serde: a stored club name, read as `display_name` so files written before it need no rebuild.
+pub fn de_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s: String = serde::Deserialize::deserialize(d)?;
+    Ok(display_name(&s).to_string())
+}
+
+/// serde: a list of stored club names.
+pub fn de_names<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let v: Vec<String> = serde::Deserialize::deserialize(d)?;
+    Ok(v.iter().map(|s| display_name(s).to_string()).collect())
+}
+
+/// Youth and reserve sides, which Reep lists under their club's own name as well.
+fn is_second_side(name: &str) -> bool {
+    let k = fold_words(name);
+    let w: Vec<&str> = k.split_whitespace().collect();
+    w.iter().any(|x| matches!(*x, "under" | "youth" | "reserves") || (x.len() == 3 && x.starts_with('u') && x[1..].chars().all(|c| c.is_ascii_digit())))
+        || (w.len() > 1 && matches!(w[w.len() - 1], "ii" | "iii" | "b" | "c"))
+}
+
 /// File and match key of a name: folded to ASCII, lowercase, club-type words dropped, hyphen separated.
 pub fn key(name: &str) -> String {
+    let lower = fold_words(name);
+    let drop = ["fc", "cf", "afc", "sc", "ac", "as", "ssc", "sv", "rc", "fk", "ks", "kv", "krc", "club", "de", "the"];
+    let words: Vec<&str> = lower.split_whitespace().filter(|w| !drop.contains(w)).collect();
+    let words = if words.is_empty() { lower.split_whitespace().collect() } else { words };
+    words.join("-")
+}
+
+/// `key` with every word kept.
+fn full_key(name: &str) -> String {
+    fold_words(name).split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// Lowercase ASCII words of a name, space separated.
+fn fold_words(name: &str) -> String {
     let fold = |c: char| match c {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ą' => 'a',
         'ç' | 'ć' | 'č' => 'c',
@@ -66,11 +114,7 @@ pub fn key(name: &str) -> String {
         'ß' => 's',
         c => c,
     };
-    let lower: String = name.to_lowercase().chars().map(fold).map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' }).collect();
-    let drop = ["fc", "cf", "afc", "sc", "ac", "as", "ssc", "sv", "rc", "fk", "ks", "kv", "krc", "club", "de", "the"];
-    let words: Vec<&str> = lower.split_whitespace().filter(|w| !drop.contains(w)).collect();
-    let words = if words.is_empty() { lower.split_whitespace().collect() } else { words };
-    words.join("-")
+    name.to_lowercase().chars().map(fold).map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' }).collect()
 }
 
 fn gunzip(b: &[u8]) -> String {
@@ -121,11 +165,12 @@ impl Entities {
             c.whoscored.sort_unstable();
             c.whoscored.dedup();
             for n in std::iter::once(c.name.clone()).chain(alias_names[i].drain(..)) {
-                let k = key(&n);
-                if !k.is_empty() {
-                    let v = e.by_name.entry(k).or_default();
-                    if !v.contains(&i) {
-                        v.push(i);
+                for (k, map) in [(key(&n), &mut e.by_name), (full_key(&n), &mut e.by_full)] {
+                    if !k.is_empty() {
+                        let v = map.entry(k).or_default();
+                        if !v.contains(&i) {
+                            v.push(i);
+                        }
                     }
                 }
             }
@@ -145,9 +190,9 @@ impl Entities {
             if f.len() < 3 {
                 continue;
             }
-            let target = e.by_name.get(&key(f[1])).and_then(|v| v.iter().copied().find(|&i| e.clubs[i].country == f[2]));
+            let target = e.club_index(f[1], Some(f[2])).filter(|&i| e.clubs[i].country == f[2]);
             if let Some(i) = target {
-                let v = e.by_name.entry(key(f[0])).or_default();
+                let v = e.curated.entry(full_key(f[0])).or_default();
                 if !v.contains(&i) {
                     v.push(i);
                 }
@@ -177,19 +222,30 @@ impl Entities {
         e
     }
 
-    /// A club by any of its names; `country` (as Reep names it) settles clubs that share a name. When several clubs still
-    /// share it, the one with the most ids (the best known) wins.
+    /// A club by any of its names; `country` (as Reep names it) settles clubs that share a name. A curated spelling
+    /// decides first, then the name as written, then the name without its club-type words. When several clubs still
+    /// share it, a first team beats youth and reserve sides, then the one with the most ids (the best known) wins.
     pub fn club(&self, name: &str, country: Option<&str>) -> Option<&Club> {
-        let c = self.by_name.get(&key(name))?;
+        self.club_index(name, country).map(|i| &self.clubs[i])
+    }
+    fn club_index(&self, name: &str, country: Option<&str>) -> Option<usize> {
+        let full = full_key(name);
+        let in_country = |i: &usize| country.map(|k| self.clubs[*i].country == k).unwrap_or(true);
+        if let Some(i) = self.curated.get(&full).and_then(|v| v.iter().copied().find(in_country)) {
+            return Some(i);
+        }
+        let written = self.by_full.get(&full).and_then(|v| self.best(v, country)).filter(|i| in_country(i) && !is_second_side(&self.clubs[*i].name));
+        written.or_else(|| self.best(self.by_name.get(&key(name))?, country))
+    }
+    fn best(&self, c: &[usize], country: Option<&str>) -> Option<usize> {
         let pick = |only_country: bool| {
             c.iter()
                 .copied()
                 .filter(|&i| !only_country || country.map(|k| self.clubs[i].country == k).unwrap_or(true))
                 .max_by_key(|&i| {
                     let c = &self.clubs[i];
-                    (!c.transfermarkt.is_empty() as u8 + !c.whoscored.is_empty() as u8, c.transfermarkt.len() + c.whoscored.len(), std::cmp::Reverse(c.transfermarkt.first().copied().unwrap_or(u32::MAX)))
+                    (!is_second_side(&c.name), !c.transfermarkt.is_empty() as u8 + !c.whoscored.is_empty() as u8, c.transfermarkt.len() + c.whoscored.len(), std::cmp::Reverse(c.transfermarkt.first().copied().unwrap_or(u32::MAX)))
                 })
-                .map(|i| &self.clubs[i])
         };
         pick(true).or_else(|| pick(false))
     }
@@ -261,6 +317,22 @@ mod tests {
             assert!(a.transfermarkt.contains(&tm), "{feed}: {:?}", a.transfermarkt);
         }
         assert_eq!(e.club_key("Nowhere Rovers United", None), "name:nowhere-rovers-united");
+    }
+
+    #[test]
+    fn whoscored_short_names_reach_the_first_team() {
+        let e = entities();
+        for (name, country, tm) in [("Bayern", "Germany", 27), ("Bayern Munich", "Germany", 27), ("RBL", "Germany", 23826), ("RB Leipzig", "Germany", 23826), ("Dortmund", "Germany", 16), ("Borussia Dortmund", "Germany", 16), ("PSG", "France", 583), ("Paris Saint-Germain", "France", 583), ("Paris FC", "France", 10004), ("Atletico", "Spain", 13)] {
+            for c in [Some(country), None] {
+                assert_eq!(e.club(name, c).unwrap_or_else(|| panic!("{name}")).transfermarkt, vec![tm], "{name} {c:?}");
+            }
+        }
+        assert_ne!(e.club_key("Paris FC", Some("France")), e.club_key("PSG", Some("France")), "two clubs of one league table");
+    }
+
+    #[test]
+    fn display_names_are_the_full_ones() {
+        assert_eq!(["Bayern", "RBL", "PSG", "Mainz"].map(display_name), ["Bayern Munich", "RB Leipzig", "Paris Saint-Germain", "Mainz"]);
     }
 
     #[test]

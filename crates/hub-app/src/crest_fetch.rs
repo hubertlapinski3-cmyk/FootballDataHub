@@ -79,6 +79,9 @@ pub fn summarise(rep: &matchhub::crests::FetchReport, on_device: usize) -> Strin
     if rep.unmatched > 0 {
         s += &format!(" · {} clubs without a Transfermarkt match show the shield", rep.unmatched);
     }
+    if !rep.missing.is_empty() {
+        s += &format!(" · Missing: {}", rep.missing.join(", "));
+    }
     s
 }
 
@@ -87,9 +90,9 @@ mod tests {
     use super::*;
     #[test]
     fn summary_reads_the_report() {
-        let rep = matchhub::crests::FetchReport { fetched: 12, cached: 3, failed: 1, unmatched: 4, clubs: 20 };
+        let rep = matchhub::crests::FetchReport { fetched: 12, cached: 3, failed: 1, unmatched: 4, clubs: 20, missing: vec!["Foo".into()] };
         let s = summarise(&rep, 15);
-        assert!(s.contains("12 new crests") && s.contains("15 on this device") && s.contains("1 downloads failed") && s.contains("4 clubs"));
+        assert!(s.contains("12 new crests") && s.contains("15 on this device") && s.contains("1 downloads failed") && s.contains("4 clubs") && s.ends_with("Missing: Foo"));
         assert_eq!(summarise(&Default::default(), 0), "0 new crests, 0 on this device");
     }
     #[test]

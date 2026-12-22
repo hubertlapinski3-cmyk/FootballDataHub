@@ -155,3 +155,21 @@ fn historical_seasons_render_in_tables_team_seasons_and_season_compare() {
     app.stack = vec![Screen::Home, Screen::Settings];
     run(&mut app, &ctx, 1512.0, 982.0, 3);
 }
+
+#[test]
+fn crests_keep_their_proportions_and_fit_the_round_plate() {
+    // a mark twice as wide as tall, off centre in a tall file with empty margins
+    let mut img = image::RgbaImage::new(100, 180);
+    for (x, y) in (10..90).flat_map(|x| (100..140).map(move |y| (x, y))) {
+        img.put_pixel(x, y, image::Rgba([200, 0, 0, 255]));
+    }
+    let c = hub_app::screens::crest_image(&img);
+    let [w, h] = c.size;
+    assert_eq!(w, h);
+    let inked: Vec<(f32, f32)> = (0..w * h).filter(|i| c.pixels[*i].a() > 128).map(|i| ((i % w) as f32, (i / w) as f32)).collect();
+    let span = |f: fn(&(f32, f32)) -> f32| inked.iter().map(f).fold(f32::MIN, f32::max) - inked.iter().map(f).fold(f32::MAX, f32::min) + 1.0;
+    assert_eq!((span(|p| p.0), span(|p| p.1)), (80.0, 40.0));
+    let mid = (w as f32 - 1.0) / 2.0;
+    assert!(inked.iter().all(|p| (p.0 - mid).hypot(p.1 - mid) <= w as f32 / 2.0), "inside the inscribed circle");
+    assert_eq!(hub_app::screens::crest_image(&image::RgbaImage::new(4, 4)).size, [1, 1], "an empty file draws nothing");
+}

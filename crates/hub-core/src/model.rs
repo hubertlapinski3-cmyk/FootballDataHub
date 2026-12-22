@@ -286,7 +286,9 @@ pub struct FormationSpell {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Team {
     pub source_id: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub name: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub short_name: String,
     pub manager: Option<String>,
     pub players: Vec<Player>,

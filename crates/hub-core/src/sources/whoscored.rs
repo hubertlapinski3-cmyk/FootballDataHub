@@ -308,7 +308,7 @@ pub fn parse(v: &Value, id: &str) -> Result<Match> {
                     .collect()
             })
             .unwrap_or_default();
-        let name = t["name"].as_str().unwrap_or("?").to_string();
+        let name = crate::entities::display_name(t["name"].as_str().unwrap_or("?")).to_string();
         teams.push(Team {
             source_id: format!("ws:{tid}"),
             short_name: name.clone(),

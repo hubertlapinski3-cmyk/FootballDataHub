@@ -13,7 +13,9 @@ pub struct TeamMatchRow {
     pub competition: String,
     pub season: String,
     pub date: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub team: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub opponent: String,
     pub metric_version: String,
     pub goals: usize,

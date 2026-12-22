@@ -27,45 +27,65 @@ COUNTRY = {"premier-league": "England", "la-liga": "Spain", "bundesliga": "Germa
 HEAD = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15"}
 
 
-def key(name):
+def words_of(name):
     s = unicodedata.normalize("NFKD", name.replace("ł", "l").replace("Ł", "L").replace("ø", "o"))
     s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    words = re.sub(r"[^a-z0-9]+", " ", s).split()
+    return re.sub(r"[^a-z0-9]+", " ", s).split()
+
+
+def full_key(name):
+    return "-".join(words_of(name))
+
+
+def second_side(name):
+    """Youth and reserve sides, which Reep lists under their club's own name as well."""
+    w = words_of(name)
+    return any(x in ("under", "youth", "reserves") or re.fullmatch(r"u\d\d", x) for x in w) or (len(w) > 1 and w[-1] in ("ii", "iii", "b", "c"))
+
+
+def rank(club):
+    return second_side(club[1]), int(club[0])
+
+
+def key(name):
+    words = words_of(name)
     kept = [w for w in words if w not in DROP]
     return "-".join(kept or words)
 
 
 def load_table(path=TABLE):
     """key -> [(tm_id, name, country)], from names and aliases; lower Transfermarkt ids (larger clubs) first."""
-    idx = {}
+    idx, full, curated = {}, {}, {}
     with gzip.open(path, "rt", newline="") as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             ids = sorted((i for i in r["transfermarkt"].split("|") if i), key=int)
             if not ids:
                 continue
             for n in [r["name"]] + [a for a in r["aliases"].split("|") if a]:
-                k = key(n)
-                if k:
-                    idx.setdefault(k, [])
-                    if all(x[0] != ids[0] for x in idx[k]):
-                        idx[k].append((ids[0], r["name"], r["country"]))
+                for k, table in ((key(n), idx), (full_key(n), full)):
+                    if k and all(x[0] != ids[0] for x in table.setdefault(k, [])):
+                        table[k].append((ids[0], r["name"], r["country"]))
     # a feed's own spellings ("Man United"): curated aliases point at a club by name and country
     if os.path.exists(ALIASES):
         with open(ALIASES, newline="") as fh:
             for r in csv.DictReader(fh, delimiter="\t"):
                 hit = [x for x in idx.get(key(r["club"]), []) if x[2] == r["country"]]
-                if hit and all(x[0] != hit[0][0] for x in idx.setdefault(key(r["alias"]), [])):
-                    idx[key(r["alias"])].append(hit[0])
-    for v in idx.values():
-        v.sort(key=lambda x: int(x[0]))
+                if hit:
+                    curated[full_key(r["alias"])] = min(hit, key=rank)
+    for v in list(idx.values()) + list(full.values()):
+        v.sort(key=rank)
+    idx["curated"], idx["full"] = curated, full
     return idx
 
 
 def resolve(idx, name, country=None):
+    here = lambda x: not country or x[2] == country
+    hit = idx["curated"].get(full_key(name))
+    if hit and here(hit):
+        return hit
+    written = [x for x in idx["full"].get(full_key(name), []) if here(x) and not second_side(x[1])]
     c = idx.get(key(name), [])
-    if country:
-        c = [x for x in c if x[2] == country] or c
-    return c[0] if c else None
+    return (written or [x for x in c if here(x)] or c or [None])[0]
 
 
 def catalog_clubs(path):
@@ -95,10 +115,12 @@ def selftest():
     assert key("FC") == "fc"
     idx = load_table()
     for name, country, tm in [("Arsenal", "England", "11"), ("Real Madrid", "Spain", "418"), ("Bayern Munich", "Germany", "27"),
-                              ("Juventus", "Italy", "506"), ("Paris Saint-Germain", "France", "583"), ("Borussia Dortmund", None, "16"), ("Man United", "England", "985")]:
+                              ("Juventus", "Italy", "506"), ("Paris Saint-Germain", "France", "583"), ("Borussia Dortmund", None, "16"), ("Man United", "England", "985"),
+                              ("Bayern", "Germany", "27"), ("RBL", "Germany", "23826"), ("RB Leipzig", "Germany", "23826"), ("PSG", "France", "583"),
+                              ("Paris FC", "France", "10004"), ("Atletico", "Spain", "13")]:
         hit = resolve(idx, name, country)
         assert hit and hit[0] == tm, (name, hit)
-    print("selftest ok:", sum(len(v) for v in idx.values()), "name keys")
+    print("selftest ok:", sum(len(v) for k, v in idx.items() if k not in ("curated", "full")), "name keys")
 
 
 def main():

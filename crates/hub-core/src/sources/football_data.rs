@@ -155,7 +155,7 @@ pub fn parse_csv(text: &str, season_code: &str, div_hint: Option<&str>) -> Resul
                 unknown.insert(raw.clone());
             }
         }
-        let (hn, an) = (hc.map(|c| c.name.clone()).unwrap_or_else(|| home.clone()), ac.map(|c| c.name.clone()).unwrap_or_else(|| away.clone()));
+        let (hn, an) = (hc.map(|c| crate::entities::display_name(&c.name).to_string()).unwrap_or_else(|| home.clone()), ac.map(|c| crate::entities::display_name(&c.name).to_string()).unwrap_or_else(|| away.clone()));
         let (hk, ak) = (ent.club_key(&home, country), ent.club_key(&away, country));
         let id = format!("fd-{}-{}-{}-{}", div, date, crate::entities::key(&home), crate::entities::key(&away));
         let side = |h: &str, a: &str| -> Option<BoxScore> {

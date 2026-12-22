@@ -316,9 +316,13 @@ pub fn season_unit(idx: usize, value: f64, minutes: f64) -> f64 {
 pub struct CatalogMatch {
     pub id: String,
     pub date: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub home: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub away: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub home_short: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub away_short: String,
     pub score: [u32; 2],
     /// packet path relative to the catalog base, e.g. `matches/premier-league/1234567.json.gz`
@@ -331,6 +335,7 @@ pub struct CatalogMatch {
 pub struct LeagueCatalog {
     pub slug: String,
     pub name: String,
+    #[serde(deserialize_with = "crate::entities::de_names")]
     pub teams: Vec<String>,
     pub matches: Vec<CatalogMatch>,
 }
@@ -371,6 +376,7 @@ pub struct ScoutPlayerRow {
     pub id: u64,
     pub name: String,
     pub short: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub team: String,
     pub league: String,
     pub role: Option<ScoutRole>,
@@ -510,6 +516,7 @@ pub struct PlayerMatchRow {
     pub player_id: u64,
     pub name: String,
     pub short: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub team: String,
     pub position: String,
     pub role: Option<ScoutRole>,
@@ -565,7 +572,9 @@ pub struct TeamMatchRow {
     /// competition slug (`League::slug`)
     pub league: String,
     pub date: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub team: String,
+    #[serde(deserialize_with = "crate::entities::de_name")]
     pub opp: String,
     pub home: bool,
     /// goals for and against, own goals credited to the side they favour
@@ -625,7 +634,7 @@ impl TeamMatches {
         if r.season.is_empty() { &self.season } else { &r.season }
     }
 
-    /// Fills the season label and the club keys of rows written before they existed, and drops any row before the floor.
+    /// Fills the season label of rows written before it existed, sets the club keys, and drops any row before the floor.
     pub fn normalise(&mut self) {
         let cur = self.season.clone();
         let ent = crate::entities::entities();
@@ -635,12 +644,9 @@ impl TeamMatches {
                 r.season = cur.clone();
             }
             let country = crate::crests::country_of_slug(&r.league);
-            if r.club.is_empty() {
-                r.club = ent.club_key(&r.team, country);
-            }
-            if r.opp_club.is_empty() {
-                r.opp_club = ent.club_key(&r.opp, country);
-            }
+            // always from the name: a stored key may come from an older alias table
+            r.club = ent.club_key(&r.team, country);
+            r.opp_club = ent.club_key(&r.opp, country);
         }
     }
 
@@ -1043,7 +1049,9 @@ impl CatalogStore {
         self.dir.join("feeds.json")
     }
     pub fn load_feeds(&self) -> Option<crate::feeds::Feeds> {
-        serde_json::from_slice(&std::fs::read(self.feeds_path()).ok()?).ok()
+        let mut f: crate::feeds::Feeds = serde_json::from_slice(&std::fs::read(self.feeds_path()).ok()?).ok()?;
+        f.refresh_club_keys();
+        Some(f)
     }
     pub fn save_feeds(&self, f: &crate::feeds::Feeds) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;

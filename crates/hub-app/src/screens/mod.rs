@@ -46,9 +46,7 @@ impl App {
             if !self.crest_tex.contains_key(&key) {
                 if let Some(f) = &e.s.crest_files[side] {
                     if let Ok(img) = image::open(e.dir.join(f)) {
-                        let img = img.to_rgba8();
-                        let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img);
-                        let t = ctx.load_texture(&key, ci, egui::TextureOptions::LINEAR);
+                        let t = ctx.load_texture(&key, crest_image(&img.to_rgba8()), CREST_TEX);
                         self.crest_tex.insert(key.clone(), t);
                     }
                 }
@@ -344,9 +342,7 @@ impl App {
         let k = format!("club:{id}");
         if !self.crest_tex.contains_key(&k) {
             let img = image::open(matchhub::crests::path(&self.root.join("crests"), id)).ok()?;
-            let i = img.to_rgba8();
-            let ci = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i);
-            self.crest_tex.insert(k.clone(), ctx.load_texture(&k, ci, egui::TextureOptions::LINEAR));
+            self.crest_tex.insert(k.clone(), ctx.load_texture(&k, crest_image(&img.to_rgba8()), CREST_TEX));
         }
         self.crest_tex.get(&k).cloned()
     }
@@ -370,9 +366,7 @@ impl App {
         if !self.crest_tex.contains_key(&key) {
             if let Some(f) = &e.s.crest_files[side] {
                 if let Ok(img) = image::open(e.dir.join(f)) {
-                    let img = img.to_rgba8();
-                    let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img);
-                    let t = ui.ctx().load_texture(&key, ci, egui::TextureOptions::LINEAR);
+                    let t = ui.ctx().load_texture(&key, crest_image(&img.to_rgba8()), CREST_TEX);
                     self.crest_tex.insert(key.clone(), t);
                 }
             }
@@ -585,7 +579,7 @@ pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
                 if t.tone == Tone::Charcoal {
                     ui.painter().circle_filled(cr.center(), crest / 2.0, SILVER);
                 }
-                let r = if t.tone == Tone::Charcoal { cr.shrink(crest * 0.14) } else { cr };
+                let r = if t.tone == Tone::Charcoal { cr.shrink(crest * CREST_INSET) } else { cr };
                 ui.painter().image(tex, r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
             }
             None => {
@@ -746,25 +740,63 @@ pub fn style_ref() -> &'static str {
     style::DISPLAY
 }
 
+/// Crests are drawn far smaller than their files: mipmaps keep the edges smooth.
+const CREST_TEX: egui::TextureOptions = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+/// Space between a crest and the edge of its disc, as a share of the disc.
+const CREST_INSET: f32 = 0.08;
+/// Longest side of a crest texture.
+const CREST_PX: u32 = 256;
+
+/// A crest file as a square texture. The files have their own proportions and empty margins, so the margins go and
+/// the mark is centred, unstretched, on a square whose inscribed circle just holds it: it then fits a round plate
+/// whatever its shape.
+pub fn crest_image(img: &image::RgbaImage) -> egui::ColorImage {
+    let seen = |p: &image::Rgba<u8>| p[3] > 16;
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, _) in img.enumerate_pixels().filter(|(_, _, p)| seen(p)) {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    if x0 > x1 {
+        return egui::ColorImage::filled([1, 1], Color32::TRANSPARENT);
+    }
+    let (cx, cy) = ((x0 + x1) as f32 / 2.0, (y0 + y1) as f32 / 2.0);
+    let r = img.enumerate_pixels().filter(|(_, _, p)| seen(p)).map(|(x, y, _)| (x as f32 - cx).hypot(y as f32 - cy)).fold(0.0, f32::max);
+    let side = (2.0 * r).ceil() as u32 + 2;
+    // premultiplied before scaling, so transparent pixels do not bleed their colour into the edge
+    let mut sq = image::RgbaImage::new(side, side);
+    let (ox, oy) = ((side as f32 / 2.0 - 0.5 - cx).round() as i64, (side as f32 / 2.0 - 0.5 - cy).round() as i64);
+    for (x, y, p) in img.enumerate_pixels().filter(|(_, _, p)| p[3] > 0) {
+        let (tx, ty) = (x as i64 + ox, y as i64 + oy);
+        if tx >= 0 && ty >= 0 && tx < side as i64 && ty < side as i64 {
+            let m = |c: u8| ((c as u32 * p[3] as u32 + 127) / 255) as u8;
+            sq.put_pixel(tx as u32, ty as u32, image::Rgba([m(p[0]), m(p[1]), m(p[2]), p[3]]));
+        }
+    }
+    if side > CREST_PX {
+        sq = image::imageops::resize(&sq, CREST_PX, CREST_PX, image::imageops::FilterType::Triangle);
+    }
+    egui::ColorImage::from_rgba_premultiplied([sq.width() as usize, sq.height() as usize], &sq)
+}
+
 /// A crest in full colour on a consistent silver disc, so dark crests (Schalke blue, Mainz red)
 /// read on the near-black canvas at table size and match-card size alike.
 pub fn crest_plate(ui: &mut Ui, tex: &egui::TextureHandle, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
-    let inner = rect.shrink(size * 0.14);
+    let inner = rect.shrink(size * CREST_INSET);
     ui.painter().image(tex.id(), inner, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
 }
 
 /// Fallback club mark: a charcoal shield with the club's initials on the silver crest plate.
 pub fn shield(ui: &mut Ui, name: &str, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let (l, r, t, b, c) = (rect.left() + size * 0.12, rect.right() - size * 0.12, rect.top() + size * 0.06, rect.bottom() - size * 0.04, rect.center().x);
-    let m = rect.top() + size * 0.58;
+    let (l, r, t, b, c) = (rect.left() + size * 0.22, rect.right() - size * 0.22, rect.top() + size * 0.19, rect.bottom() - size * 0.09, rect.center().x);
+    let m = rect.top() + size * 0.60;
     let pts = vec![egui::pos2(l, t), egui::pos2(r, t), egui::pos2(r, m), egui::pos2(c, b), egui::pos2(l, m)];
     ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
     ui.painter().add(egui::Shape::convex_polygon(pts, BG_CONTROL, Stroke::new(1.2, ON_SILVER)));
     let ini: String = name.split_whitespace().filter(|w| w.chars().count() > 2).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    ui.painter().text(egui::pos2(c, rect.top() + size * 0.42), egui::Align2::CENTER_CENTER, ini, semi(size * 0.34), TEXT_PRIMARY);
+    ui.painter().text(egui::pos2(c, rect.top() + size * 0.46), egui::Align2::CENTER_CENTER, ini, semi(size * 0.30), TEXT_PRIMARY);
 }
 
 /// An 8px solid dot in a series colour: the only place a side's colour appears next to its name.

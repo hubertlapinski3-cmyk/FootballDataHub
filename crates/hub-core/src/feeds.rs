@@ -49,6 +49,18 @@ fn json(fetch: &mut dyn FnMut(&str) -> Result<(u16, Vec<u8>)>, url: &str) -> Res
 }
 
 impl Feeds {
+    /// Club keys again from the names: a file saved with an older alias table may hold others.
+    pub fn refresh_club_keys(&mut self) {
+        let ent = crate::entities::entities();
+        for f in &mut self.fixtures {
+            let country = crate::crests::country_of_slug(&f.league);
+            f.home_club = ent.club_key(&f.home, country);
+            f.away_club = ent.club_key(&f.away, country);
+        }
+        for n in &mut self.notes {
+            n.club = ent.club_key(&n.team, crate::crests::country_of_slug(&n.league));
+        }
+    }
     /// Upcoming fixtures of a club (by canonical key), soonest first. A club key matches either side.
     pub fn fixtures_of(&self, club: &str, n: usize) -> Vec<&espn::Fixture> {
         self.fixtures.iter().filter(|f| f.home_club == club || f.away_club == club).take(n).collect()
