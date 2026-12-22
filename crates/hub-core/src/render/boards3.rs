@@ -201,13 +201,16 @@ pub fn height_length(c: &Ctx) -> Board {
     let dur = c.a.duration_min.max(90.0);
     for (panel_i, (series, label, ylab)) in [(&hs.height, "Mean x of defensive actions", "halfway"), (&hs.length, "Length of the team, up the pitch (IQR)", "")].into_iter().enumerate() {
         let (x0, y0, w, h) = (110.0, 200.0 + panel_i as f64 * 430.0, 1380.0, 340.0);
-        let py = |v: f64| y0 + h - (v - 10.0) / 65.0 * h;
+        // the axis covers every window: a side camped in the other half would otherwise be drawn over the header
+        let all = || series.iter().flatten().filter_map(|x| *x);
+        let (lo, hi) = (all().fold(10.0, f64::min), all().fold(75.0, f64::max));
+        let py = |v: f64| y0 + h - (v - lo) / (hi - lo) * h;
         let px = |m: f64| x0 + m / dur * w;
-        for v in [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0] {
+        for v in (0..=10).map(|k| k as f64 * 10.0).filter(|v| (lo..=hi).contains(v)) {
             s.line(x0, py(v), x0 + w, py(v), theme::LINE, 1.0, "");
             s.t(x0 - 10.0, py(v) + 4.0, &format!("{v:.0}"), 12.0, 400, theme::MUTED, Anchor::End);
         }
-        s.t(x0 - 60.0, y0 + h / 2.0, label, 12.0, 500, theme::MUTED, Anchor::Middle);
+        s.t(x0, y0 - 14.0, label, 12.0, 500, theme::MUTED, Anchor::Start);
         if !ylab.is_empty() {
             s.line(x0, py(52.5), x0 + w, py(52.5), crate::theme::TEXT, 1.0, r#"opacity="0.5""#);
             s.t(x0 + w + 6.0, py(52.5) + 4.0, ylab, 11.0, 500, theme::MUTED, Anchor::Start);
@@ -552,7 +555,7 @@ fn context_scatter(c: &Ctx, rows: &[TeamMatchRow], id: &str, title: &str, sub: &
         s.t(px(xv), y0 + h + 22.0, &format!("{xv:.0}"), 12.0, 400, theme::MUTED, Anchor::Middle);
     }
     s.t(x0 + w / 2.0, y0 + h + 48.0, xl, 14.0, 600, theme::TEXT, Anchor::Middle);
-    s.t(x0 - 70.0, y0 + h / 2.0, yl, 14.0, 600, theme::TEXT, Anchor::Middle);
+    s.t(x0, y0 - 16.0, yl, 14.0, 600, theme::TEXT, Anchor::Start);
     let names = [c.m.team(Side::Home).name.clone(), c.m.team(Side::Away).name.clone()];
     let mut later: Vec<(f64, f64, Side, bool)> = vec![];
     for (i, r) in rows.iter().enumerate() {

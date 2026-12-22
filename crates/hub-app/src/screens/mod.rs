@@ -60,8 +60,17 @@ impl App {
         out
     }
 
-    pub fn scene_path(&self, m: usize, board: &str) -> std::path::PathBuf {
-        self.lib.entries[m].dir.join("boards").join(format!("{board}.scene.json"))
+    /// The scene file of a board for this window: the landscape original on a computer, the phone column in Compact
+    /// (and for boards that have only that one).
+    pub fn scene_path(&mut self, m: usize, board: &str) -> std::path::PathBuf {
+        let dir = self.lib.entries[m].dir.join("boards");
+        if self.class != crate::layout::Class::Compact {
+            let wide = dir.join(format!("{board}.wide.scene.json"));
+            if self.scenes.get(&wide).is_some() {
+                return wide;
+            }
+        }
+        dir.join(format!("{board}.scene.json"))
     }
 
     /// Draw a board natively (vector) at `width`; returns the click response.
@@ -244,7 +253,10 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
         ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        let sc = self.scenes.get(&self.scene_path(m, board));
+        let sc = {
+            let path = self.scene_path(m, board);
+            self.scenes.get(&path)
+        };
         match sc {
             Some(sc) => {
                 let crests = self.crest_ids(ui.ctx(), m);

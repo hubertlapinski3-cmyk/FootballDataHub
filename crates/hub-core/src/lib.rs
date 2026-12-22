@@ -239,6 +239,9 @@ pub fn write_output(out: &BuildOutput, dir: &Path, png: bool) -> Result<()> {
     for b in &out.boards {
         std::fs::write(bdir.join(format!("{}.svg", b.id)), &b.svg)?;
         std::fs::write(bdir.join(format!("{}.scene.json", b.id)), &b.scene)?;
+        if !b.wide_scene.is_empty() {
+            std::fs::write(bdir.join(format!("{}.wide.scene.json", b.id)), &b.wide_scene)?;
+        }
         if png {
             render::save_png(&b.svg, &bdir.join(format!("{}.png", b.id)), 1.0)?;
         }

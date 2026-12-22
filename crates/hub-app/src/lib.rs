@@ -499,6 +499,7 @@ impl App {
             self.report_cache = None;
             self.manifest_cache = None;
             self.scenes.clear();
+            self.series_scenes.clear();
             self.build_error = None;
             // indices changed after reload: rebuild the navigation stack
             let base = if self.screen() == Screen::Onboarding { Screen::Onboarding } else { Screen::Home };
@@ -537,7 +538,12 @@ impl App {
             }
             let mut inner = full.intersect(safe);
             // the window decides the layout: a MacBook window gets the sidebar and wide pages, a phone the column
-            self.class = layout::class_of(inner.width());
+            let class = layout::class_of(inner.width());
+            if (class == layout::Class::Compact) != (self.class == layout::Class::Compact) {
+                // the phone and the desktop layout of a board number their marks differently
+                self.viewer.selected = None;
+            }
+            self.class = class;
             let class = self.class;
             if class.sidebar() {
                 let side = egui::Rect::from_min_max(inner.min, egui::pos2(inner.left() + class.sidebar_w(), inner.bottom()));

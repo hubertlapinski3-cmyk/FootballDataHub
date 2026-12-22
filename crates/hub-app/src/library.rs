@@ -160,6 +160,9 @@ pub struct Summary {
     /// Stamp of the packet this report was built from: a newer packet means the report is stale.
     #[serde(default)]
     pub packet_stamp: String,
+    /// The boards were saved in the desktop layout too. False on reports built before that: opening one builds it again.
+    #[serde(default)]
+    pub wide_boards: bool,
 }
 
 #[derive(Clone)]
@@ -540,6 +543,7 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
         theme_decisions: o.theme.decisions.clone(),
         crest_files,
         packet_stamp: stamp,
+        wide_boards: true,
     };
     std::fs::write(dir.join("summary.json"), serde_json::to_string(&s)?)?;
     {

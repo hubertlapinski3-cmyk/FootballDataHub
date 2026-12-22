@@ -207,3 +207,44 @@ fn every_board_is_clear_on_the_phone_column() {
 }
 
 
+
+/// The desktop layout: every match board also keeps its 1600 px landscape original, with its text on the canvas and
+/// the reading note clear of the panels. Player cards are a portrait design of their own.
+#[test]
+fn every_match_board_has_a_desktop_layout() {
+    let dir = std::env::temp_dir().join(format!("datahub_layout_{}_wide_out", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let opts = matchhub::BuildOptions { cache_dir: dir.clone(), online: false, ..Default::default() };
+    let input = matchhub::Input::StatsBomb(sample_root("wide"), 3943043);
+    let out = matchhub::build(&input, &opts, &matchhub::embedded_models(), &mut |_: &str, _: f32| {}).expect("sample builds");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut bad = vec![];
+    for b in &out.boards {
+        if b.id.starts_with("31_player_") {
+            assert!(b.wide_scene.is_empty(), "{} has one layout", b.id);
+            continue;
+        }
+        let sc: Scene = serde_json::from_str(&b.wide_scene).unwrap_or_else(|e| panic!("{}: desktop scene json: {e}", b.id));
+        assert!(sc.w == 1600.0 && sc.h < sc.w, "{} is landscape: {} x {}", b.id, sc.w, sc.h);
+        for (i, p) in sc.prims.iter().enumerate() {
+            let Prim::T { x, y, runs, sz, a, .. } = p else { continue };
+            let txt: String = runs.iter().map(|r| r.0.as_str()).collect();
+            let w = text_w(&txt, *sz as f64, false) as f32;
+            let left = match a { 1 => x - w / 2.0, 2 => x - w, _ => *x };
+            if left < 0.0 || left + w > sc.w + 8.0 || *y > sc.h {
+                bad.push(format!("{}: '{txt}' leaves the canvas", b.id));
+            }
+            if sc.footer_start > 0 && i >= sc.footer_start {
+                for q in &sc.prims[..sc.footer_start] {
+                    if let Prim::R { x: rx, y: ry, w: rw, h: rh, .. } = q {
+                        if *rh > 100.0 && left < rx + rw && left + w > *rx && y - sz < ry + rh && *y > *ry {
+                            bad.push(format!("{}: the reading note touches a panel", b.id));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    bad.dedup();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -5,6 +5,7 @@ use crate::library::{self, Source};
 use crate::screens::dot8;
 use matchhub::catalog::{format_metric, metric_index, percentile, season_unit, ScoutIndex, ScoutPlayerRow, ScoutRole, METRICS};
 use crate::style::*;
+use matchhub::narrative::Section;
 use crate::{App, Screen};
 use egui::{Align, Color32, Layout, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 
@@ -171,7 +172,7 @@ impl App {
             ui.add_space(8.0);
         }
         if let Some(i) = open {
-            self.push(Screen::Hub(i));
+            self.open_saved(&ui.ctx().clone(), i);
         }
     }
 
@@ -271,7 +272,7 @@ impl App {
                     });
                 }
                 if let Some(i) = open {
-                    self.push(Screen::Hub(i));
+                    self.open_saved(&ui.ctx().clone(), i);
                 }
                 section_title(ui, "Leagues", lt());
                 self.league_controls(ui, "home", false);
@@ -302,7 +303,7 @@ impl App {
                                     if self.lib.entries.is_empty() {
                                         self.toast(cols[k].ctx(), "Build a match first");
                                     } else {
-                                        self.push(Screen::Hub(0))
+                                        self.open_saved(&cols[k].ctx().clone(), 0)
                                     }
                                 }
                                 "Scout" => self.push(Screen::Scout),
@@ -414,7 +415,7 @@ impl App {
                 }
             });
             if let Some(i) = open {
-                self.push(Screen::Hub(i));
+                self.open_saved(&ui.ctx().clone(), i);
             }
             if let Some(i) = del {
                 self.lib.delete(i);
@@ -492,6 +493,10 @@ impl App {
 
     // ------------------------------------------------------------------ 5 report
     pub fn report(&mut self, ui: &mut Ui, m: usize) {
+        // a full computer window reads in two columns across the page; a smaller one keeps a single text column
+        if self.class == crate::layout::Class::Wide {
+            return self.report_inner(ui, m);
+        }
         self.in_column(ui, 780.0, |s, ui| s.report_inner(ui, m));
     }
 
@@ -511,6 +516,8 @@ impl App {
         let e = self.lib.entries[m].clone();
         // team colours never colour text: names in the report read in the text colour
         let (hc, ac) = (fg(), fg());
+        let wide = self.class == crate::layout::Class::Wide;
+        let mut open: Option<String> = None;
         egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 4)).show(ui, |ui| {
             if top_bar(ui, "Read the", "Match report") {
                 self.back();
@@ -520,52 +527,36 @@ impl App {
                 ui.label(RichText::new(&rep.headline).font(head(34.0)).color(fg()));
                 rich_paragraph(ui, &rep.standfirst, &e.s.home, &e.s.away, hc, ac, 16.0);
                 ui.add_space(8.0);
-                for sec in &rep.sections {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(&sec.title).font(head(26.0)).color(fg()));
-                    // section rule: the signature tick, line paint on a chalk hairline
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
-                    ui.painter().line_segment([egui::pos2(r.left(), r.center().y), egui::pos2(r.right(), r.center().y)], Stroke::new(1.0, BORDER_SUBTLE));
-                    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left(), r.center().y - 1.0), Vec2::new(16.0, 2.0)), 1.0, accent());
-                    let guide = sec.title == "Complete visual guide";
-                    for p in &sec.paragraphs {
-                        rich_paragraph(ui, p, &e.s.home, &e.s.away, hc, ac, if guide { 13.0 } else { 15.0 });
-                    }
-                    // one action per section, the other boards are quiet links: a report is prose with
-                    // pointers, not a wall of identical pills
-                    let mut listed: Vec<(String, String)> = Vec::new();
-                    for b in &sec.boards {
-                        if listed.iter().any(|(id, _)| id == b) {
-                            continue;
-                        }
-                        let title = e.s.boards.iter().find(|x| &x.id == b).map(|x| x.title.clone()).unwrap_or(b.clone());
-                        listed.push((b.clone(), title));
-                    }
-                    let mut open: Option<String> = None;
-                    ui.horizontal_wrapped(|ui| {
-                        if let Some((id, title)) = listed.first() {
-                            if ghost(ui, &format!("Open board · {title}"), lt()) {
-                                open = Some(id.clone());
-                            }
-                        }
-                        for (id, title) in listed.iter().skip(1) {
-                            ui.label(RichText::new("·").font(body(13.0)).color(TEXT_MUTED));
-                            let r = ui.add(egui::Label::new(RichText::new(title).font(body(13.0)).color(TEXT_SECONDARY)).sense(Sense::click()));
-                            if r.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if r.clicked() {
-                                open = Some(id.clone());
-                            }
+                if wide {
+                    // the sections run down the left column, then the right; the guide closes the page the same way
+                    let (guide, main): (Vec<&Section>, Vec<&Section>) = rep.sections.iter().partition(|s| s.title == GUIDE);
+                    let cut = balance(&main.iter().map(|s| 160 + s.paragraphs.iter().map(|p| p.len() + 30).sum::<usize>()).collect::<Vec<_>>());
+                    two_columns(ui, |ui, side| {
+                        for sec in if side == 0 { &main[..cut] } else { &main[cut..] } {
+                            section_head(ui, &sec.title);
+                            section_text(ui, &sec.paragraphs, &e.s, 15.0);
+                            section_boards(ui, sec, &e.s, &mut open);
                         }
                     });
-                    if let Some(b) = open {
-                        self.push(Screen::Viewer { m, board: b });
+                    for sec in guide {
+                        section_head(ui, &sec.title);
+                        let cut = balance(&sec.paragraphs.iter().map(|p| p.len() + 30).collect::<Vec<_>>());
+                        two_columns(ui, |ui, side| section_text(ui, if side == 0 { &sec.paragraphs[..cut] } else { &sec.paragraphs[cut..] }, &e.s, 13.0));
+                        section_boards(ui, sec, &e.s, &mut open);
+                    }
+                } else {
+                    for sec in &rep.sections {
+                        section_head(ui, &sec.title);
+                        section_text(ui, &sec.paragraphs, &e.s, if sec.title == GUIDE { 13.0 } else { 15.0 });
+                        section_boards(ui, sec, &e.s, &mut open);
                     }
                 }
                 ui.add_space(32.0);
             });
         });
+        if let Some(b) = open {
+            self.push(Screen::Viewer { m, board: b });
+        }
     }
 
     // ------------------------------------------------------------------ 6 players
@@ -1631,5 +1622,94 @@ fn group_rows(a: &library::PlayerMeta, b: &library::PlayerMeta, g: usize) -> Vec
             row("Aerials won", ratio(ea.aerials_won, ea.aerials), ratio(eb.aerials_won, eb.aerials), ea.aerials_won as f64, eb.aerials_won as f64),
             row("VAEP", d2(a.vaep), d2(b.vaep), a.vaep, b.vaep),
         ],
+    }
+}
+
+/// Report section that lists what every board shows: long, set smaller than the prose.
+const GUIDE: &str = "Complete visual guide";
+
+/// Where to split a run of blocks with these heights so that two columns end closest to level.
+fn balance(h: &[usize]) -> usize {
+    let total: usize = h.iter().sum();
+    let mut left = 0;
+    let mut best = (usize::MAX, 0);
+    for i in 0..=h.len() {
+        let taller = left.max(total - left);
+        if taller < best.0 {
+            best = (taller, i);
+        }
+        left += h.get(i).copied().unwrap_or(0);
+    }
+    best.1
+}
+
+/// Two equal text columns with a wide gutter; `f` fills column 0, then column 1.
+fn two_columns(ui: &mut Ui, mut f: impl FnMut(&mut Ui, usize)) {
+    let gap = 48.0;
+    let w = crate::layout::column_w(ui.available_width(), 2, gap);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for side in 0..2 {
+            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                pane_spacing(ui);
+                f(ui, side);
+            });
+        }
+    });
+}
+
+fn section_head(ui: &mut Ui, title: &str) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(title).font(head(26.0)).color(fg()));
+    // section rule: the signature tick, line paint on a chalk hairline
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
+    ui.painter().line_segment([egui::pos2(r.left(), r.center().y), egui::pos2(r.right(), r.center().y)], Stroke::new(1.0, BORDER_SUBTLE));
+    ui.painter().rect_filled(egui::Rect::from_min_size(egui::pos2(r.left(), r.center().y - 1.0), Vec2::new(16.0, 2.0)), 1.0, accent());
+}
+
+fn section_text(ui: &mut Ui, paragraphs: &[String], s: &library::Summary, size: f32) {
+    for p in paragraphs {
+        rich_paragraph(ui, p, &s.home, &s.away, fg(), fg(), size);
+    }
+}
+
+/// One action per section, the other boards are quiet links: a report is prose with pointers, not a wall of
+/// identical pills. `open` receives the board that was clicked.
+fn section_boards(ui: &mut Ui, sec: &Section, s: &library::Summary, open: &mut Option<String>) {
+    let mut listed: Vec<(&str, &str)> = Vec::new();
+    for b in &sec.boards {
+        if listed.iter().any(|(id, _)| id == b) {
+            continue;
+        }
+        listed.push((b, s.boards.iter().find(|x| &x.id == b).map(|x| x.title.as_str()).unwrap_or(b)));
+    }
+    ui.horizontal_wrapped(|ui| {
+        if let Some((id, title)) = listed.first() {
+            if ghost(ui, &format!("Open board · {title}"), lt()) {
+                *open = Some(id.to_string());
+            }
+        }
+        for (id, title) in listed.iter().skip(1) {
+            ui.label(RichText::new("·").font(body(13.0)).color(TEXT_MUTED));
+            let r = ui.add(egui::Label::new(RichText::new(*title).font(body(13.0)).color(TEXT_SECONDARY)).sense(Sense::click()));
+            if r.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if r.clicked() {
+                *open = Some(id.to_string());
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod report_tests {
+    #[test]
+    fn columns_split_where_they_end_level() {
+        assert_eq!(super::balance(&[]), 0);
+        assert_eq!(super::balance(&[1, 1, 1, 1]), 2);
+        assert_eq!(super::balance(&[5, 1, 1, 1]), 1);
+        assert_eq!(super::balance(&[1, 1, 1, 9]), 3);
     }
 }

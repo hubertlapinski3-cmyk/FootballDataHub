@@ -52,10 +52,14 @@ impl App {
             return;
         };
         let full = ui.max_rect();
+        // the board as this window shows it: landscape on a computer, a tall column on a phone
+        let path = self.scene_path(m, board);
+        let sc = self.scenes.get(&path);
+        let aspect = sc.as_ref().map(|s| s.h / s.w).unwrap_or((meta.height / meta.width) as f32);
         let docked = self.class != crate::layout::Class::Compact;
         // Fit / Fill only when it changes the view meaningfully: a whole-fit board that fills the width already
-        let fill_zoom = (canvas_h_hint(ui.max_rect().height()) / (ui.max_rect().width() * (meta.height / meta.width) as f32)).clamp(1.0, 3.0);
-        let show_fill = (meta.height / meta.width) < 1.1 && (fill_zoom > 1.15 || self.viewer.zoom > 1.01);
+        let fill_zoom = (canvas_h_hint(ui.max_rect().height()) / (ui.max_rect().width() * aspect)).clamp(1.0, 3.0);
+        let show_fill = aspect < 1.1 && (fill_zoom > 1.15 || self.viewer.zoom > 1.01);
         let chrome = if scope_variants(&e, board).len() > 1 { 128.0 } else { 70.0 };
         // ---- chrome top
         let mut top = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(full.min, Vec2::new(full.width(), chrome))));
@@ -138,7 +142,6 @@ impl App {
         let canvas = Rect::from_min_max(egui::pos2(full.left(), full.top() + chrome), egui::pos2(full.right(), full.bottom() - 8.0));
         let resp = ui.interact(canvas, ui.scope_id().with("canvas"), Sense::click_and_drag());
         self.exclusion = Some(canvas);
-        let aspect = (meta.height / meta.width) as f32;
         // portrait boards fit the width and scroll; landscape boards fit whole. The canvas is the whole
         // window unless the inspector is docked, so a portrait board uses the width it is given.
         let fit_w = if aspect > 1.1 { canvas.width() } else { canvas.width().min(canvas.height() / aspect) };
@@ -257,7 +260,6 @@ impl App {
         }
         let rect = Rect::from_center_size(centre, size);
         // native vector board: crisp at any zoom, tappable marks and legend
-        let sc = self.scenes.get(&self.scene_path(m, board));
         let crests = self.crest_ids(ui.ctx(), m);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(canvas));
         child.set_clip_rect(canvas);

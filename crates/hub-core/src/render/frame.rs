@@ -103,7 +103,7 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     // names in the text colour; the series dot (A left, B right) is the only colour beside a name
     s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, theme::TEXT, Anchor::End);
     s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, theme::TEXT, Anchor::Start);
-    s.circle(rx - 335.0 - text_w(&hn, 15.0, true) - 12.0, cy + 1.0, 4.0, theme::SERIES[0], "none", 0.0, "");
+    s.circle(rx - 335.0 - hn.chars().count() as f64 * 15.0 * 0.72 - 12.0, cy + 1.0, 4.0, theme::SERIES[0], "none", 0.0, "");
     s.circle(rx - 160.0 - 12.0, cy + 1.0, 4.0, theme::SERIES[1], "none", 0.0, "");
     let score = format!("{} — {}", c.m.team(Side::Home).score, c.m.team(Side::Away).score);
     s.h(rx - 247.0, cy + 10.0, &score, 30.0, theme::TEXT, Anchor::Middle);

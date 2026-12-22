@@ -256,7 +256,7 @@ pub fn ppda_timeline(c: &Ctx) -> Board {
         s.line(x0, py(v), x0 + w, py(v), theme::LINE, 1.0, "");
         s.t(x0 - 12.0, py(v) + 4.0, &format!("{v:.0}"), 12.0, 400, theme::MUTED, Anchor::End);
     }
-    s.t(x0 - 60.0, y0 + h / 2.0, "PPDA (inverted: higher = more pressing)", 12.0, 500, theme::MUTED, Anchor::Middle);
+    s.t(x0, y0 - 24.0, "PPDA (inverted: higher = more pressing)", 12.0, 500, theme::MUTED, Anchor::Start);
     for (i, (l, _)) in bins_h.iter().enumerate() {
         s.t(px(i), y0 + h + 30.0, l, 13.0, 600, theme::TEXT, Anchor::Middle);
     }
@@ -348,7 +348,7 @@ pub fn momentum(c: &Ctx) -> Board {
     }
     s.t(x0 + w, y0 + 20.0, &c.name(Side::Home).to_uppercase(), 15.0, 800, &hc, Anchor::End);
     s.t(x0 + w, y0 + h - 8.0, &c.name(Side::Away).to_uppercase(), 15.0, 800, &ac, Anchor::End);
-    s.t(x0 - 16.0, mid, "xT built in the window", 11.0, 500, theme::MUTED, Anchor::End);
+    s.t(x0, y0 - 40.0, "xT built in the window", 12.0, 500, theme::MUTED, Anchor::Start);
     // spells: the bar holds only the minute range (and only when it fits); the full breakdown is a list
     // underneath, and every segment answers a tap with its exact numbers
     let sy = y0 + h + 60.0;
@@ -712,7 +712,8 @@ pub fn ppda_band(v: Option<f64>) -> &'static str {
 }
 
 pub fn match_stats(c: &Ctx) -> Board {
-    let mut s = Svg::new(W, H);
+    // tall enough for both tables with the reading note clear below them
+    let mut s = Svg::new(W, H + 40.0);
     header(&mut s, c, "Match Statistics", "Attack, passing, pressing and defensive actions · every figure counted from the event stream", Scope::Full);
     let (h, a) = (c.a.t(Side::Home), c.a.t(Side::Away));
     let ratio = |x: (usize, usize)| format!("{}/{}", x.0, x.1);

@@ -3,6 +3,9 @@
 use egui::{Event, Modifiers, PointerButton, Pos2};
 use hub_app::{App, Screen};
 
+/// A board that is tall in every window: the match boards are landscape on a computer.
+const PLAYER_CARD: &str = "31_player_home_3477";
+
 struct Rig {
     ctx: egui::Context,
     app: App,
@@ -115,7 +118,7 @@ fn holding_a_finger_still_starts_scrubbing_and_release_ends_it() {
 #[test]
 fn the_mouse_wheel_scrolls_a_tall_board_to_its_end_and_back() {
     // a maximised window on a 2560 x 1440 monitor, in points
-    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), PLAYER_CARD);
     let p = Pos2::new(900.0, 500.0);
     let top = r.app.viewer.pan.y;
     assert!(top > 100.0, "the board is taller than the window and opens at its top: {top}");
@@ -131,7 +134,7 @@ fn the_mouse_wheel_scrolls_a_tall_board_to_its_end_and_back() {
 
 #[test]
 fn the_wheel_leaves_the_board_alone_under_the_export_sheet() {
-    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), PLAYER_CARD);
     r.app.viewer.show_export = true;
     let top = r.app.viewer.pan.y;
     r.wheel(Pos2::new(900.0, 500.0), -300.0, Modifiers::NONE);
@@ -140,7 +143,32 @@ fn the_wheel_leaves_the_board_alone_under_the_export_sheet() {
 
 #[test]
 fn ctrl_and_the_wheel_still_zoom() {
-    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), PLAYER_CARD);
     r.wheel(Pos2::new(900.0, 500.0), 120.0, Modifiers::COMMAND);
     assert!(r.app.viewer.zoom > 1.05, "zoomed in: {}", r.app.viewer.zoom);
+}
+
+#[test]
+fn a_computer_window_shows_the_landscape_board_and_a_phone_the_column() {
+    let shape = |r: &mut Rig, board: &str| {
+        let p = r.app.scene_path(0, board);
+        let sc = r.app.scenes.get(&p).unwrap();
+        (sc.w, sc.h)
+    };
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    let (w, h) = shape(&mut r, "20_match_statistics");
+    assert!(w == 1600.0 && h < w, "landscape on a computer: {w} x {h}");
+    assert_eq!(r.app.viewer.pan.y, 0.0, "it fits the window whole");
+    // the same window made as narrow as a phone
+    r.size = egui::vec2(412.0, 915.0);
+    r.app.viewer.selected = Some((3, 0));
+    r.frames(3, vec![]);
+    assert_eq!(shape(&mut r, "20_match_statistics").0, 640.0);
+    assert!(r.app.viewer.selected.is_none(), "a mark of the other layout is not kept selected");
+    // a report built before the desktop boards existed still opens
+    r.size = egui::vec2(1706.0, 918.0);
+    std::fs::remove_file(r.app.lib.entries[0].dir.join("boards/20_match_statistics.wide.scene.json")).unwrap();
+    r.app.scenes.clear();
+    r.frames(3, vec![]);
+    assert_eq!(shape(&mut r, "20_match_statistics").0, 640.0);
 }

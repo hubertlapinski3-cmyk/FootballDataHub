@@ -23,7 +23,7 @@ compiles to DEX.
 | `crates/hub-app/src/screens/tables.rs`, `crest_fetch.rs` | Table, Team and Compare Season screens; the crest job (native Rust download, `matchhub::crests::fetch_all`; runs by itself once per start and per new catalog when `App::auto_crests` is set, and from Settings) |
 | `crates/hub-app/src/data.rs`, `screens/scout.rs` | Cached catalog and index, background refresh, league pills, catalog match cards, league scout leaderboard and season card |
 | `crates/hub-core/src/recap.rs`, `crates/hub-app/src/recap_video.rs`, `video/`, `.agents/skills/matchday-recap-toons` | Matchday recap videos: `recap::write` puts `actions.json` and `recap_input.json` (key actions, player of the match, template copy) beside every built match; the hub's Recap video card runs `npx remotion render` in `video/` (Windows: `npx.cmd`, no console window, Chrome or Edge found by path) into `<data>/videos/` |
-| `crates/hub-core/src/render/portrait.rs` | Reflows the 1600 px landscape boards into a 640 px phone column |
+| `crates/hub-core/src/render/portrait.rs` | Reflows the 1600 px landscape boards into a 640 px phone column. Both are saved: `<board>.wide.scene.json` (landscape, drawn from 720 pt up) and `<board>.scene.json` (phone, Compact); `App::scene_path` picks. Player cards have only the second |
 | `crates/hub-core/data/reep_players.tsv.gz` | Trimmed Reep player register (CC0), rebuilt by `scripts/trim_reep.py` |
 | `crates/hub-app` | egui app: Android `NativeActivity` (`android_main` in `src/lib.rs`, built with `cargo apk`) and desktop (`src/main.rs`) from one codebase |
 | `crates/hub-app/src/style.rs` | **Design tokens and shared widgets.** Screens take colours, type and components only from here |

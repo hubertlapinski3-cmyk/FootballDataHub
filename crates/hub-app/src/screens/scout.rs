@@ -79,6 +79,19 @@ impl App {
         }
     }
 
+    /// Opens a saved match. A report without the desktop boards is built again when its packet is on this device;
+    /// otherwise it opens as it is, with the phone boards.
+    pub fn open_saved(&mut self, ctx: &egui::Context, i: usize) {
+        let s = &self.lib.entries[i].s;
+        if !s.wide_boards && !self.build.lock().unwrap().running {
+            let m = self.data.catalog.as_ref().and_then(|c| c.leagues.iter().flat_map(|l| &l.matches).find(|m| m.id == s.id).cloned());
+            if let Some(m) = m.filter(|m| self.data.store.cached_packet(m).is_some()) {
+                return self.open_remote(ctx, &m);
+            }
+        }
+        self.push(Screen::Hub(i));
+    }
+
     /// Opens a catalog match: the saved report when it is fresh, otherwise builds it in the background
     /// from its packet and opens the hub when the boards are ready.
     pub fn open_remote(&mut self, ctx: &egui::Context, m: &CatalogMatch) {
@@ -86,7 +99,7 @@ impl App {
         let packet = self.data.store.cached_packet(m);
         let stamp = packet.as_deref().map(library::packet_stamp).unwrap_or_default();
         if let Some(i) = self.lib.entries.iter().position(|e| e.s.id == m.id) {
-            if !stamp.is_empty() && self.lib.entries[i].s.packet_stamp == stamp {
+            if !stamp.is_empty() && self.lib.entries[i].s.packet_stamp == stamp && self.lib.entries[i].s.wide_boards {
                 self.push(Screen::Hub(i));
                 return;
             }

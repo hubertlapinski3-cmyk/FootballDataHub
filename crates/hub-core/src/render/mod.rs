@@ -30,6 +30,10 @@ pub struct Board {
     /// JSON vector scene for native, interactive rendering in the app
     #[serde(skip)]
     pub scene: String,
+    /// The same board as it was drawn, 1600 px landscape, for a computer window (empty when `scene` is already the
+    /// only layout, as on the player cards)
+    #[serde(skip)]
+    pub wide_scene: String,
     /// Feeds whose events this board draws (empty when it has nothing to draw).
     #[serde(default)]
     pub sources: Vec<String>,
@@ -41,14 +45,16 @@ pub struct Board {
 impl Board {
     pub fn new(id: &str, title: &str, s: svg::Svg) -> Board {
         let how = s.how.clone();
-        // phone layout: pitch-and-panel boards are recomposed into one portrait column
+        // phone layout: pitch-and-panel boards are recomposed into one portrait column; a computer window
+        // draws the landscape original
         let portrait = portrait::reflow(&s.scene);
         let (w, h) = match &portrait {
             Some(p) => (p.w as f64, p.h as f64),
             None => (s.w, s.h),
         };
         let scene = serde_json::to_string(portrait.as_ref().unwrap_or(&s.scene)).unwrap_or_default();
-        Board { id: id.to_string(), title: title.to_string(), section: section_of(id).into(), how, width: w, height: h, svg: s.finish(crate::theme::BG), scene, sources: vec![], empty: false }
+        let wide_scene = if portrait.is_some() { serde_json::to_string(&s.scene).unwrap_or_default() } else { String::new() };
+        Board { id: id.to_string(), title: title.to_string(), section: section_of(id).into(), how, width: w, height: h, svg: s.finish(crate::theme::BG), scene, wide_scene, sources: vec![], empty: false }
     }
 }
 

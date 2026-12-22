@@ -305,3 +305,54 @@ fn every_screen_renders_at_macbook_window_sizes_and_picks_the_right_class() {
         }
     }
 }
+
+/// A report saved before the desktop boards existed is built again when it is opened, from the packet on the device.
+#[test]
+fn a_saved_report_without_desktop_boards_is_built_again_on_open() {
+    let (mut app, ctx) = app_with_fixture("wide");
+    let packet = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout/sample_packet.json.gz");
+    let mut m = app.data.catalog.clone().unwrap().leagues[0].matches[0].clone();
+    // the catalog row names the match the packet holds
+    m.id = read_packet(&packet).unwrap().id;
+    let cat = std::sync::Arc::make_mut(app.data.catalog.as_mut().unwrap());
+    cat.leagues[0].matches[0].id = m.id.clone();
+    let dst = app.root.join("catalog").join(&m.url);
+    std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+    std::fs::copy(&packet, &dst).unwrap();
+    let wait = |app: &mut App| {
+        for _ in 0..1200 {
+            if !app.build.lock().unwrap().running {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        run(app, &ctx, 1512.0, 3);
+    };
+    app.open_remote(&ctx, &m);
+    wait(&mut app);
+    assert_eq!(app.screen(), Screen::Hub(0));
+    assert!(app.lib.entries[0].s.wide_boards);
+    // turn it into a report of the old kind
+    let dir = app.lib.entries[0].dir.clone();
+    let text = std::fs::read_to_string(dir.join("summary.json")).unwrap();
+    std::fs::write(dir.join("summary.json"), text.replace("\"wide_boards\":true", "\"wide_boards\":false")).unwrap();
+    let board = dir.join("boards/20_match_statistics.wide.scene.json");
+    std::fs::remove_file(&board).unwrap();
+    app.lib.reload();
+    app.stack = vec![Screen::Home];
+    app.open_saved(&ctx, 0);
+    assert!(matches!(app.screen(), Screen::Opening(_)), "it is built first");
+    wait(&mut app);
+    assert_eq!(app.screen(), Screen::Hub(0));
+    assert!(board.exists() && app.lib.entries[0].s.wide_boards);
+    // now it opens at once, and without its packet an old report still opens as it is
+    app.stack = vec![Screen::Home];
+    app.open_saved(&ctx, 0);
+    assert_eq!(app.screen(), Screen::Hub(0));
+    std::fs::write(dir.join("summary.json"), text.replace("\"wide_boards\":true", "\"wide_boards\":false")).unwrap();
+    std::fs::remove_file(&dst).unwrap();
+    app.lib.reload();
+    app.stack = vec![Screen::Home];
+    app.open_saved(&ctx, 0);
+    assert_eq!(app.screen(), Screen::Hub(0));
+}
