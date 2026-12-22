@@ -1,4 +1,4 @@
-//! Board viewer touch physics: fling inertia, eased zoom and press-and-hold scrubbing.
+//! Board viewer physics: mouse-wheel scrolling, fling inertia, eased zoom and press-and-hold scrubbing.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
 use hub_app::{App, Screen};
@@ -7,10 +7,14 @@ struct Rig {
     ctx: egui::Context,
     app: App,
     t: f64,
+    size: egui::Vec2,
 }
 
 impl Rig {
     fn new() -> Rig {
+        Rig::open(egui::vec2(412.0, 915.0), "07_shot_map_home")
+    }
+    fn open(size: egui::Vec2, board: &str) -> Rig {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!("datahub_physics_{}_{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -19,14 +23,14 @@ impl Rig {
         app.prefs.onboarded = true;
         hub_app::library::build_match(&dir, hub_app::library::Source::Sample, false, None, None, Default::default()).unwrap();
         app.lib.reload();
-        app.stack = vec![Screen::Home, Screen::Hub(0), Screen::Viewer { m: 0, board: "07_shot_map_home".into() }];
-        let mut r = Rig { ctx, app, t: 10.0 };
+        app.stack = vec![Screen::Home, Screen::Hub(0), Screen::Viewer { m: 0, board: board.into() }];
+        let mut r = Rig { ctx, app, t: 10.0, size };
         r.frames(4, vec![]);
         r
     }
     fn frame(&mut self, events: Vec<Event>) {
         self.t += 1.0 / 60.0;
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(412.0, 915.0))), time: Some(self.t), events, ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.t), events, ..Default::default() };
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(input, |ui| app.frame(ui));
         out.textures_delta.clear();
@@ -35,6 +39,12 @@ impl Rig {
         for i in 0..n {
             self.frame(if i == 0 { events.clone() } else { vec![] });
         }
+    }
+    /// Turn the mouse wheel over `p`; negative `dy` scrolls down the page.
+    fn wheel(&mut self, p: Pos2, dy: f32, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, dy), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown }]);
+        self.frames(30, vec![]);
     }
     fn press(&mut self, p: Pos2) {
         self.frame(vec![Event::PointerMoved(p)]);
@@ -100,4 +110,37 @@ fn holding_a_finger_still_starts_scrubbing_and_release_ends_it() {
     r.release(Pos2::new(200.0, 300.0));
     r.frames(2, vec![]);
     assert!(!r.app.viewer.scrubbing);
+}
+
+#[test]
+fn the_mouse_wheel_scrolls_a_tall_board_to_its_end_and_back() {
+    // a maximised window on a 2560 x 1440 monitor, in points
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    let p = Pos2::new(900.0, 500.0);
+    let top = r.app.viewer.pan.y;
+    assert!(top > 100.0, "the board is taller than the window and opens at its top: {top}");
+    r.wheel(p, -120.0, Modifiers::NONE);
+    let y = r.app.viewer.pan.y;
+    assert!((top - y - 120.0).abs() < 1.0, "the board follows the wheel: {top} -> {y}");
+    r.wheel(p, -20000.0, Modifiers::NONE);
+    assert!((r.app.viewer.pan.y + top).abs() < 1.0, "stops at the bottom edge: {}", r.app.viewer.pan.y);
+    r.wheel(p, 20000.0, Modifiers::NONE);
+    assert!((r.app.viewer.pan.y - top).abs() < 1.0, "and at the top edge: {}", r.app.viewer.pan.y);
+    assert!((r.app.viewer.zoom - 1.0).abs() < 1e-4, "a plain wheel does not zoom");
+}
+
+#[test]
+fn the_wheel_leaves_the_board_alone_under_the_export_sheet() {
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    r.app.viewer.show_export = true;
+    let top = r.app.viewer.pan.y;
+    r.wheel(Pos2::new(900.0, 500.0), -300.0, Modifiers::NONE);
+    assert_eq!(r.app.viewer.pan.y, top);
+}
+
+#[test]
+fn ctrl_and_the_wheel_still_zoom() {
+    let mut r = Rig::open(egui::vec2(1706.0, 918.0), "20_match_statistics");
+    r.wheel(Pos2::new(900.0, 500.0), 120.0, Modifiers::COMMAND);
+    assert!(r.app.viewer.zoom > 1.05, "zoomed in: {}", r.app.viewer.zoom);
 }

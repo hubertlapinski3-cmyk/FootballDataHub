@@ -160,6 +160,17 @@ impl App {
                 self.viewer.pan_vel = Vec2::ZERO;
             }
         }
+        // mouse wheel / two-finger trackpad: moves a board taller than the canvas (ctrl + wheel zooms, above).
+        // The clamp below stops it at the edges. An open sheet covers the board, so the wheel is not for it.
+        let sheet_open = self.viewer.show_export || (self.viewer.show_manifest && !docked);
+        if resp.contains_pointer() && !sheet_open {
+            let d = ui.input(|i| i.smooth_scroll_delta());
+            if d != Vec2::ZERO {
+                self.viewer.pan += d;
+                self.viewer.target_zoom = None;
+                self.viewer.pan_vel = Vec2::ZERO;
+            }
+        }
         // double tap: ease in at the tapped point, or back out
         if resp.double_clicked() {
             if self.viewer.zoom > 1.01 {
@@ -342,7 +353,7 @@ impl App {
             if !how.is_empty() {
                 ui.label(RichText::new("How to read").font(bold(12.0)).color(TEXT_SECONDARY));
                 ui.label(RichText::new(how).font(body(15.0)).color(TEXT_PRIMARY));
-                ui.label(RichText::new(if docked { "Scroll to zoom · click a mark for details" } else { "Pinch to zoom · tap a mark for details" }).font(body(12.0)).color(TEXT_MUTED));
+                ui.label(RichText::new(if docked { if cfg!(target_os = "macos") { "Scroll to move · Cmd + scroll to zoom · click a mark for details" } else { "Scroll to move · Ctrl + scroll to zoom · click a mark for details" } } else { "Pinch to zoom · tap a mark for details" }).font(body(12.0)).color(TEXT_MUTED));
                 ui.add_space(8.0);
             }
             row(ui, "board", v["board"].as_str().unwrap_or(board).to_string());
