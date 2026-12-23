@@ -124,7 +124,7 @@ export class Show {
     if (!f) {
       const p = playerOf(this.input, id), t = this.input.match[p.side], lk = p.look ?? {};
       const hero = this.input.recap.player_of_match.player === id || this.input.recap.key_actions.some((k) => k.player === id || k.assist === id || this.plays[k.id]?.keeper === id);
-      f = new Figure({ id, name: shortName(p), number: p.number, gk: p.pos === "GK", kit: p.pos === "GK" ? t.keeper : t.kit, hair: lk.hair, hairColor: lk.hairColor, facial: lk.facial, beard: lk.beard, glasses: lk.glasses, skin: lk.skin, hero });
+      f = new Figure({ id, name: shortName(p), number: p.number, gk: p.pos === "GK", kit: p.pos === "GK" ? t.keeper : t.kit, ...lk, hero });
       this.figs.set(id, f);
       this.figBox.add(f.group);
     }
@@ -566,6 +566,17 @@ export class Show {
     let i = 0;
     while (i < s.length - 1 && T >= s[i + 1].start - 1e-6) i++;
     return { seg: s[i], u: T - s[i].start };
+  }
+  /** up to six players side by side in close-up, to check their looks (the Lineup composition) */
+  lineup(ids: string[], frame: number) {
+    setMood({ ...NIGHT, keyI: 1.9, dir: [0.35, 0.62, 0.75], groundI: 0.2 });
+    U.uTime.value = 1;
+    this.clear();
+    this.ball.group.visible = false;
+    ids.forEach((id, i) => this.put(id, (i - (ids.length - 1) / 2) * 0.82, 0, 0, 0, P.lift(0), FACES.calm, 1));
+    const cam: Cam = { pos: [0, 1.5, 5.2], look: [0, 1.05, 0], fov: 30 };
+    aim(this.cam, cam);
+    this.r.render(this.stage, this.cam, { focus: 5.2, blur: 6, bloom: 0.6 }, new THREE.Vector3(), 6, frame);
   }
   draw(T: number, frame: number): Shot {
     const { seg, u } = this.segAt(T);

@@ -33,3 +33,19 @@ export const Stage: React.FC<{ input: RecapInput; T: number; frame: number; onIn
   }, [frame, input, width, height]);
   return <canvas ref={ref} width={width} height={height} style={{ position: "absolute", inset: 0, width, height }} />;
 };
+/** one picture of the show per frame, for sheets rather than the video */
+export const useStill = (input: RecapInput, draw: (s: Show) => void, frame: number, ready: boolean) => {
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  const show = React.useRef<Show | null>(null);
+  const { width, height } = useVideoConfig();
+  React.useLayoutEffect(() => {
+    if (!ready) return;
+    const h = delayRender(`still ${frame}`);
+    if (!show.current) show.current = new Show(ref.current!, width, height, input);
+    draw(show.current);
+    const g = show.current.r.gl.getContext();
+    g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
+    continueRender(h);
+  }, [frame, input, width, height, ready]);
+  return ref;
+};

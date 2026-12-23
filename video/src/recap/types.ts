@@ -56,8 +56,29 @@ export type Kit = {
 };
 export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
 
-/** puppet look: anything the 2D rig accepts (hair, hairColor, facial, glasses, hat) on top of the team kit */
-export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string; /** skin tone; without it every player gets the same toy tone */ skin?: string; /** 0 to 1, how full the beard is */ beard?: number };
+/** What a player looks like. The older flat puppets only read hair, hairColor, facial, glasses and hat. */
+export type Look = {
+  /** a haircut from stage/head.ts: none, buzz, fade, short, side, quiff, curltop, curly, afro, long, longcurly, bun, locs, cornrows, mohawk, sides */
+  hair?: string;
+  hairColor?: string;
+  /** dyed ends */
+  hairTips?: string;
+  facial?: string;
+  /** 0 to 1, how full the beard is; used when beardStyle is not given */
+  beard?: number;
+  /** none, stubble, short, goatee, moustache or full */
+  beardStyle?: string;
+  /** eyebrow thickness, 1 is normal */
+  brows?: number;
+  /** round, square, slim or long */
+  face?: string;
+  /** colour of a headband */
+  headband?: string;
+  glasses?: boolean;
+  hat?: string;
+  /** skin tone; without it every player gets the same toy tone */
+  skin?: string;
+};
 
 export type Player = {
   id: string;

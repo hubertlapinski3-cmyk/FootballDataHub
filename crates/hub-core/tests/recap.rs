@@ -89,4 +89,15 @@ fn portraits_change_the_figure_only_when_the_match_is_safe() {
         assert_eq!(ps[i]["look"]["hair"], "long");
     }
     assert_eq!(matchhub::recap::add_portraits(&mut v, &dir.join("missing")), 0);
+
+    // a player with a hand-written look keeps his haircut and beard; only the skin tone comes from the photo
+    let index = serde_json::json!({ "version": 1, "players": { "68574": e("Nico Williams", "ok"), "17620": e("Other Cucurella", "ok") } });
+    std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+    let mut v = serde_json::json!({ "input": { "players": [p("p68574", "Nico Williams"), p("p17620", "Somebody Else")] } });
+    assert_eq!(matchhub::recap::add_portraits(&mut v, &dir), 1);
+    let ps = &v["input"]["players"];
+    assert_eq!((ps[0]["look"]["hair"].as_str(), ps[0]["look"]["skin"].as_str()), (Some("locs"), Some("#c99a7c")));
+    let mut old = serde_json::json!({ "input": { "players": [p("p68574", "Nico Williams"), p("p17620", "Somebody Else")] } });
+    assert_eq!((matchhub::recap::add_looks(&mut old), matchhub::recap::add_looks(&mut old)), (1, 0));
+    assert!(ps[0]["look"]["beard"].is_null() && ps[1]["look"]["hair"] == "long");
 }

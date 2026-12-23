@@ -8,6 +8,7 @@ import { canvasTexture, inkMat, mat, plain, solid } from "./light";
 import type { MatDef } from "./light";
 import { clamp, cone, ellipsoid, hash, lerp, sculpt, smax, smin, smooth } from "./sdf";
 import type { SDF, V } from "./sdf";
+import { FACES3D, HAIRS, beardSdf, bandSdf, hairSdf, headSdf } from "./head";
 import { I } from "./pose";
 import type { Pose } from "./pose";
 
@@ -100,56 +101,7 @@ const bodyGeo = (gk: boolean, h: number) => {
   return g;
 };
 
-// ------------------------------------------------------------------ head, hair, hands, boots
-const HR: V = [0.285, 0.295, 0.27];
-const skull = (() => {
-  const a = ellipsoid([0, 0.015, 0], HR), jaw = ellipsoid([0, -0.1, 0.02], [0.25, 0.2, 0.235]);
-  return (x: number, y: number, z: number) => smin(a(x, y, z), jaw(x, y, z), 0.09);
-})();
-const headSdf: SDF = (() => {
-  const nose = ellipsoid([0, -0.035, 0.275], [0.042, 0.036, 0.045]);
-  return (x, y, z) => {
-    const ax = Math.abs(x);
-    const ear = smax(ellipsoid([0.285, -0.02, -0.01], [0.045, 0.07, 0.05])(ax, y, z), -(Math.hypot(ax - 0.33, (y + 0.02) * 0.8, z - 0.03) - 0.028), 0.012);
-    return smin(smin(skull(x, y, z), ear, 0.02), nose(x, y, z), 0.022);
-  };
-})();
-const hairSdf = (kind: string): SDF | null => {
-  const shell = (o: number): SDF => (x, y, z) => skull(x, y, z) - o;
-  // the hairline: above the brow in front, over the ears, down to the nape
-  const line = (x: number, z: number, front: number, nape: number) => lerp(nape, front, smooth(-0.16, 0.17, z)) + (z > 0.05 ? Math.abs(x) * 0.12 : 0);
-  if (kind === "none") return null;
-  if (kind === "curly")
-    return (x, y, z) => {
-      const b = Math.sin(x * 41) * Math.sin(y * 41 + 1) * Math.sin(z * 41 + 2);
-      return smax(shell(0.062)(x, y - 0.02, z) - b * 0.022, line(x, z, 0.135, -0.13) - y, 0.03);
-    };
-  if (kind === "sides") return (x, y, z) => smax(smax(shell(0.02)(x, y, z), line(x, z, 0.2, -0.13) - y, 0.015), y - 0.11 + Math.max(0, z) * 0.3, 0.02);
-  const fringe = (x: number, y: number, z: number, side: boolean) => {
-    const w = side ? ellipsoid([-0.05, 0.27, 0.12], [0.27, 0.085, 0.2]) : ellipsoid([0, 0.265, 0.08], [0.24, 0.075, 0.22]);
-    return w(x * 0.97 + y * 0.12, y - (side ? x * 0.18 : 0), z);
-  };
-  const grooves = (x: number, z: number) => Math.sin(x * 46 + z * 14) * 0.005;
-  if (kind === "long")
-    return (x, y, z) => {
-      const cap = smax(shell(0.036)(x, y, z), line(x, z, 0.155, -0.35) - y, 0.02);
-      const back = ellipsoid([0, -0.13, -0.14], [0.27, 0.27, 0.16])(x, y, z);
-      return smin(smin(cap, back, 0.05), fringe(x, y, z, true), 0.03) + grooves(x, z);
-    };
-  if (kind === "bun")
-    return (x, y, z) => {
-      const cap = smax(shell(0.024)(x, y, z), line(x, z, 0.165, -0.14) - y, 0.02);
-      return smin(cap, ellipsoid([0, 0.27, -0.17], [0.105, 0.1, 0.105])(x, y, z), 0.025) + grooves(x, z) * 0.7;
-    };
-  const side = kind === "side";
-  // close to the head all round, a little height on top; a parting and a swept front for "side". Nothing overhangs the
-  // brow: a brim there reads as a cap
-  return (x, y, z) => {
-    const cap = smax(shell(0.03)(x, y, z), line(x, z, 0.142 + (side ? x * 0.16 : 0), -0.12) - y, 0.022);
-    const top = side ? ellipsoid([-0.035, 0.2, 0.03], [0.215, 0.135, 0.2])(x, y - x * 0.12, z) : ellipsoid([0, 0.19, 0.0], [0.205, 0.125, 0.21])(x, y, z);
-    return smin(cap, top, 0.07) + grooves(x, z) * (side ? 1.2 : 0.8);
-  };
-};
+// ------------------------------------------------------------------ hands, boots
 const handSdf = (glove: boolean): SDF => {
   const k = glove ? 1.42 : 1;
   const palm = ellipsoid([0, -0.045 * k, 0], [0.036 * k, 0.062 * k, 0.05 * k]);
@@ -167,14 +119,14 @@ const bootSdf: SDF = (() => {
 })();
 
 const FACE_GLSL = /* glsl */ `
-  uniform vec3 uSkin, uHair; uniform vec4 uEye, uMouth, uBrow; uniform float uBeard, uTache, uFlush, uGlasses;
+  uniform vec3 uSkin, uHair; uniform vec4 uEye, uMouth, uBrow; uniform float uBeard, uChin, uTache, uFlush, uGlasses, uBrowW;
   float seg(vec2 p, vec2 a, vec2 b, float r0, float r1) { vec2 d = b - a; float h = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0); return length(p - a - d * h) - mix(r0, r1, h); }
   float cov(float d) { float w = max(fwidth(d), 1e-5); return clamp(0.5 - d / w, 0.0, 1.0); }
   void face(inout vec3 alb, inout float spec, inout float gloss, vec3 p) {
     if (p.z < 0.02) return;
     vec2 q = p.xy; float m = abs(q.x);
     // beard and shade under it
-    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + 0.055 - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); alb = mix(alb, uHair, cov(d) * 0.94 * uBeard); }
+    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + mix(0.085, 0.055, step(0.9, uBeard)) - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); if (uChin > 0.5) d = max(d, length((q - vec2(0.0, -0.215)) * vec2(1.0, 0.72)) - 0.078); alb = mix(alb, uHair, mix(smoothstep(0.018, -0.03, d), cov(d), step(0.8, uBeard)) * 0.94 * uBeard); }
     // cheeks
     alb = mix(alb, alb * vec3(1.12, 0.62, 0.55), (0.30 + uFlush * 0.35) * smoothstep(0.075, 0.0, length((vec2(m, q.y) - vec2(0.165, -0.075)) * vec2(1.0, 1.25))));
     // eyes: x open 0..1, yz gaze, w happy arc 0..1
@@ -200,7 +152,7 @@ const FACE_GLSL = /* glsl */ `
     }
     // brows: x height, y angle (+ angry), z thickness, w asymmetry
     vec2 bi = vec2(0.045, 0.128 + uBrow.x - uBrow.y * 0.035 + uBrow.w * 0.02 * sx), bo = vec2(0.158, 0.122 + uBrow.x + uBrow.y * 0.03 + uBrow.w * 0.02 * sx);
-    alb = mix(alb, uHair * 0.7, cov(seg(vec2(m, q.y), bi, bo, 0.0165 * uBrow.z, 0.0085 * uBrow.z)));
+    alb = mix(alb, uHair * 0.7, cov(seg(vec2(m, q.y), bi, bo, 0.0165 * uBrow.z * uBrowW, 0.0085 * uBrow.z * uBrowW)));
     // mouth: x open, y half width, z curve (+ smile), w teeth clenched
     vec2 c = vec2(q.x, q.y + 0.128); float w = uMouth.y;
     float bend = uMouth.z * (c.x * c.x / (w * w) - 0.5) * w * 0.55; float my = c.y - bend;
@@ -221,7 +173,7 @@ const FACE_GLSL = /* glsl */ `
 
 /** toy skin: one warm tone for everybody unless the data gives one, so no player's looks are guessed from a name */
 export const TOY_SKIN = "#e3a878";
-export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; beard?: number; glasses?: boolean; skin?: string; hero?: boolean };
+export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; hairTips?: string; beard?: number; beardStyle?: string; brows?: number; face?: string; headband?: string; glasses?: boolean; skin?: string; hero?: boolean };
 export type Face = { eye: [number, number, number, number]; mouth: [number, number, number, number]; brow: [number, number, number, number]; flush?: number };
 export const FACES: Record<string, Face> = {
   calm: { eye: [0.92, 0, 0, 0], mouth: [0, 0.05, 0.35, 0], brow: [0, 0, 1, 0] },
@@ -380,16 +332,33 @@ export class Figure {
     skinned(new THREE.ShaderMaterial({ vertexShader: "#include <common>\n#include <skinning_pars_vertex>\nvoid main(){ vec3 transformed = position; vec3 objectNormal = normal;\n#include <skinbase_vertex>\n#include <skinning_vertex>\n gl_Position = projectionMatrix * viewMatrix * vec4(transformed, 1.0); }", fragmentShader: "precision highp float; void main(){ gl_FragColor = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }", side: THREE.DoubleSide }), 1);
     this.faceU = { uEye: { value: new THREE.Vector4(1, 0, 0, 0) }, uMouth: { value: new THREE.Vector4(0, 0.05, 0.3, 0) }, uBrow: { value: new THREE.Vector4(0, 0, 1, 0) }, uFlush: { value: 0 } };
     const hairC = new THREE.Color(spec.hairColor ?? "#3a2a1c");
+    // the beard is painted on the skin; a full one is sculpted as well
+    const style = spec.beardStyle ?? (spec.facial === "moustache" ? "moustache" : (spec.beard ?? (spec.facial ? 1 : 0)) > 0.8 ? "full" : (spec.beard ?? 0) > 0 ? "short" : "none");
+    const paint = { none: 0, moustache: 0, stubble: 0.3, short: 0.68, goatee: 0.85, full: 1 }[style] ?? 0;
+    const shape = FACES3D[spec.face ?? "round"] ? spec.face ?? "round" : "round";
     const fd: MatDef = {
       key: "head" + spec.id,
-      uniforms: { ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uBeard: { value: spec.beard ?? (spec.facial === "big" || spec.facial === "beard" ? 1 : 0) }, uTache: { value: spec.facial && spec.facial !== "beard" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 } },
+      uniforms: {
+        ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uBeard: { value: paint }, uChin: { value: style === "goatee" ? 1 : 0 },
+        uTache: { value: style === "moustache" || style === "goatee" || style === "full" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 }, uBrowW: { value: clamp(spec.brows ?? 1, 0.6, 1.7) },
+      },
       pars: FACE_GLSL,
       surf: "alb = uSkin; spec = 0.16; gloss = 22.0; rim = 0.8; ao = mix(0.6, 1.0, smoothstep(-0.32, -0.12, vP.y)); face(alb, spec, gloss, vP);",
     };
-    const box: V = [0.42, 0.42, 0.42];
-    solid(this.head, sculpt(`head${h}`, headSdf, [-0.36, -0.36, -0.34], [0.36, 0.36, 0.36], h * 0.95), fd, { ink: true });
-    const hs = hairSdf(spec.hair ?? "short");
-    if (hs) solid(this.head, sculpt(`hair${spec.hair}${h}`, hs, [-box[0], -0.45, -box[2]], box, h), { ...plain("#" + hairC.getHexString(), 0.22), surf: "alb = uC * (0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y)); spec = 0.22; gloss = 16.0; rim = 1.0;" }, { ink: true });
+    solid(this.head, sculpt(`head${shape}${h}`, headSdf(shape), [-0.36, -0.39, -0.34], [0.36, 0.36, 0.36], h * 0.95), fd, { ink: true });
+    const kind = HAIRS[spec.hair ?? "short"] ? spec.hair ?? "short" : "short", H = HAIRS[kind], hs = hairSdf(kind, shape);
+    if (hs) {
+      const tips = new THREE.Color(spec.hairTips ?? hairC);
+      solid(this.head, sculpt(`hair${kind}${shape}${h}`, hs, H.min, H.max, H.fine ? h * 0.8 : h), {
+        key: `hair${spec.id}`,
+        uniforms: { uC: { value: hairC }, uTips: { value: tips }, uSkin: { value: new THREE.Color(skin) } },
+        pars: "uniform vec3 uC, uTips, uSkin;",
+        // shaved sides let the skin through; dyed ends sit furthest from the scalp
+        surf: `alb = mix(uC, uTips, smoothstep(0.37, 0.39, length(vP - vec3(0.0, 0.02, 0.0)))); alb = mix(alb, uSkin, ${H.fade.toFixed(2)} * smoothstep(0.17, -0.02, vP.y)); alb *= 0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y); spec = 0.22; gloss = 16.0; rim = 1.0;`,
+      }, { ink: true });
+    }
+    if (style === "full") solid(this.head, sculpt(`beard${shape}${h}`, beardSdf(shape), [-0.36, -0.42, -0.12], [0.36, 0.08, 0.34], h * 0.8), plain("#" + hairC.getHexString(), 0.14), { ink: true });
+    if (spec.headband) solid(this.head, sculpt(`band${shape}${kind}${h}`, bandSdf(shape, H.min[0] < -0.45 ? 0.092 : 0.055), [-0.4, -0.02, -0.4], [0.4, 0.3, 0.4], h * 0.7), plain(spec.headband, 0.08), { ink: true });
     [0, 1].forEach((i) => {
       solid(this.hands[i], sculpt(`hand${spec.gk}`, handSdf(spec.gk), [-0.11, -0.19, -0.11], [0.11, 0.11, 0.15], 0.0125), spec.gk ? { ...plain("#f4f4f0"), surf: "alb = vP.y > -0.005 ? vec3(0.72, 0.95, 0.0) : uC; spec = 0.1;" } : plain(skin, 0.12), { ink: true });
       solid(this.boots[i], sculpt("boot", bootSdf, [-0.12, -0.12, -0.13], [0.12, 0.13, 0.25], 0.0125), { ...plain(["#f2f2ee", "#b8f400", "#ff5a36", "#22c1ff"][Math.floor(hash(this.seed) * 4)]), surf: "alb = vP.y < -0.06 ? vec3(0.05) : uC; alb = mix(alb, vec3(0.04), step(0.0, 0.012 - abs(vP.y + 0.018 + (vP.z - 0.05) * 0.5)) * step(abs(vP.x), 0.2) * step(0.03, abs(vP.x)) * step(vP.z, 0.1)); spec = 0.5; gloss = 50.0;" }, { ink: true });

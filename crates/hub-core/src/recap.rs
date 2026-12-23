@@ -510,7 +510,7 @@ pub fn input(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
             let st = a.player(p.id);
             let slot = st.map(|x| [r3(x.avg_x.clamp(3.0, 102.0)), r3(x.avg_y.clamp(3.0, 65.0))]).unwrap_or([52.5, 34.0]);
             let on = [p.on_t / 60.0, p.off_t.map(|t| t / 60.0).unwrap_or(999.0)];
-            players.push(json!({ "id": pid(p.id), "name": p.name, "short": p.short, "number": p.shirt, "side": side_str(s), "pos": pos(p.role), "slot": slot, "on": [r3(on[0]), r3(on[1])], "look": look(p.id) }));
+            players.push(json!({ "id": pid(p.id), "name": p.name, "short": p.short, "number": p.shirt, "side": side_str(s), "pos": pos(p.role), "slot": slot, "on": [r3(on[0]), r3(on[1])], "look": known_look(p.id, &p.name).unwrap_or_else(|| look(p.id)) }));
         }
     }
     // ratings: total VAEP, at least 30 minutes; a brace within 0.15 of the top takes player of the match
@@ -628,7 +628,35 @@ pub fn write(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
     Ok(())
 }
 
-// ---------------------------------------------------------------- portraits
+// ---------------------------------------------------------------- looks and portraits
+fn words(s: &str) -> Vec<String> {
+    crate::reep::norm(s).split_whitespace().map(str::to_string).collect()
+}
+/// Same surname, so an id that another provider uses for somebody else never dresses the wrong player.
+fn same_player(ours: &str, theirs: &str) -> bool {
+    let theirs = words(theirs);
+    words(ours).last().is_some_and(|w| w.chars().count() >= 3 && theirs.contains(w))
+}
+/// The hand-written haircut, beard and face shape of a known player (`looks.json`).
+fn known_look(id: u64, name: &str) -> Option<Value> {
+    static LOOKS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("looks.json")).expect("looks.json"));
+    let e = &LOOKS["players"][id.to_string()];
+    same_player(name, e["name"].as_str()?).then(|| e["look"].clone())
+}
+
+/// Puts the hand-written looks on a recap input that was built before they existed. Returns how many players changed.
+pub fn add_looks(v: &mut Value) -> usize {
+    let Some(players) = v["input"]["players"].as_array_mut() else { return 0 };
+    let mut n = 0;
+    for p in players {
+        let known = p["id"].as_str().and_then(|i| i.trim_start_matches('p').parse().ok()).and_then(|i| known_look(i, p["name"].as_str().unwrap_or("")));
+        if let Some(k) = known.filter(|k| *k != p["look"]) {
+            p["look"] = k;
+            n += 1;
+        }
+    }
+    n
+}
 /// Adds what the portrait cache knows (`<data>/portraits/index.json`, one photo per WhoScored player id) to a recap
 /// input: hair, beard and skin tone for the cartoon figure, and the untouched photo for the flat name strips.
 /// Only a safe match with its file present counts, and the names must agree, because ids from another provider can
@@ -636,14 +664,12 @@ pub fn write(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
 pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
     let Some(index) = std::fs::read(dir.join("index.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return 0 };
     let Some(players) = v["input"]["players"].as_array_mut() else { return 0 };
-    let words = |s: &str| -> Vec<String> { crate::reep::norm(s).split_whitespace().map(str::to_string).collect() };
     let mut n = 0;
     for p in players {
         let id = p["id"].as_str().unwrap_or("").trim_start_matches('p').to_string();
         let e = &index["players"][&id];
         let (Some(file), Some(name)) = (e["file"].as_str(), e["name"].as_str()) else { continue };
-        let theirs = words(name);
-        let same = words(p["name"].as_str().unwrap_or("")).last().is_some_and(|w| w.chars().count() >= 3 && theirs.contains(w));
+        let same = same_player(p["name"].as_str().unwrap_or(""), name);
         // a bare file name: the index never points outside its own folder
         if e["status"] != "ok" || !same || file.contains(['/', '\\']) {
             continue;
@@ -658,12 +684,23 @@ pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
         if !p["look"].is_object() {
             p["look"] = json!({});
         }
+        // a hand-written look knows the haircut and beard better than a measurement of the photo; the skin tone is the photo's
+        let known = id.parse().ok().and_then(|i| known_look(i, p["name"].as_str().unwrap_or("")));
+        let by_hand = known.is_some();
+        if let Some(k) = known {
+            p["look"] = k;
+        }
         let look = &mut p["look"];
         look.as_object_mut().unwrap().remove("facial");
         for (from, to) in [("skin", "skin"), ("hair", "hairColor")] {
             if let Some(c) = l[from].as_str().filter(|c| c.len() == 7 && c.starts_with('#')) {
-                look[to] = json!(c);
+                if to == "skin" || !by_hand {
+                    look[to] = json!(c);
+                }
             }
+        }
+        if by_hand {
+            continue;
         }
         if let Some(cut) = l["cut"].as_str() {
             look["hair"] = json!(match cut { "bald" => "none", "full" => "curly", _ => "short" });

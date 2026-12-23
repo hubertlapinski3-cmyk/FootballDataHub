@@ -301,7 +301,7 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     // the portraits come in at render time, so a photo fetched after the match was built is used too
     let mut props = input.clone();
     if let Some(mut v) = std::fs::read(&input).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-        if matchhub::recap::add_portraits(&mut v, &root.join("portraits")) > 0 {
+        if matchhub::recap::add_looks(&mut v) + matchhub::recap::add_portraits(&mut v, &root.join("portraits")) > 0 {
             props = dir.join("recap_props.json");
             std::fs::write(&props, v.to_string()).map_err(|e| e.to_string())?;
         }
