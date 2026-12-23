@@ -51,14 +51,14 @@ export const Scorebug: React.FC<{ fmt: Fmt; home: Team; away: Team; score: [numb
 const lower = (fmt: Fmt): React.CSSProperties => (fmt.vertical ? { left: fmt.safe.left, right: fmt.safe.right, bottom: fmt.safe.bottom + 24 * fmt.k } : { left: fmt.safe.left, bottom: fmt.safe.bottom + 6 * fmt.k, width: fmt.w * 0.5 });
 
 /** the story in one line: a small lime label, a sentence, an optional quiet line, optional figures */
-export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; label?: string; title: string; sub?: string; chips?: Array<[string, string]>; color?: string; photo?: string; credit?: string }> = ({ fmt, u, at = 0.12, out, label, title, sub, chips, color = LIME, photo, credit }) => {
+export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; label?: string; title: string; sub?: string; chips?: Array<[string, string]>; color?: string; photo?: string; credit?: string; /** under the score instead of at the foot, to leave the board free */ high?: boolean }> = ({ fmt, u, high, at = 0.12, out, label, title, sub, chips, color = LIME, photo, credit }) => {
   const a = u - at;
   if (a < 0 || u > out + 0.2) return null;
-  const k = fmt.k * (fmt.vertical ? 1 : 1.1);
+  const k = fmt.k * (fmt.vertical ? (high ? 0.82 : 1) : 1.1);
   const inn = ease(a / 0.32), gone = cl((u - out) / 0.2);
   const long = title.length > 34;
   return (
-    <div style={abs({ ...lower(fmt), opacity: 1 - gone, transform: `translateX(${gone * -30 * k}px)` })}>
+    <div style={abs({ ...(high && fmt.vertical ? { left: fmt.safe.left, right: fmt.safe.left, top: fmt.safe.top + 92 * fmt.k } : lower(fmt)), opacity: 1 - gone, transform: `translateX(${gone * -30 * k}px)` })}>
       {label ? (
         <div style={{ display: "inline-block", background: LIME, color: INK, font: `700 ${30 * k}px ${TEXT}`, borderRadius: 26 * k, padding: `${9 * k}px ${22 * k}px`, marginBottom: 14 * k, transform: `scale(${spring(a * 1.4)})`, transformOrigin: "0 50%" }}>{label}</div>
       ) : null}
@@ -145,8 +145,8 @@ export const Wipe: React.FC<{ fmt: Fmt; x: number; colors: [string, string] }> =
   );
 };
 
-export const Reconstructed: React.FC<{ fmt: Fmt }> = ({ fmt }) => (
-  <div style={abs({ ...(fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 34 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${34 * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
+export const Reconstructed: React.FC<{ fmt: Fmt; /** above the board, beside the label, off the players */ high?: boolean }> = ({ fmt, high }) => (
+  <div style={abs({ ...(high && fmt.vertical ? { right: fmt.safe.left, top: fmt.safe.top + 96 * fmt.k } : fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 34 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${(high && fmt.vertical ? 28 : 34) * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
 );
 
 export const HookTitle: React.FC<{ fmt: Fmt; u: number; out: number; slug: string; home: Team; away: Team; score: [number, number]; headline: string }> = ({ fmt, u, out, slug, home, away, score, headline }) => {

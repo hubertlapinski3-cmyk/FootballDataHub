@@ -5,10 +5,10 @@ import type { RecapInput } from "../recap/types";
 import { LAMP } from "../stage/board";
 import { setMood, U } from "../stage/light";
 import { w2 } from "../stage/play";
-import { aim, alive, fit, mixV, Show } from "../stage/show";
+import { aim, alive, fit, project, Show } from "../stage/show";
 import type { Cam, Must, Shot } from "../stage/show";
 import type { V3 } from "../stage/play";
-import { clamp, lerp, smooth } from "../stage/sdf";
+import { clamp, smooth } from "../stage/sdf";
 import { HW, NIGHT, Trail } from "../stage/world";
 import { createdTimeline, makeCreated, trackOf } from "./play";
 import type { CreatedLine, CreatedPlays } from "./play";
@@ -47,21 +47,44 @@ export class CreatedShow extends Show {
     return [on];
   }
 
+  private view: Cam | null = null;
+  /** one still view from above that holds every player, the ball and the goal for the whole move */
+  private above(dur: number): Cam {
+    if (this.view) return this.view;
+    const c = this.input.created!, V = this.vertical;
+    let x0 = 0, x1 = 54, z0 = 99, z1 = -99;
+    for (let t = 0; t <= dur; t += 0.2) {
+      const q = c.ball[clamp(Math.round(t * c.fps), 0, c.ball.length - 1)];
+      for (const [x, z] of [w2([q[0], q[1]]), ...Object.values(this.track).map((p) => p(t))]) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z);
+        z1 = Math.max(z1, z);
+      }
+    }
+    const edge = [x0 - 3, x1 + 2].flatMap((x) => [z0 - 3, z1 + 3].map((z) => [x, 0, z] as V3));
+    const zone = V ? { x: 0.94, y0: -0.6, y1: 0.7 } : { x: 0.94, y0: -0.56, y1: 0.84 }, off: V3 = V ? [-44, 150, 0] : [0, 112, 74];
+    let look: V3 = [(x0 + x1) / 2, 0, (z0 + z1) / 2], fov = 40;
+    const cam = (): Cam => ({ pos: [look[0] + off[0], off[1], look[2] + off[2]], look, fov, up: (zone.y0 + zone.y1) / 2 });
+    // slide and zoom, never turn, until the corners just fill the free part of the picture
+    for (let k = 0; k < 14; k++) {
+      const q = edge.map((p) => project(cam(), p, this.w, this.h)), xs = q.map((p) => (p[0] / this.w) * 2 - 1), ys = q.map((p) => 1 - (p[1] / this.h) * 2);
+      const l = Math.min(...xs), r = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys), far = Math.tan((fov * Math.PI) / 360) * Math.hypot(...off);
+      const right = ((l + r) / 2) * far * (this.w / this.h), up = (hi + lo - zone.y0 - zone.y1) / 2 * far;
+      look = V ? [look[0] + up, 0, look[2] + right] : [look[0] + right, 0, look[2] - up];
+      fov = clamp((Math.atan(Math.tan((fov * Math.PI) / 360) * Math.max((r - l) / 2 / zone.x, (hi - lo) / (zone.y1 - zone.y0))) * 360) / Math.PI, 10, 75);
+    }
+    return (this.view = cam());
+  }
+
   private plan(u: number, T: number, dur: number): Shot {
     const c = this.input.created!, V = this.vertical, on = this.withBall(u)[0];
     const i = Math.min(c.ball.length - 1, Math.round(u * c.fps)), b = c.ball[i];
     const hot = (id: string) => (id === on ? 1 : 0);
-    this.boardAll(Object.keys(c.players).map((id) => ({ id, p: [this.track[id](u)[0] + 52.5, 34 - this.track[id](u)[1]] as [number, number], on: true })), () => 0, hot, 0);
+    this.boardAll(Object.keys(c.players).map((id) => ({ id, p: [this.track[id](u)[0] + 52.5, 34 - this.track[id](u)[1]] as [number, number], on: true })), () => 0, hot, 0, this.vertical ? 1 : 1.25);
     this.board.lines.value = 1;
-    const o = this.overview();
-    let x = 0, z = 0;
-    [0.1, 0.2, 0.4, 0.2, 0.1].forEach((k, j) => {
-      const q = c.ball[clamp(Math.round((u + (j - 2) * 0.4) * c.fps), 0, c.ball.length - 1)];
-      x += q[0] * k;
-      z += q[1] * k;
-    });
-    const f = this.follow([x, z]), k = smooth(0.2, 1.5, u) * 0.8;
-    const cam: Cam = { pos: mixV(o.pos, f.pos, k), look: mixV(o.look, f.look, k), fov: lerp(o.fov, f.fov, k) };
+    const still = this.above(dur);
+    const cam: Cam = { ...still, fov: still.fov * (1 + 0.05 * (1 - smooth(0, 1.2, u))) };
     const w = w2([b[0], b[1]]), h = b[2] * 2.2 + 1.5;
     // the puck covers the man: his ball lies at the edge of it, on the side he attacks
     const held = b[2] === 0 ? 1.9 : 0;

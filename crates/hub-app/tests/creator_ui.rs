@@ -27,9 +27,10 @@ impl Hand {
         }
         h
     }
-    fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+    fn frame(&mut self, mut events: Vec<Event>, modifiers: Modifiers) {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         self.time += 0.03;
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events, modifiers, ..Default::default() };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events, ..Default::default() };
         let app = &mut self.app;
         self.ctx.run_ui(input, |ui| app.frame(ui)).textures_delta.clear();
     }

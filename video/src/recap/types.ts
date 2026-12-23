@@ -158,6 +158,8 @@ export type RecapInput = {
   };
   players: Player[];
   actions: ActionRow[];
+  /** where a player is known to be although he did not touch the ball; same frame and clock as `actions` */
+  positions?: Array<{ player: string; period: number; t: number; x: number; y: number; side?: Side }>;
   recap: Recap;
   copy: Copy;
   /** voiceover in public/ (tools/tts.py writes it) and its word timings; without words, captions are estimated */

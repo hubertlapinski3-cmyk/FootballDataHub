@@ -430,7 +430,7 @@ export class Show {
   }
 
   // ---------------------------------------------------------------- the board
-  protected boardAll(list: Array<{ id: string; p: [number, number]; on?: boolean }>, drop: (i: number) => number, glow: (id: string) => number, dim: number) {
+  protected boardAll(list: Array<{ id: string; p: [number, number]; on?: boolean }>, drop: (i: number) => number, glow: (id: string) => number, dim: number, size = 1) {
     for (const p of this.board.pucks.values()) p.group.visible = false;
     list.forEach((q, i) => {
       let k = this.board.pucks.get(q.id);
@@ -448,32 +448,48 @@ export class Show {
       const g = glow(q.id);
       k.glow.value = g;
       k.dim.value = q.on ? 0 : dim;
-      k.group.scale.setScalar(1 + g * 0.14);
+      k.group.scale.setScalar(size * (1 + g * 0.14));
     });
   }
   protected overview(): Cam {
     return this.vertical ? { pos: [-128, 158, 0], look: [2, 0, 0], fov: 38 } : { pos: [0, 92, 98], look: [0, 0, 3], fov: 38 };
   }
-  protected follow(b: [number, number]): Cam {
-    const [x, z] = w2(b);
-    if (this.vertical) {
-      const lx = Math.min(x + 9, 27);
-      return { pos: [lx - 62, 60, z * 0.35], look: [lx, 0, z * 0.55], fov: 42 };
+  protected views = new Map<string, Cam>();
+  /** the board from above, framed on everywhere the 22 and the ball go in this move, clear of the caption */
+  protected whole(ka: KeyAction, plan: Plan, dur: number): Cam {
+    let c = this.views.get(ka.id);
+    if (!c) {
+      let x0 = 99, x1 = -99, z0 = 99, z1 = -99;
+      for (let t = 0; t <= dur; t += 0.25)
+        for (const q of [...boardAt(this.input, plan, t).map((m) => m.p), ballAt(plan, t)]) {
+          const [x, z] = w2([q[0], q[1]]);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+        }
+      // the goal they attack is always in the picture
+      x1 = Math.max(x1, 54);
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, V = this.vertical;
+      const edge = [x0 - 2.6, x1 + 2.6].flatMap((x) => [z0 - 2.6, z1 + 2.6].map((z) => [x, 0, z] as V3)), zone = V ? [0.96, -0.8, 0.5] : [0.95, -0.52, 0.8];
+      const cam: Cam = { pos: V ? [mx - 44, 150, 0] : [mx * 0.7, 118, mz + 62], look: [mx, 0, mz], fov: 40, up: (zone[1] + zone[2]) / 2 };
+      // aim and zoom until the four corners just fill the free part of the picture
+      for (let k = 0; k < 12; k++) {
+        const q = edge.map((p) => project(cam, p, this.w, this.h)), xs = q.map((p) => (p[0] / this.w) * 2 - 1), ys = q.map((p) => 1 - (p[1] / this.h) * 2);
+        const wide = Math.max(...xs) - Math.min(...xs), tall = Math.max(...ys) - Math.min(...ys), offX = (Math.max(...xs) + Math.min(...xs)) / 2, offY = (Math.max(...ys) + Math.min(...ys)) / 2 - cam.up!;
+        const far = Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1], cam.pos[2] - cam.look[2]), asp = this.w / this.h;
+        if (V) cam.pos = [cam.pos[0], cam.pos[1], cam.look[2] + offX * far * asp]; // straight above the middle, so the touchlines stand upright
+        cam.look = V ? [cam.look[0] + offY * far, 0, cam.look[2] + offX * far * asp] : [cam.look[0] + offX * far * asp, 0, cam.look[2] - offY * far];
+        cam.fov = clamp((Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.max(wide / (2 * zone[0]), tall / (zone[2] - zone[1]))) * 360) / Math.PI, 12, 75);
+      }
+      c = cam;
+      this.views.set(ka.id, c);
     }
-    return { pos: [x * 0.8 - 6, 38, z * 0.4 + 52], look: [x * 0.86, 0, z * 0.6], fov: 36 };
+    return c;
   }
   protected boardShot(ka: KeyAction, seg: Segment, u: number, T: number): Shot {
     const plan = this.plans[ka.id];
     const b = ballAt(plan, u);
-    let sx = 0, sy = 0;
-    [0.1, 0.2, 0.4, 0.2, 0.1].forEach((w, i) => {
-      const q = ballAt(plan, Math.min(u + (i - 2) * 0.3, seg.dur + 0.2));
-      sx += q[0] * w;
-      sy += q[1] * w;
-    });
-    const kin = smooth(-0.1, plan.lead + 0.35, u);
-    const o = this.overview(), f = this.follow([sx, sy]);
-    let cam: Cam = { pos: mixV(o.pos, f.pos, kin), look: mixV(o.look, f.look, kin), fov: lerp(o.fov, f.fov, kin) };
+    // one still view that holds all 22 for the whole move: nobody is ever cut off, so nobody comes or goes
+    let cam = this.whole(ka, plan, seg.dur);
+    cam = { ...cam, fov: cam.fov * (1 + 0.05 * (1 - smooth(0, 1.2, u))) };
     // the fall: over the last third of a second the lens drops toward the player who will finish it
     const fin = this.plays[ka.id];
     let fall = 0;
@@ -481,24 +497,21 @@ export class Show {
       const e = clamp((u - (seg.dur - 0.36)) / 0.36), k = (fall = e * e * e);
       const q = ballAt(plan, seg.dur), c = w2([q[0], q[1]]);
       const to: V3 = [c[0], 1, c[1]];
-      cam = { pos: mixV(cam.pos, add(to, [this.vertical ? -9 : -3, 9, this.vertical ? 0 : 8]), k), look: mixV(cam.look, to, Math.min(1, e * 1.3)), fov: cam.fov + 16 * k, roll: 10 * k };
+      cam = { pos: mixV(cam.pos, add(to, [this.vertical ? -9 : -3, 9, this.vertical ? 0 : 8]), k), look: mixV(cam.look, to, Math.min(1, e * 1.3)), fov: cam.fov + 16 * k, roll: 10 * k, up: (cam.up ?? 0) * (1 - k) };
     }
-    const glow = (id: string) => Math.max(0, ...(plan.keys[id] ?? []).map((k) => Math.max(0, 1 - Math.abs(u - k.t) / 0.45)));
-    this.boardAll(boardAt(this.input, plan, u), () => 0, glow, 1);
+    const men = boardAt(this.input, plan, u);
+    // how close the ball is to a man of this move, 1 at his feet: he glows for as long as he has it, runs with the ball included
+    const has = Object.fromEntries(men.map((m) => [m.id, plan.keys[m.id] ? 1 - smooth(1, 3.2, Math.hypot(m.p[0] - b[0], m.p[1] - b[1])) : 0]));
+    const near = Math.max(0, ...Object.values(has));
+    const glow = (id: string) => (has[id] === near ? near : 0);
+    this.boardAll(men, () => 0, glow, 0, 1.4);
     this.board.lines.value = 1;
-    // the caption lies over the lower left of the board: pucks that take no part slip away under it instead of being cut
-    aim(this.cam, cam);
-    const box = this.vertical ? [0.04, 0.9, 0.64, 0.775] : [0.03, 0.56, 0.76, 0.96], cap = smooth(0.1, 0.4, u) * (1 - smooth(seg.dur - 0.45, seg.dur - 0.2, u));
-    for (const [id, k] of this.board.pucks) {
-      if (!k.group.visible || plan.keys[id]) continue;
-      const q = project(cam, [k.group.position.x, 0, k.group.position.z], this.w, this.h), x = q[0] / this.w, y = q[1] / this.h;
-      const out = Math.max((box[0] - x) * 1.0, x - box[1], (box[2] - y) * 1.2, (y - box[3]) * 1.2);
-      k.group.scale.multiplyScalar(Math.max(0.001, 1 - cap * smooth(0.05, 0.0, out)));
-    }
     const w = w2([b[0], b[1]]);
     const h = b[2] * 2.2 + 1.5;
     this.board.ball.group.visible = true;
-    this.board.ball.group.position.set(w[0], h, w[1]);
+    // the ball lies just ahead of the man who has it, so it never hides his number and never gets lost on a white puck
+    this.board.ball.group.position.set(w[0] + 2.9 * near, h, w[1]);
+    this.board.ball.group.scale.setScalar(8.5);
     this.board.ball.group.rotation.set(u * 5, 0, -u * 7);
     const pts: THREE.Vector3[] = [];
     const t0 = plan.ball[0].t0;
@@ -517,7 +530,7 @@ export class Show {
         const p = boardAt(this.input, plan, u).find((q) => q.id === id);
         if (p) {
           const c = w2(p.p);
-          tag = { id, at: this.vertical ? [c[0] + 2.6, 1.5, c[1]] : [c[0], 1.5, c[1] - 2.6] };
+          tag = { id, at: this.vertical ? [c[0] + 5.6, 1.5, c[1]] : [c[0], 1.5, c[1] - 4.6] };
         }
       }
     }
@@ -540,6 +553,7 @@ export class Show {
     this.boardAll(list, fall, () => 0, 0);
     this.board.lines.value = smooth(0, 1.1, u);
     this.board.ball.group.visible = u > 1.2;
+    this.board.ball.group.scale.setScalar(6.2);
     this.board.ball.group.position.set(0, 1.0 + 12 * (1 - smooth(1.2, 1.5, u)), 0);
     this.board.line.mesh.visible = false;
     const o = this.overview(), k = smooth(0, 2.6, u);
