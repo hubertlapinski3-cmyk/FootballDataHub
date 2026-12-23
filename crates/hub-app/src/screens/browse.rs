@@ -1,5 +1,6 @@
 //! Onboarding, home, match list, match hub, report, players, compare, settings.
 
+use super::avatar_disc;
 use super::STEPS;
 use crate::library::{self, Source};
 use crate::screens::dot8;
@@ -536,24 +537,33 @@ impl App {
                     ps.sort_by(|a, b| b.minutes.partial_cmp(&a.minutes).unwrap());
                     for (k, p) in ps.into_iter().enumerate() {
                         let a = self.stagger(k);
+                        let face = self.face_tex(p.id, &p.name);
                         ui.set_opacity(1.0);
                         let r = glass().show(ui, |ui| {
                             ui.set_opacity(a);
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                let (rr, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                                ui.painter().circle_filled(rr.center(), 17.0, BG_HOVER);
-                                ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), TEXT_PRIMARY);
+                                let (rr, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+                                let q = ui.painter();
+                                if face.is_some() {
+                                    avatar_disc(q, rr.center(), 22.0, &p.name, face.as_ref(), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
+                                    let c = rr.right_bottom() - Vec2::splat(6.0);
+                                    q.circle(c, 9.0, BG_CONTROL, Stroke::new(1.0, BORDER_SUBTLE));
+                                    q.text(c, egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(10.0), TEXT_PRIMARY);
+                                } else {
+                                    q.circle_filled(rr.center(), 17.0, BG_HOVER);
+                                    q.text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), TEXT_PRIMARY);
+                                }
                                 // text column takes what is left after the value; on narrow screens the value moves under the text
                                 let v = p.vaep;
                                 let value = RichText::new(format!("{}{:.2}", if v >= 0.0 { "▲ +" } else { "▼ " }, v)).font(fig(19.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
                                 let reserve = 96.0 * text_scale_pct() as f32 / 100.0;
                                 let narrow = ui.available_width() - reserve < 170.0;
                                 let col_w = if narrow { ui.available_width() } else { ui.available_width() - reserve };
-                                ui.allocate_ui_with_layout(Vec2::new(col_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                                ui.allocate_ui_with_layout(Vec2::new(col_w, 40.0), Layout::top_down(Align::Min), |ui| {
                                     ui.set_max_width(col_w);
                                     ui.label(RichText::new(&p.name).font(semi(15.0)).color(TEXT_PRIMARY));
-                                    ui.label(RichText::new(format!("{} · {:.0} min · {} touches · {} shots", p.role, p.minutes, p.touches, p.shots)).font(body(12.0)).color(TEXT_SECONDARY));
+                                    ui.label(RichText::new(format!("{} · {:.0} min · {} touches · {} {}", p.role, p.minutes, p.touches, p.shots, if p.shots == 1 { "shot" } else { "shots" })).font(body(12.0)).color(TEXT_SECONDARY));
                                     if narrow {
                                         ui.label(value.clone());
                                     }
@@ -730,10 +740,13 @@ impl App {
     /// Teams compare: the two team pickers and the metric group chips.
     /// Names of the two sides of a comparison: text-primary, an 8px series dot (A left, B right) as the only
     /// colour beside the name, and the club crest when the sides are clubs. Team colours never colour text.
-    pub(crate) fn versus_header(&mut self, ui: &mut Ui, left: &str, right: &str, size: f32, crests: Option<(&str, &str)>) {
+    pub(crate) fn versus_header(&mut self, ui: &mut Ui, left: &str, right: &str, size: f32, marks: Marks) {
         let w = ui.available_width() - 28.0;
-        let cs = if crests.is_some() { size * 1.3 } else { 0.0 };
-        let extra = if crests.is_some() { cs + 6.0 } else { 0.0 };
+        let cs = match marks {
+            Marks::Clubs(..) => size * 1.3,
+            Marks::Players(..) => size * 2.8,
+        };
+        let extra = cs + 6.0;
         let width = |ui: &Ui, t: &str, k: f32| ui.painter().layout_no_wrap(t.to_string(), head(size * k), TEXT_PRIMARY).size().x;
         let total = width(ui, left, 1.0) + width(ui, right, 1.0) + 16.0 + 40.0 + 2.0 * extra;
         let k = if total > w { (w / total).clamp(0.55, 1.0) } else { 1.0 };
@@ -746,11 +759,19 @@ impl App {
         let ty = cy - p.layout_no_wrap("Ag".to_string(), head(size * k), TEXT_PRIMARY).size().y / 2.0;
         p.text(egui::pos2(rect.left() + 16.0 + extra, ty), egui::Align2::LEFT_TOP, left, head(size * k), TEXT_PRIMARY);
         p.text(egui::pos2(rect.right() - 16.0 - extra, ty), egui::Align2::RIGHT_TOP, right, head(size * k), TEXT_PRIMARY);
-        if let Some((cl, cr)) = crests {
-            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(rect.left() + 14.0, cy - cs / 2.0), Vec2::splat(cs))));
-            self.club_crest(&mut c, cl, cs);
-            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::pos2(rect.right() - 14.0 - cs, cy - cs / 2.0), Vec2::splat(cs))));
-            self.club_crest(&mut c, cr, cs);
+        let at = [rect.left() + 14.0 + cs / 2.0, rect.right() - 14.0 - cs / 2.0].map(|x| egui::pos2(x, cy));
+        match marks {
+            Marks::Clubs(l, r) => {
+                for (c, club) in at.into_iter().zip([l, r]) {
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_center_size(c, Vec2::splat(cs))));
+                    self.club_crest(&mut c, club, cs);
+                }
+            }
+            Marks::Players(l, r) => {
+                for (c, (id, name)) in at.into_iter().zip([l, r]) {
+                    self.avatar(ui, c, cs, id, name);
+                }
+            }
         }
     }
 
@@ -793,7 +814,7 @@ impl App {
                 let (tl, tr) = (&el.s.teams[l.1], &er.s.teams[r.1]);
                 ui.add_space(8.0);
                 ui.set_max_width(ui.available_width() - 26.0);
-                self.versus_header(ui, &tl.name, &tr.name, 22.0, Some((&el.s.teams[l.1].name, &er.s.teams[r.1].name)));
+                self.versus_header(ui, &tl.name, &tr.name, 22.0, Marks::Clubs(&el.s.teams[l.1].name, &er.s.teams[r.1].name));
                 ui.horizontal(|ui| {
                     result_badge(ui, tl.goals as u32, tr.goals as u32);
                     ui.add_space((ui.available_width() - 28.0 - 26.0).max(0.0));
@@ -966,7 +987,7 @@ impl App {
         let (cl, cr) = (series_a(), series_b());
         let (pl, pr) = (CmpP::new(&l), CmpP::new(&r));
         ui.add_space(8.0);
-        self.versus_header(ui, &pl.short, &pr.short, 20.0, None);
+        self.versus_header(ui, &pl.short, &pr.short, 20.0, Marks::Players(l.who(), r.who()));
         // radar: role percentiles of the season pool when there is a scouting index, else per 90 on a shared scale
         let (fa, fb, pct_mode) = match &ix {
             Some(ixr) => (pl.fractions(ixr), pr.fractions(ixr), true),
@@ -1068,6 +1089,7 @@ impl App {
                         section_title(ui, "League data", lt());
                         self.league_data_card(ui);
                         self.crest_card(ui);
+                        self.portrait_card(ui);
                         self.history_card(ui);
                         section_title(ui, "Personal use", lt());
                         card(lt()).show(ui, |ui| {
@@ -1374,6 +1396,22 @@ struct CmpPair {
     r: CmpSrc,
     pl: CmpP,
     pr: CmpP,
+}
+
+/// What stands beside the names of a comparison.
+pub(crate) enum Marks<'a> {
+    Clubs(&'a str, &'a str),
+    /// id and full name
+    Players((u64, &'a str), (u64, &'a str)),
+}
+
+impl CmpSrc {
+    fn who(&self) -> (u64, &str) {
+        match self {
+            CmpSrc::Match(_, p) => (p.id, &p.name),
+            CmpSrc::Scout(r) => (r.id, &r.name),
+        }
+    }
 }
 
 /// A player in Compare: from a built match, or a season line of the scouting index.

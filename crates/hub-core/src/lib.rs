@@ -15,6 +15,7 @@ pub mod leagues;
 pub mod ml;
 pub mod model;
 pub mod net;
+pub mod portraits;
 pub mod narrative;
 pub mod recap;
 pub mod reep;

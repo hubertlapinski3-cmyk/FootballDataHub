@@ -6,7 +6,7 @@
 //! steps are drawn from the match packet, which the data store still holds; when the packet is missing those
 //! elements are left out rather than faked.
 
-use super::{boards_by_section, one_line};
+use super::{avatar_disc, boards_by_section, one_line};
 use crate::library;
 use crate::style::*;
 use crate::{App, Screen};
@@ -593,7 +593,8 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
                     for p in row {
-                        if player_block(ui, p, cw, side_col(p.side)) {
+                        let face = self.face_tex(p.id, &p.name);
+                        if player_block(ui, p, cw, side_col(p.side), face.as_ref()) {
                             open = Some(p.id);
                         }
                     }
@@ -1034,7 +1035,7 @@ fn best_player(s: &library::Summary, side: usize) -> Option<&library::PlayerMeta
 }
 
 /// One player as a row that opens their card; true when it was clicked.
-fn player_block(ui: &mut Ui, p: &library::PlayerMeta, width: f32, col: Color32) -> bool {
+fn player_block(ui: &mut Ui, p: &library::PlayerMeta, width: f32, col: Color32, face: Option<&(egui::TextureHandle, f32)>) -> bool {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
@@ -1042,9 +1043,7 @@ fn player_block(ui: &mut Ui, p: &library::PlayerMeta, width: f32, col: Color32) 
     let q = ui.painter();
     q.rect_filled(r, CONTROL_RADIUS as f32, mix(BG_LIFT, BG_CONTROL, (t * 100.0) as u32));
     let c = egui::pos2(r.left() + 30.0, r.center().y);
-    q.circle(c, 18.0, BG_SIDEBAR, Stroke::new(1.5, col));
-    let initials: String = p.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
-    q.text(c, egui::Align2::CENTER_CENTER, initials.to_uppercase(), semi(12.0), col);
+    avatar_disc(q, c, 20.0, &p.name, face, Stroke::new(1.5, col), col);
     let mut bits: Vec<String> = Vec::new();
     for (n, one, many) in [(p.goals, "goal", "goals"), (p.shots, "shot", "shots")] {
         if n > 0 {

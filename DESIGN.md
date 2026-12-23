@@ -157,6 +157,10 @@ untouched: team colours, series and goal markers keep their hue. The board accen
 painter only, so no scene file, built match or board changes, and print/PDF export does not go through
 it and stays light. Legends double as layer toggles; colour is never the only channel.
 
+## Player portraits
+
+`<data>/portraits/<whoscored id>.<jpg|png>` with `index.json` (`matchhub::portraits`), fetched from Transfermarkt in the background, one request every two seconds, Dortmund first; robots.txt is followed and a refusal ends the run for the day. A player is matched by the Reep id register or by their exact name in their own club's squad, otherwise there is no picture: a wrong face is worse than none. Screens draw them through `App::avatar` / `avatar_disc`: the photograph unaltered, cut to a circle at the head, initials on a dark disc as the fallback. The 3D figures never wear a photograph; they take skin tone, hair colour, hair shape and beard (`Head::of`) and stay cartoons. The pictures are never committed. The recap videos read the same folder, so the field names of `index.json` are a contract.
+
 ## Club crests
 
 The app downloads Transfermarkt crests natively (`matchhub::crests::fetch_all`, one request per second) to `<data>/crests/<tm id>.png`; `scripts/fetch_crests.py` is only a CLI twin. `App::club_crest` draws the file on the silver plate, or the shield fallback on the same plate.

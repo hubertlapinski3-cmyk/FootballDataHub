@@ -4,7 +4,7 @@
 use super::one_line;
 use crate::library;
 use crate::replay::Play;
-use crate::stage3d::{Camera, Kit, Shot, View};
+use crate::stage3d::{Camera, Head, Kit, Shot, View};
 use crate::style::*;
 use crate::App;
 use egui::{Align, Color32, Layout, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
@@ -165,9 +165,12 @@ impl App {
                     let z = ui.input(|i| i.zoom_delta());
                     g.zoom = (g.zoom / z).clamp(0.45, 2.2);
                 }
+                // hair, beard and skin tone from the portraits on this device
+                let heads = play.actors.iter().map(|a| self.faces.find(a.id, &a.full).and_then(|p| p.look.as_ref()).map(Head::of).unwrap_or_default()).collect();
+                let g = &mut self.goal_play;
                 let cam = Camera::of(play, t, view, g.yaw, g.pitch, g.zoom);
                 p.rect_filled(r, CARD_RADIUS as f32, STAGE_FAR);
-                p.add(self.stage.paint(r, Shot::new(play, t, cam, kits), CARD_RADIUS as f32, 1.0));
+                p.add(self.stage.paint(r, Shot::new(play, t, cam, kits, heads), CARD_RADIUS as f32, 1.0));
                 if self.goal_play.names {
                     self.name_tags(ui, &p, r, play, t, |q, z| cam.project(r, [q[0], q[1], z]));
                 }

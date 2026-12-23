@@ -25,6 +25,8 @@ pub struct Step {
 
 #[derive(Clone, Debug)]
 pub struct Actor {
+    pub id: u64,
+    pub full: String,
     pub side: usize,
     pub shirt: u32,
     pub name: String,
@@ -471,7 +473,7 @@ fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::coll
                     }
                 })
                 .collect();
-            out.push(Actor { side: side.idx(), shirt: p.shirt, name: p.short.clone(), keeper, involved: mine.is_some(), pos, kicks: kicks.get(&id).cloned().unwrap_or_default(), dive: None });
+            out.push(Actor { id: p.id, full: p.name.clone(), side: side.idx(), shirt: p.shirt, name: p.short.clone(), keeper, involved: mine.is_some(), pos, kicks: kicks.get(&id).cloned().unwrap_or_default(), dive: None });
         }
     }
     out

@@ -7,11 +7,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 const CREST: &str = "crest|";
+const FACE: &str = "face|";
 
 /// What a worker makes: a board from its SVG at a scale, or a club crest from its image file.
 enum Kind {
     Board(f32),
     Crest,
+    Face,
 }
 
 struct Job {
@@ -51,6 +53,10 @@ impl Raster {
                     Kind::Board(scale) => std::fs::read_to_string(&job.path).map_err(|e| e.to_string()).and_then(|svg| {
                         matchhub::render::rasterize(&svg, scale).map_err(|e| e.to_string()).map(|(w, h, px)| ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &px))
                     }),
+                    Kind::Face => image::open(&job.path).map_err(|e| e.to_string()).map(|i| {
+                        let i = i.to_rgba8();
+                        ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i)
+                    }),
                     Kind::Crest => image::open(&job.path).map_err(|e| e.to_string()).map(|i| crate::screens::crest_image(&i.to_rgba8())),
                 };
                 let _ = rtx.send((job.key, r));
@@ -76,13 +82,27 @@ impl Raster {
     /// A crest and how far it has faded in (0 to 1), read and decoded off the interface thread. None while it
     /// loads and when there is no file; a missing file is asked for once, not on every frame.
     pub fn crest(&mut self, key: &str, path: impl FnOnce() -> PathBuf, now: f64) -> Option<(TextureHandle, f32)> {
+        self.small(key, path, now, Kind::Crest)
+    }
+
+    /// A player's portrait, whole; loads and fades in like a crest.
+    pub fn face(&mut self, id: u64, path: impl FnOnce() -> PathBuf, now: f64) -> Option<(TextureHandle, f32)> {
+        self.small(&format!("{FACE}{id}"), path, now, Kind::Face)
+    }
+
+    /// Forget the portraits that were not there, so files that arrived since are found.
+    pub fn forget_faces(&mut self) {
+        self.crests.retain(|k, t| t.is_some() || !k.starts_with(FACE));
+    }
+
+    fn small(&mut self, key: &str, path: impl FnOnce() -> PathBuf, now: f64, kind: Kind) -> Option<(TextureHandle, f32)> {
         if let Some(c) = self.crests.get(key) {
             return c.as_ref().map(|(t, at)| (t.clone(), ((now - at) / 0.15).clamp(0.0, 1.0) as f32));
         }
         let key = format!("{CREST}{key}");
         if !self.pending.contains(&key) {
             self.pending.insert(key.clone());
-            let _ = self.tx.send(Job { key, path: path(), kind: Kind::Crest });
+            let _ = self.tx.send(Job { key, path: path(), kind });
         }
         None
     }

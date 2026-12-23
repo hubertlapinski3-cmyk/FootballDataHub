@@ -468,7 +468,7 @@ impl App {
             let (Some(a), Some(b)) = (me.data.profile(&season, &l.0, &l.1, pv.idx()), me.data.profile(&season, &r.0, &r.1, pv.idx())) else { return };
             ui.add_space(8.0);
             ui.set_max_width(ui.available_width() - 6.0);
-            me.versus_header(ui, &l.1, &r.1, 22.0, Some((&l.1, &r.1)));
+            me.versus_header(ui, &l.1, &r.1, 22.0, super::browse::Marks::Clubs(&l.1, &r.1));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{} played · {} pts", a.mp, a.pts)).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space((ui.available_width() - 200.0).max(0.0));

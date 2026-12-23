@@ -158,6 +158,42 @@ pub struct Kit {
     pub keeper: Color32,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Cut {
+    Bald,
+    Short,
+    Full,
+}
+
+/// A figure's head: a cartoon in the colours of the player, never their photograph.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Head {
+    pub skin: Color32,
+    pub hair: Color32,
+    pub cut: Cut,
+    /// 0 clean-shaven to 1 full beard
+    pub beard: f32,
+}
+
+impl Default for Head {
+    fn default() -> Self {
+        Head { skin: style::STAGE_SKIN, hair: style::STAGE_HAIR, cut: Cut::Short, beard: 0.0 }
+    }
+}
+
+impl Head {
+    pub fn of(l: &matchhub::portraits::Look) -> Head {
+        let d = Head::default();
+        let col = |s: &str, or| Color32::from_hex(s).unwrap_or(or);
+        let cut = match l.cut.as_str() {
+            "bald" => Cut::Bald,
+            "full" => Cut::Full,
+            _ => Cut::Short,
+        };
+        Head { skin: col(&l.skin, d.skin), hair: col(&l.hair, d.hair), cut, beard: l.beard }
+    }
+}
+
 /// Players are drawn a little larger than life so they read from the stand.
 const SCALE: f32 = 1.22;
 
@@ -183,7 +219,7 @@ impl Rig<'_> {
 }
 
 /// Poses one player at `t` and adds their capsules.
-fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit) {
+fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &Head) {
     let p = a.at(t);
     let (q0, q1) = (a.at((t - 0.12).max(0.0)), a.at((t + 0.12).min(play.dur)));
     let v = [(q1[0] - q0[0]) / 0.24, (q1[1] - q0[1]) / 0.24];
@@ -220,8 +256,8 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit) {
 
     let shirt = rgb(if a.keeper { kit.keeper } else { kit.shirt });
     let shorts = rgb(if a.keeper { style::STAGE_KEEPER_SHORTS } else { kit.shorts });
-    let skin = rgb(style::STAGE_SKIN);
-    let hair = rgb(style::STAGE_HAIR);
+    let skin = rgb(face.skin);
+    let hair = rgb(face.hair);
     let boot = rgb(style::STAGE_BOOT);
     let lean = 0.16 * amp;
     for (s, side) in [(1.0f32, 0.0f32), (-1.0, std::f32::consts::PI)] {
@@ -261,11 +297,25 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit) {
     let head = rig.p(lean * 1.5 + 0.02, 0.0, 1.72);
     rig.cap(chest, 0.07, head, 0.07, skin);
     rig.cap(head, 0.17, head, 0.17, skin);
-    let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775);
-    rig.cap(crown, 0.168, crown, 0.168, hair);
+    match face.cut {
+        Cut::Bald => {}
+        Cut::Short => {
+            let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775);
+            rig.cap(crown, 0.168, crown, 0.168, hair);
+        }
+        Cut::Full => {
+            let (crown, nape) = (rig.p(lean * 1.5 - 0.035, 0.0, 1.8), rig.p(lean * 1.5 - 0.08, 0.0, 1.69));
+            rig.cap(crown, 0.18, nape, 0.155, hair);
+        }
+    }
+    if face.beard > 0.25 {
+        // stubble is halfway between skin and hair
+        let jaw = rig.p(lean * 1.5 + 0.062, 0.0, 1.632);
+        rig.cap(jaw, 0.118, jaw, 0.118, mix3(skin, hair, 0.35 + 0.6 * face.beard.min(1.0)));
+    }
     for s in [1.0, -1.0] {
         let e = rig.p(lean * 1.5 + 0.175, 0.065 * s, 1.735);
-        rig.cap(e, 0.024, e, 0.024, hair);
+        rig.cap(e, 0.024, e, 0.024, rgb(style::STAGE_HAIR));
     }
 }
 
@@ -308,11 +358,11 @@ fn goal_frames(out: &mut Vec<Cap>) {
 }
 
 /// The solid capsules and the glowing ones of a frame.
-fn frame_caps(play: &Play, t: f32, kits: &[Kit; 2]) -> (Vec<Cap>, Vec<Cap>) {
+fn frame_caps(play: &Play, t: f32, kits: &[Kit; 2], heads: &[Head]) -> (Vec<Cap>, Vec<Cap>) {
     let mut solid = Vec::with_capacity(560);
     goal_frames(&mut solid);
-    for a in &play.actors {
-        player(&mut solid, a, play, t, &kits[a.side]);
+    for (i, a) in play.actors.iter().enumerate() {
+        player(&mut solid, a, play, t, &kits[a.side], heads.get(i).unwrap_or(&Head::default()));
     }
     let b = play.ball_at(t);
     solid.push(Cap { a: b, ra: BALL_R, b, rb: BALL_R, col: rgb(style::STAGE_BALL), mode: 2.0, side: [0.0; 3], wide: 1.0 });
@@ -791,7 +841,7 @@ impl Gpu {
             gl.draw_arrays(glow::TRIANGLES, 0, self.panel_n[0]);
 
             // capsules: first their shadows on the grass (once per pixel, by stencil), then themselves
-            let (solid, glow_caps) = frame_caps(&s.play, s.t, &s.kits);
+            let (solid, glow_caps) = frame_caps(&s.play, s.t, &s.kits, &s.heads);
             gl.use_program(Some(self.cap));
             um(self.cap);
             u3(self.cap, "u_sun", sun);
@@ -880,17 +930,19 @@ pub struct Shot {
     pub kits: [Kit; 2],
     /// width over height of the card
     pub aspect: f32,
+    /// aligned with the players of the play
+    pub heads: Vec<Head>,
     /// where the ball pushes the net out, and how far
     pub net: [f32; 4],
 }
 
 impl Shot {
-    pub fn new(play: &Arc<Play>, t: f32, cam: Camera, kits: [Kit; 2]) -> Shot {
+    pub fn new(play: &Arc<Play>, t: f32, cam: Camera, kits: [Kit; 2], heads: Vec<Head>) -> Shot {
         let out = if play.side == 0 { 1.0 } else { -1.0 };
         let since = t - play.hit_t - 0.05;
         // the net springs out and swings back
         let push = if play.goal && since > 0.0 { 0.75 * (-since * 2.4).exp() * (since * 9.0).cos().abs().max(0.25) } else { 0.0 };
-        Shot { play: play.clone(), t, cam, kits, aspect: 16.0 / 9.0, net: [play.hit[0] + out * 1.6, play.hit[1], play.hit[2], out * push] }
+        Shot { play: play.clone(), t, cam, kits, heads, aspect: 16.0 / 9.0, net: [play.hit[0] + out * 1.6, play.hit[1], play.hit[2], out * push] }
     }
 }
 

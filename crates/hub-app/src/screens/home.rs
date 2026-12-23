@@ -1,7 +1,7 @@
 //! Home on a computer: the newest match up front, the last results, what comes next, the table and the
 //! players in form, each a click from its own screen. Building a match from a link is one quiet card.
 
-use super::{one_line, seg};
+use super::{avatar_disc, one_line, seg};
 use crate::style::*;
 use crate::{App, Screen};
 use egui::{Align, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
@@ -429,7 +429,10 @@ impl App {
                 let p = ui.painter().clone();
                 p.rect_filled(r.expand2(Vec2::new(8.0, 0.0)), 12.0, alpha(BG_CONTROL, (hv * 255.0) as u8));
                 let cr = Rect::from_center_size(egui::pos2(r.left() + 14.0, r.center().y), Vec2::splat(28.0));
-                self.club_crest_in(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), &pl.team, matchhub::crests::country_of_slug(&pl.league), 28.0);
+                match self.face_tex(pl.id, &pl.name) {
+                    Some(f) => avatar_disc(&p, cr.center(), 17.0, &pl.name, Some(&f), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY),
+                    None => self.club_crest_in(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), &pl.team, matchhub::crests::country_of_slug(&pl.league), 28.0),
+                }
                 let nw = w * 0.55 - 40.0;
                 let (a, b) = (one_line(ui, &pl.name, semi(13.0), TEXT_PRIMARY, nw), one_line(ui, &pl.team, body(12.0), TEXT_SECONDARY, nw));
                 let y = r.center().y - (a.size().y + b.size().y) / 2.0;

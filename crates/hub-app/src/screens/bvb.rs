@@ -389,8 +389,9 @@ impl App {
                 ui.painter().rect_filled(rect, PILL_RADIUS as f32, BG_HOVER);
             }
             let role = p.role.map(|r| r.label()).unwrap_or("–");
-            let g = trunc(ui, &p.name, semi(13.5), TEXT_PRIMARY, w - 190.0);
-            ui.painter().galley(egui::pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+            let g = trunc(ui, &p.name, semi(13.5), TEXT_PRIMARY, w - 234.0);
+            self.avatar(ui, egui::pos2(rect.left() + 30.0, rect.center().y), 36.0, p.id, &p.name);
+            ui.painter().galley(egui::pos2(rect.left() + 58.0, rect.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
             ui.painter().text(egui::pos2(rect.right() - 118.0, rect.center().y), egui::Align2::RIGHT_CENTER, format!("{role} · {:.0}'", p.minutes), body(12.0), TEXT_SECONDARY);
             ui.painter().text(egui::pos2(rect.right() - 14.0, rect.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}G · {:.1}xG", p.value("Goals"), p.value("xG")), semi(12.5), TEXT_PRIMARY);
             if resp.clicked() {

@@ -428,6 +428,19 @@ impl App {
         }
     }
 
+    /// A player's portrait, when there is one that is certainly theirs.
+    pub fn face_tex(&mut self, id: u64, name: &str) -> Option<(egui::TextureHandle, f32)> {
+        let dir = crate::portrait_fetch::dir(&self.root);
+        let path = matchhub::portraits::path(&dir, self.faces.find(id, name)?)?;
+        self.raster.face(id, || path, self.now)
+    }
+
+    /// The round mark of a player: their portrait, or their initials.
+    pub fn avatar(&mut self, ui: &Ui, c: egui::Pos2, size: f32, id: u64, name: &str) {
+        let face = self.face_tex(id, name);
+        avatar_disc(ui.painter(), c, size / 2.0, name, face.as_ref(), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
+    }
+
     /// Drop cached crest textures (after the crest folder changed).
     pub fn forget_crests(&mut self) {
         self.raster.forget_crests();
@@ -855,6 +868,26 @@ pub fn crest_plate(ui: &mut Ui, tex: &egui::TextureHandle, size: f32, opacity: f
     ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
     let inner = rect.shrink(size * CREST_INSET);
     ui.painter().image(tex.id(), inner, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT.gamma_multiply(opacity));
+}
+
+/// A portrait cut to a circle at the head, or the initials on a dark disc; `ring` goes around both.
+pub fn avatar_disc(p: &egui::Painter, c: egui::Pos2, r: f32, name: &str, face: Option<&(egui::TextureHandle, f32)>, ring: Stroke, col: Color32) {
+    let shown = face.map(|f| f.1).unwrap_or(0.0);
+    p.circle_filled(c, r, BG_SIDEBAR);
+    if shown < 1.0 {
+        let ini: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+        p.text(c, egui::Align2::CENTER_CENTER, ini.to_uppercase(), semi(r * 0.67), col.gamma_multiply(1.0 - shown));
+    }
+    if let Some((t, a)) = face {
+        // portraits are upright: the square under the top edge holds the head
+        let [w, h] = t.size();
+        let k = (w as f32 / h.max(1) as f32).min(1.0);
+        let top = (1.0 - k) * 0.25;
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + k));
+        let sq = egui::Rect::from_center_size(c, Vec2::splat(r * 2.0));
+        p.add(egui::epaint::RectShape::filled(sq, r, NO_TINT.gamma_multiply(*a)).with_texture(t.id(), uv));
+    }
+    p.circle_stroke(c, r, ring);
 }
 
 /// Fallback club mark: a charcoal shield with the club's initials on the silver crest plate.

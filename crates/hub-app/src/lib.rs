@@ -3,6 +3,7 @@
 
 pub mod android_bridge;
 pub mod crest_fetch;
+pub mod portrait_fetch;
 pub mod recap_video;
 pub mod data;
 pub mod history_fetch;
@@ -87,9 +88,16 @@ pub struct Prefs {
     /// Where league data comes from: "download" (the data-catalog branch) or "mac" (fetch on this computer).
     #[serde(default)]
     pub data_mode: String,
+    /// Fetch player portraits from Transfermarkt in the background.
+    #[serde(default = "yes")]
+    pub portraits: bool,
     /// Day (YYYY-MM-DD) of the last completed weekly update; empty = never.
     #[serde(default)]
     pub last_weekly: String,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_theme() -> String {
@@ -115,6 +123,7 @@ impl Default for Prefs {
             ui_scale: 0,
             ppda_variant: String::new(),
             data_mode: String::new(),
+            portraits: true,
             last_weekly: String::new(),
         }
     }
@@ -204,10 +213,14 @@ pub struct App {
     pub compare: CompareState,
     pub data: data::DataState,
     pub crest_job: crest_fetch::Shared,
+    pub portrait_job: portrait_fetch::Shared,
+    /// whose portrait is on this device
+    pub faces: matchhub::portraits::Index,
     /// The real app fetches missing crests by itself; tests and screenshots stay offline.
     pub auto_crests: bool,
     /// the catalog (`generated_at`) crests were last fetched for
     crests_for: Option<String>,
+    portraits_for: Option<String>,
     /// the match recap video render (desktop)
     pub recap_job: recap_video::Shared,
     pub history_job: history_fetch::Shared,
@@ -307,6 +320,7 @@ impl App {
         if data.catalog.is_some() {
             data.league = 1;
         }
+        let faces = matchhub::portraits::Index::read(&portrait_fetch::dir(&root));
         App {
             raster: raster::Raster::new(ctx, 3),
             root,
@@ -325,6 +339,9 @@ impl App {
             club_ids: Default::default(),
             imports: (-10.0, Default::default()),
             crest_job: Default::default(),
+            portrait_job: Default::default(),
+            faces,
+            portraits_for: None,
             auto_crests: false,
             crests_for: None,
             recap_job: Default::default(),
@@ -536,6 +553,27 @@ impl App {
         }
     }
 
+    /// Takes new portraits onto the screen, and looks for the missing ones once per start and per new catalog,
+    /// after the crests, so Transfermarkt only ever sees one request at a time.
+    fn poll_portraits(&mut self, ctx: &egui::Context) {
+        let running = {
+            let mut st = self.portrait_job.lock().unwrap();
+            if let Some(ix) = st.fresh.take() {
+                self.faces = ix;
+                self.raster.forget_faces();
+            }
+            st.running
+        };
+        if !self.auto_crests || running || !self.prefs.portraits || self.crest_job.lock().unwrap().running {
+            return;
+        }
+        let (Some(now), Some(ix)) = (self.data.catalog.as_ref().map(|c| &c.generated_at), self.data.index.clone()) else { return };
+        if self.portraits_for.as_ref() != Some(now) {
+            self.portraits_for = Some(now.clone());
+            portrait_fetch::spawn(&self.root, portrait_fetch::wanted(&ix), &self.portrait_job, ctx);
+        }
+    }
+
     /// Takes finished crests onto the screen, and fetches the missing ones once per start and per new catalog.
     fn poll_crests(&mut self, ctx: &egui::Context) {
         let running = {
@@ -588,6 +626,7 @@ impl App {
         self.poll_system(&ctx);
         self.poll_data(&ctx);
         self.poll_crests(&ctx);
+        self.poll_portraits(&ctx);
         style::set_text_scale(if self.prefs.text_scale == 0 { self.sys_text_scale } else { self.prefs.text_scale });
         self.exclusion = None;
         let dark = scr.dark() || force;

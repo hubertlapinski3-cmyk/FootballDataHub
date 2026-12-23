@@ -1,5 +1,6 @@
 //! Quick search (Ctrl K, or the field on Home): one box that finds matches, clubs, players and screens.
 
+use super::avatar_disc;
 use super::home::lens;
 use super::one_line;
 use crate::style::*;
@@ -250,7 +251,15 @@ impl App {
             }
         }
         let mut x = r.left() + 12.0;
-        for c in &h.crests {
+        let face = match h.goal {
+            Goal::Go(Screen::ScoutPlayer(id)) => self.face_tex(id, &h.title),
+            _ => None,
+        };
+        if let Some(f) = &face {
+            avatar_disc(ui.painter(), egui::pos2(x + 14.0, r.center().y), 17.0, &h.title, Some(f), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
+            x += 34.0;
+        }
+        for c in h.crests.iter().filter(|_| face.is_none()) {
             let cr = Rect::from_center_size(egui::pos2(x + 14.0, r.center().y), Vec2::splat(28.0));
             self.club_crest_in(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), c, matchhub::crests::country_of_slug(&h.slug), 28.0);
             x += 34.0;

@@ -355,6 +355,36 @@ impl App {
         });
     }
 
+    /// Settings card under the crests: player portraits, with the switch that keeps them off this device.
+    pub fn portrait_card(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let (running, done, total, line, summary) = {
+            let g = self.portrait_job.lock().unwrap();
+            (g.running, g.done, g.total, g.line.clone(), g.summary.clone())
+        };
+        ui.add_space(12.0);
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Player portraits").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new("Pictures from Transfermarkt, Dortmund first, one request every two seconds while the app is open. A player without a picture, or without a certain match, shows initials. The pictures stay on this device.").font(body(12.0)).color(sub()));
+            let mut on = self.prefs.portraits;
+            if switch(ui, &mut on, "Fetch player portraits") {
+                self.prefs.portraits = on;
+                self.portraits_for = None;
+                self.portrait_job.lock().unwrap().stop = !on;
+                self.save_prefs();
+            }
+            ui.label(RichText::new(format!("{} portraits on this device", self.faces.count())).font(semi(13.0)).color(fg()));
+            if running {
+                ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_height(6.0).fill(accent()));
+                ui.label(RichText::new(format!("{done} of {total} · {line}")).font(body(12.0)).color(sub()));
+                ctx.request_repaint_after(std::time::Duration::from_secs(1));
+            } else if let Some(s) = summary {
+                ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+            }
+        });
+    }
+
     pub fn league_data_card(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let t = self.data.task.lock().unwrap().clone();
@@ -735,14 +765,17 @@ impl App {
                     let pt = ui.painter().clone();
                     pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                     let mut x = r.left();
-                    let g = one_line(ui, &p.name, semi(14.5), TEXT_PRIMARY, widths[0] - 56.0);
+                    // the portrait before the name
+                    const AV: f32 = 38.0;
+                    let g = one_line(ui, &p.name, semi(14.5), TEXT_PRIMARY, widths[0] - 56.0 - AV);
+                    self.avatar(ui, egui::pos2(x + 8.0 + 15.0, r.center().y), (row_h - 8.0).min(30.0), p.id, &p.name);
                     let gw = g.size().x;
-                    pt.galley(egui::pos2(x + 8.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
-                    let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
+                    pt.galley(egui::pos2(x + 8.0 + AV, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                    let br = egui::Rect::from_min_size(egui::pos2(x + 8.0 + AV + gw + 8.0, r.center().y - 9.0), Vec2::new(30.0, 18.0));
                     pt.rect_filled(br, 9.0, BG_CONTROL);
                     pt.text(br.center(), egui::Align2::CENTER_CENTER, role_label(p.role), semi(11.0), accent());
                     if let Some((st, ch)) = self.availability_of(p) {
-                        if gw + 8.0 + 30.0 + 8.0 + 70.0 < widths[0] {
+                        if AV + gw + 8.0 + 30.0 + 8.0 + 70.0 < widths[0] {
                             paint_status(&pt, egui::pos2(br.right() + 6.0, r.center().y), &st, ch);
                         }
                     }
@@ -823,6 +856,8 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+                    self.avatar(ui, r.center(), 72.0, row.id, &row.name);
                     self.club_crest_in(ui, &row.team, matchhub::crests::country_of_slug(&row.league), 44.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&row.team).font(head(19.0)).color(TEXT_PRIMARY));
