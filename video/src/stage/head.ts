@@ -5,21 +5,32 @@ import type { SDF, V } from "./sdf";
 
 const HR: V = [0.285, 0.295, 0.27];
 /** jaw centre height and radii; the eyes, nose and ears stay where the painted face expects them */
-export const FACES3D: Record<string, { y: number; r: V }> = {
+const NAMED: Record<string, { y: number; r: V }> = {
   round: { y: -0.1, r: [0.25, 0.2, 0.235] },
   square: { y: -0.125, r: [0.268, 0.2, 0.235] },
   slim: { y: -0.13, r: [0.2, 0.215, 0.225] },
   long: { y: -0.155, r: [0.222, 0.215, 0.23] },
 };
-const skullOf = (face: string): SDF => {
-  const F = FACES3D[face] ?? FACES3D.round;
+/** a face: one of the four names, or the measured one of a player (`build`, see tools/measure_faces.py) */
+export type Shape = { key: string; y: number; r: V; nose: V; noseY: number };
+export type Build = { tall?: number; jaw?: number; eyes?: number; eyeSize?: number; brow?: number; nose?: number; noseLen?: number; mouth?: number; lips?: number };
+const half = (v?: number) => Math.round(Math.max(-2.2, Math.min(2.2, v ?? 0)) * 2) / 2;
+export const shapeOf = (face?: string, b?: Build): Shape => {
+  const f = face && NAMED[face] ? face : "round", N = NAMED[f];
+  if (!b) return { key: f, ...N, nose: [0.042, 0.036, 0.045], noseY: -0.035 };
+  // half the drawn-by-eye shape, half the numbers: a caricature pushes what sets a man apart from the average
+  const t = half(b.tall), j = half(b.jaw), n = half(b.nose), l = half(b.noseLen);
+  const wide = lerp(N.r[0], 0.228 + j * 0.014, 0.5);
+  return { key: `${f}${t}/${j}/${n}/${l}`, y: lerp(N.y, -0.128 - t * 0.02, 0.6), r: [wide, 0.21 + t * 0.004, 0.23], nose: [0.043 + n * 0.0065, 0.034 + l * 0.0045, 0.05 + l * 0.005 + n * 0.002], noseY: -0.036 - l * 0.006 };
+};
+const skullOf = (F: Shape): SDF => {
   // a narrow face needs a smaller cranium low down, or the jaw never shows
-  const slim = F.r[0] < 0.24 ? 0.04 : 0;
+  const slim = 0.04 * smooth(0.25, 0.225, F.r[0]);
   const a = ellipsoid([0, 0.015 + slim, 0], [HR[0], HR[1] - slim, HR[2]]), jaw = ellipsoid([0, F.y, 0.02], F.r);
   return (x, y, z) => smin(a(x, y, z), jaw(x, y, z), 0.09);
 };
-export const headSdf = (face: string): SDF => {
-  const skull = skullOf(face), nose = ellipsoid([0, -0.035, 0.275], [0.042, 0.036, 0.045]), lobe = ellipsoid([0.285, -0.02, -0.01], [0.045, 0.07, 0.05]);
+export const headSdf = (face: Shape): SDF => {
+  const skull = skullOf(face), nose = ellipsoid([0, face.noseY, 0.275], face.nose), lobe = ellipsoid([0.285, -0.02, -0.01], [0.045, 0.07, 0.05]);
   return (x, y, z) => {
     const ax = Math.abs(x);
     const ear = smax(lobe(ax, y, z), -(Math.hypot(ax - 0.33, (y + 0.02) * 0.8, z - 0.03) - 0.028), 0.012);
@@ -55,7 +66,7 @@ export const HAIRS: Record<string, Hair> = {
   cornrows: { ...box(0.38), fade: 0.25, fine: true, matt: true },
   mohawk: { ...box(0.48), fade: 0.8 },
 };
-export const hairSdf = (kind: string, face: string): SDF | null => {
+export const hairSdf = (kind: string, face: Shape): SDF | null => {
   const skull = skullOf(face);
   const shell = (o: number): SDF => (x, y, z) => skull(x, y, z) - o;
   // the hairline: above the brow in front, over the ears, down to the nape
@@ -136,7 +147,7 @@ export const hairSdf = (kind: string, face: string): SDF | null => {
   };
 };
 /** a full beard: a layer on the jaw from ear to ear, open round the mouth */
-export const beardSdf = (face: string): SDF => {
+export const beardSdf = (face: Shape): SDF => {
   const skull = skullOf(face), mouth = ellipsoid([0, -0.135, 0.26], [0.115, 0.075, 0.2]);
   return (x, y, z) => {
     const m = Math.abs(x), upper = -0.075 + smooth(0.12, 0.25, m) * 0.085;
@@ -146,7 +157,7 @@ export const beardSdf = (face: string): SDF => {
   };
 };
 /** worn over the hair, so it stands a little off the skull */
-export const bandSdf = (face: string, off: number): SDF => {
+export const bandSdf = (face: Shape, off: number): SDF => {
   const skull = skullOf(face);
   return (x, y, z) => smax(skull(x, y, z) - off, Math.abs(y - 0.135 - z * 0.12) - 0.026, 0.012);
 };

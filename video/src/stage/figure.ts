@@ -3,12 +3,14 @@
 // Kit pattern, name and number are projected from the rest pose, so they stay on the cloth and never mirror.
 // A pose is a flat list of numbers (pose.ts); `apply` solves arms and legs with two-bone IK and writes the bones.
 import * as THREE from "three";
+import BODY from "./body-mesh.json";
 import type { Kit } from "../recap/types";
 import { canvasTexture, inkMat, mat, plain, solid } from "./light";
 import type { MatDef } from "./light";
 import { clamp, cone, ellipsoid, hash, lerp, sculpt, smax, smin, smooth } from "./sdf";
 import type { SDF, V } from "./sdf";
-import { FACES3D, HAIRS, beardSdf, bandSdf, hairSdf, headSdf } from "./head";
+import { HAIRS, beardSdf, bandSdf, hairSdf, headSdf, shapeOf } from "./head";
+import type { Build } from "./head";
 import { I } from "./pose";
 import type { Pose } from "./pose";
 
@@ -22,48 +24,23 @@ export const HEAD_Y = NECK_Y + HEAD_C;
 // ------------------------------------------------------------------ body
 const shoulder = (s: number): V => [s * SH_X, SH_Y, 0];
 const onArm = (s: number, d: number): V => [s * (SH_X + A * d), SH_Y - A * d, 0];
-const bodySdf = (gk: boolean): SDF => {
-  const torso = cone([0, 0.9, 0], [0, 1.08, 0], 0.2, 0.185);
-  const chest = ellipsoid([0, 1.06, 0.01], [0.235, 0.19, 0.165]);
-  const flare = cone([0, 0.74, 0], [0, 0.88, 0], 0.222, 0.2);
-  const neck = cone([0, 1.15, -0.005], [0, 1.32, 0], 0.085, 0.085);
-  const legs = [1, -1].map((s) => {
-    const x = s * HIP_X;
-    return {
-      shorts: cone([x * 0.92, HIP_Y - 0.02, 0], [x * 1.12, 0.52, 0.0], 0.125, 0.128),
-      thigh: cone([x, HIP_Y, 0], [x, 0.43, 0.004], 0.098, 0.078),
-      calf: cone([x, 0.36, -0.012], [x, 0.2, 0], 0.08, 0.066),
-      ankle: cone([x, 0.4, 0], [x, 0.08, 0], 0.073, 0.06),
-      band: cone([x, 0.385, -0.006], [x, 0.355, -0.008], 0.088, 0.088),
-      sleeve: cone(shoulder(s), onArm(s, gk ? 0.4 : 0.17), gk ? 0.088 : 0.092, gk ? 0.068 : 0.104),
-      arm: cone(shoulder(s), onArm(s, UPPER + FORE), 0.062, 0.052),
-    };
-  });
-  return (x, y, z) => {
-    const zf = z / 0.82; // people are flatter than cylinders
-    let shirt = smin(torso(x, y, zf), chest(x, y, z), 0.05);
-    shirt = smin(shirt, flare(x, y, zf), 0.05);
-    const l = x >= 0 ? legs[0] : legs[1];
-    const d = ((x >= 0 ? x : -x) - SH_X) * A + (SH_Y - y) * A;
-    shirt = smin(shirt, smax(l.sleeve(x, y, z), d - (gk ? 0.4 : 0.17), 0.012), 0.045);
-    shirt = smax(shirt, 0.735 - y, 0.014);
-    // folds: a few soft ripples where cloth gathers at the waist
-    shirt += Math.sin(y * 62 + x * 9) * 0.0028 * smooth(0.98, 0.8, y);
-    let shorts = smin(legs[0].shorts(x, y, z), legs[1].shorts(x, y, z), 0.03);
-    shorts = smax(shorts, 0.535 - y, 0.014);
-    let r = Math.min(shirt, shorts);
-    r = Math.min(r, l.thigh(x, y, z));
-    r = Math.min(r, smin(l.calf(x, y, z), l.ankle(x, y, z), 0.03));
-    r = Math.min(r, l.band(x, y, z));
-    r = Math.min(r, smax(l.arm(x, y, z), 0.05 - d, 0.01));
-    return smin(r, neck(x, y, z), 0.025);
-  };
-};
 const BONES = ["pelvis", "chest", "thighL", "shinL", "thighR", "shinR", "armL", "foreL", "armR", "foreR"] as const;
-const bodyGeo = (gk: boolean, h: number) => {
-  const g = sculpt(`body${gk}${h}`, bodySdf(gk), [-0.62, 0.05, -0.24], [0.62, 1.36, 0.24], h);
-  if (g.getAttribute("skinIndex")) return g;
-  const p = g.getAttribute("position");
+const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
+const bodies = new Map<boolean, THREE.BufferGeometry>();
+/** body, shirt and shorts from tools/blender/body.py: `position` is the cloth as it hangs, `rest` where it was cut,
+ *  which is what the kit pattern and the weights go by; `part` is 0 body, 1 shirt, 2 shorts */
+const bodyGeo = (gk: boolean) => {
+  const hit = bodies.get(gk);
+  if (hit) return hit;
+  const src = gk ? BODY.keeper : BODY.outfield, g = new THREE.BufferGeometry();
+  const vec = (s: string, k: number) => new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(s)), (v) => v / k), 3);
+  g.setAttribute("position", vec(src.pos, BODY.scale));
+  g.setAttribute("rest", vec(src.rest, BODY.scale));
+  g.setAttribute("normal", vec(src.nor, 32000));
+  g.setAttribute("part", new THREE.BufferAttribute(Float32Array.from(new Uint8Array(bytes(src.part))), 1));
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(src.idx)), 1));
+  bodies.set(gk, g);
+  const p = g.getAttribute("rest");
   const si = new Uint16Array(p.count * 4), sw = new Float32Array(p.count * 4);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), s = x >= 0 ? 0 : 1;
@@ -79,7 +56,7 @@ const bodyGeo = (gk: boolean, h: number) => {
     w[7 + s * 2] = arm * fore;
     const rest = 1 - arm;
     if (leg > 0) {
-      const other = leg * (1 - smooth(0, 0.07, Math.abs(x))) * 0.5;
+      const other = y > 0.6 ? leg * (1 - smooth(0, 0.07, Math.abs(x))) * 0.5 : 0;
       w[2 + s * 2] = rest * leg * (1 - shin);
       w[3 + s * 2] = rest * leg * shin;
       w[2 + (1 - s) * 2] = rest * other;
@@ -119,18 +96,18 @@ const bootSdf: SDF = (() => {
 })();
 
 const FACE_GLSL = /* glsl */ `
-  uniform vec3 uSkin, uHair, uIris; uniform vec4 uEye, uMouth, uBrow; uniform float uBeard, uChin, uTache, uFlush, uGlasses, uBrowW;
+  uniform vec3 uSkin, uHair, uIris; uniform vec4 uEye, uMouth, uBrow, uFeat; uniform float uLips; uniform float uBeard, uChin, uTache, uFlush, uGlasses, uBrowW;
   float seg(vec2 p, vec2 a, vec2 b, float r0, float r1) { vec2 d = b - a; float h = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0); return length(p - a - d * h) - mix(r0, r1, h); }
   float cov(float d) { float w = max(fwidth(d), 1e-5); return clamp(0.5 - d / w, 0.0, 1.0); }
   void face(inout vec3 alb, inout float spec, inout float gloss, vec3 p) {
     if (p.z < 0.02) return;
     vec2 q = p.xy; float m = abs(q.x);
     // beard and shade under it
-    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + mix(0.085, 0.055, step(0.9, uBeard)) - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); if (uChin > 0.5) d = max(d, length((q - vec2(0.0, -0.215)) * vec2(1.0, 0.72)) - 0.078); alb = mix(alb, uHair * 0.6, mix(smoothstep(0.018, -0.03, d), cov(d), step(0.83, uBeard)) * 0.94 * uBeard); }
+    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + mix(0.085, 0.055, step(0.9, uBeard)) - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); if (uChin > 0.5) d = max(d, length((q - vec2(0.0, -0.215)) * vec2(1.0, 0.72)) - 0.078); alb = mix(alb, uHair * 0.6, mix(smoothstep(0.01, -0.014, d) * (uBeard > 0.7 ? 1.12 : 1.0), cov(d), step(0.83, uBeard)) * 0.94 * uBeard); }
     // cheeks
     alb = mix(alb, alb * vec3(1.12, 0.62, 0.55), (0.30 + uFlush * 0.35) * smoothstep(0.075, 0.0, length((vec2(m, q.y) - vec2(0.165, -0.075)) * vec2(1.0, 1.25))));
     // eyes: x open 0..1, yz gaze, w happy arc 0..1
-    vec2 e = vec2(m, q.y) - vec2(0.098, 0.04); float sx = q.x > 0.0 ? 1.0 : -1.0;
+    vec2 e = (vec2(m, q.y) - vec2(0.098 + uFeat.x * 0.007, 0.04)) / (1.0 + uFeat.y * 0.07); float sx = q.x > 0.0 ? 1.0 : -1.0;
     float open = uEye.x;
     float hy = 0.072 * max(open, 0.04);
     float ey = length(e / vec2(0.056, hy)) - 1.0; ey *= min(0.056, hy) ;
@@ -152,10 +129,10 @@ const FACE_GLSL = /* glsl */ `
       alb = mix(alb, vec3(0.03, 0.02, 0.03), cov(max(abs(yy) - 0.0095, abs(e.x) - 0.052)));
     }
     // brows: x height, y angle (+ angry), z thickness, w asymmetry
-    vec2 bi = vec2(0.045, 0.128 + uBrow.x - uBrow.y * 0.035 + uBrow.w * 0.02 * sx), bo = vec2(0.158, 0.122 + uBrow.x + uBrow.y * 0.03 + uBrow.w * 0.02 * sx);
+    vec2 bi = vec2(0.045 + uFeat.x * 0.005, 0.128 + uFeat.z * 0.008 + uBrow.x - uBrow.y * 0.035 + uBrow.w * 0.02 * sx), bo = vec2(0.158 + uFeat.x * 0.006, 0.122 + uFeat.z * 0.008 + uBrow.x + uBrow.y * 0.03 + uBrow.w * 0.02 * sx);
     alb = mix(alb, uHair * 0.7, cov(seg(vec2(m, q.y), bi, bo, 0.0165 * uBrow.z * uBrowW, 0.0085 * uBrow.z * uBrowW)));
     // mouth: x open, y half width, z curve (+ smile), w teeth clenched
-    vec2 c = vec2(q.x, q.y + 0.128); float w = uMouth.y;
+    vec2 c = vec2(q.x, q.y + 0.128); float w = uMouth.y * (1.0 + uFeat.w * 0.09);
     float bend = uMouth.z * (c.x * c.x / (w * w) - 0.5) * w * 0.55; float my = c.y - bend;
     float h = uMouth.x * 0.085;
     if (uMouth.x > 0.06) {
@@ -167,7 +144,11 @@ const FACE_GLSL = /* glsl */ `
       float teeth = uMouth.w > 0.5 ? cov(abs(my) - h) * (1.0 - cov(abs(my) - 0.003)) * (1.0 - cov(abs(mod(c.x + 0.013, 0.026) - 0.013) - 0.0015) * 0.8) : cov(-(my - h * up * 0.25) + 0.0);
       mc = mix(mc, vec3(0.93), teeth);
       float in_ = cov(dm); alb = mix(alb, mc, in_); spec = mix(spec, 0.05, in_);
-    } else alb = mix(alb, vec3(0.16, 0.04, 0.04), cov(max(abs(my) - 0.0075, abs(c.x) - w)));
+    } else {
+      // lips, then the line between them
+      float lp = 0.013 + uLips * 0.0045; alb = mix(alb, mix(uSkin * vec3(0.78, 0.42, 0.4), vec3(0.42, 0.13, 0.12), 0.35), 0.85 * cov(length(vec2(c.x / (w * 1.02), my / lp)) * lp - lp));
+      alb = mix(alb, vec3(0.12, 0.03, 0.03), cov(max(abs(my) - 0.0042, abs(c.x) - w)));
+    }
     if (uTache > 0.0) alb = mix(alb, uHair, cov(min(seg(vec2(m, q.y), vec2(0.012, -0.078), vec2(0.088, -0.098), 0.022, 0.008), 1.0)));
     if (uGlasses > 0.0) { float gl = abs(length(e / vec2(1.05, 1.0)) - 0.079) - 0.008; gl = min(gl, max(abs(q.y - 0.05) - 0.007, m - 0.03)); alb = mix(alb, vec3(0.02), cov(gl)); }
   }`;
@@ -179,7 +160,7 @@ const litSkin = (hex: string) => {
   const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, k = lerp(0.62, 0.92, smooth(0.05, 0.45, l));
   return "#" + new THREE.Color(lerp(c.r, l, 0.24) * k, lerp(c.g, l, 0.24) * k, lerp(c.b, l, 0.24) * k).getHexString();
 };
-export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; hairTips?: string; beard?: number; beardStyle?: string; brows?: number; eyes?: string; face?: string; headband?: string; glasses?: boolean; skin?: string; hero?: boolean };
+export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; hairTips?: string; beard?: number; beardStyle?: string; brows?: number; eyes?: string; face?: string; build?: Build; headband?: string; glasses?: boolean; skin?: string; hero?: boolean };
 export type Face = { eye: [number, number, number, number]; mouth: [number, number, number, number]; brow: [number, number, number, number]; flush?: number };
 export const FACES: Record<string, Face> = {
   calm: { eye: [0.92, 0, 0, 0], mouth: [0, 0.05, 0.35, 0], brow: [0, 0, 1, 0] },
@@ -235,34 +216,37 @@ const bodyDef = (s: FigureSpec): MatDef => {
   return {
     key: "body" + s.id,
     uniforms: { uSkin: c(s.skin ?? TOY_SKIN), uShirt: c(s.kit.shirt), uTrim: c(s.kit.trim), uShorts: c(s.kit.shorts), uSocks: c(s.kit.socks), uSecond: c(s.kit.second ?? s.kit.trim), uPat: { value: pat }, uGk: { value: s.gk ? 1 : 0 }, uNum: { value: shirtTex(s) } },
-    pars: /* glsl */ `uniform vec3 uSkin, uShirt, uTrim, uShorts, uSocks, uSecond; uniform float uPat, uGk; uniform sampler2D uNum;
+    pars: /* glsl */ `varying float vPart; uniform vec3 uSkin, uShirt, uTrim, uShorts, uSocks, uSecond; uniform float uPat, uGk; uniform sampler2D uNum;
       float ed(float d) { float w = max(fwidth(d), 1e-5); return clamp(0.5 + d / w, 0.0, 1.0); }`,
+    vpars: "attribute vec3 rest; attribute float part; varying float vPart;",
+    vert: "vP = rest; vPart = part;",
     surf: /* glsl */ `
       float m = abs(vP.x), y = vP.y;
       float d = (m - ${SH_X}) * ${A} + (${SH_Y} - y) * ${A}, across = (m - ${SH_X}) * ${A} - (${SH_Y} - y) * ${A};
-      bool arm = d > 0.03 && m > 0.2 && y > 0.7 && across > -0.115;
-      float sl = uGk > 0.5 ? 0.4 : 0.17;
+      bool arm = d > 0.03 && m > 0.2 && y > 0.7 && across > -0.125;
+      float sl = uGk > 0.5 ? 0.42 : 0.185;
       spec = 0.05; gloss = 14.0; rim = 0.75;
-      vec3 shirt = uShirt;
-      if (uPat > 0.5 && uPat < 1.5) shirt = mix(uShirt, uSecond, ed(sin((arm ? across : vP.x) * 44.0 + 1.5708) * -0.02));
-      else if (uPat > 1.5 && uPat < 2.5) shirt = mix(uShirt, uSecond, ed(sin(y * 40.0) * 0.02));
-      else if (uPat > 2.5 && !arm) shirt = mix(uShirt, uSecond, ed(0.045 - abs(vP.x * 0.75 + (y - 1.0) * 0.7)));
-      if (arm) {
-        shirt = mix(shirt, uTrim, ed(d - (sl - 0.022)));
-        alb = mix(shirt, uSkin, ed(d - sl)); if (d > sl) { spec = 0.12; gloss = 20.0; }
-      } else if (y > 0.735) {
+      if (vPart > 1.5) {
+        alb = uShorts; float sd = abs(vP.z) - 0.013;
+        alb = mix(alb, uTrim, ed(-sd) * step(0.12, m)); alb = mix(alb, uShorts * 0.72, ed(0.0025 - abs(y - 0.535)));
+        ao = mix(0.6, 1.0, smoothstep(0.76, 0.7, y)) * mix(0.62, 1.0, smoothstep(0.0, 0.055, m));
+      } else if (vPart > 0.5) {
+        vec3 shirt = uShirt;
+        if (uPat > 0.5 && uPat < 1.5) shirt = mix(uShirt, uSecond, ed(sin((arm ? across : vP.x) * 44.0 + 1.5708) * -0.02));
+        else if (uPat > 1.5 && uPat < 2.5) shirt = mix(uShirt, uSecond, ed(sin(y * 40.0) * 0.02));
+        else if (uPat > 2.5 && !arm) shirt = mix(uShirt, uSecond, ed(0.045 - abs(vP.x * 0.75 + (y - 1.0) * 0.7)));
         alb = shirt;
-        vec2 u = vec2(vP.z < 0.0 ? 0.5 - vP.x / 0.36 : 0.5 + (vP.x + 0.0) / 0.36, vP.z < 0.0 ? (y - 0.79) / 0.36 : (y - 0.86) / 0.36);
-        if (vP.z >= 0.0) { u = vec2(0.5 + (vP.x) / 0.30, (y - 0.845) / 0.30); if (u.y > 0.72) u.x = -1.0; }
-        if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) { vec4 t = texture2D(uNum, u); alb = mix(alb, t.rgb / max(t.a, 0.01), t.a); }
-        float nk = length(vec2(vP.x, vP.z * 1.05 - max(0.0, vP.z) * 0.25)) ;
-        float col = 1.225 - y - (vP.z > 0.0 ? 0.035 * smoothstep(0.09, 0.0, m) : 0.0);
-        alb = mix(alb, uTrim, ed(0.012 - col)); alb = mix(alb, uSkin, ed(-0.006 - col));
-        alb = mix(alb, uTrim, ed(0.752 - y) * 0.9);
-      } else if (y > 0.535) { alb = uShorts; float sd = abs(vP.z) - 0.013; alb = mix(alb, uTrim, ed(-sd) * step(0.12, m)); }
-      else if (y > 0.43) { alb = uSkin; spec = 0.12; gloss = 20.0; }
+        if (arm) alb = mix(alb, uTrim, ed(d - (sl - 0.022)));
+        else {
+          vec2 u = vec2(vP.z < 0.0 ? 0.5 - vP.x / 0.36 : 0.5 + vP.x / 0.36, (y - 0.79) / 0.36);
+          if (vP.z >= 0.0) { u = vec2(0.5 + vP.x / 0.30, (y - 0.845) / 0.30); if (u.y > 0.72) u.x = -1.0; }
+          if (u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0) { vec4 t = texture2D(uNum, u); alb = mix(alb, pow(clamp(t.rgb / max(t.a, 0.01), 0.0, 1.0), vec3(2.2)), smoothstep(0.25, 0.75, t.a)); }
+          alb = mix(alb, uTrim, ed(y + vP.z * 0.16 - 1.222) * step(m, 0.17));
+          alb = mix(alb, uTrim, ed(0.768 - y) * 0.9);
+        }
+        ao = mix(0.6, 1.0, smoothstep(-0.02, 0.05, abs(across + 0.1) + (y > 1.05 || y < 0.85 ? 1.0 : 0.0)));
+      } else if (y > 0.43 || arm) { alb = uSkin; spec = 0.12; gloss = 20.0; ao = arm ? smoothstep(sl - 0.03, sl + 0.05, d) * 0.5 + 0.5 : y < 0.8 ? mix(0.45, 1.0, smoothstep(0.0, 0.1, 0.545 - y)) : mix(0.45, 1.0, smoothstep(1.32, 1.2, y)); }
       else { alb = uSocks; float b = abs(y - 0.372) - 0.014; alb = mix(alb, uTrim, ed(-b)); }
-      ao = mix(0.55, 1.0, smoothstep(0.0, 0.12, abs(y - 0.735) + (y > 0.735 ? 1.0 : 0.0))) * (y < 0.535 ? mix(0.5, 1.0, smoothstep(0.0, 0.1, 0.535 - y)) : 1.0) * mix(0.45, 1.0, smoothstep(1.3, 1.2, y));
     `,
   };
 };
@@ -326,7 +310,7 @@ export class Figure {
     this.bones = BONES.map(() => new THREE.Bone());
     this.skeleton = new THREE.Skeleton(this.bones, rest.map((m) => m.clone().invert()));
     const def = bodyDef(spec);
-    const geo = bodyGeo(spec.gk, h);
+    const geo = bodyGeo(spec.gk);
     const skinned = (m: THREE.ShaderMaterial, layer = 0) => {
       const k = new THREE.SkinnedMesh(geo, m);
       k.bindMode = "detached";
@@ -342,31 +326,31 @@ export class Figure {
     const hairC = new THREE.Color(spec.hairColor ?? "#3a2a1c");
     // the beard is painted on the skin; a full one is sculpted as well
     const style = spec.beardStyle ?? (spec.facial === "moustache" ? "moustache" : (spec.beard ?? (spec.facial ? 1 : 0)) > 0.8 ? "full" : (spec.beard ?? 0) > 0 ? "short" : "none");
-    const paint = { none: 0, moustache: 0, stubble: 0.32, short: 0.8, goatee: 0.85, full: 1 }[style] ?? 0;
-    const shape = FACES3D[spec.face ?? "round"] ? spec.face ?? "round" : "round";
+    const paint = { none: 0, moustache: 0, stubble: 0.5, short: 0.82, goatee: 0.85, full: 1 }[style] ?? 0;
+    const shape = shapeOf(spec.face, spec.build), B = spec.build ?? {};
     const fd: MatDef = {
       key: "head" + spec.id,
       uniforms: {
-        ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uIris: { value: new THREE.Color(spec.eyes ?? "#70503a") }, uBeard: { value: paint }, uChin: { value: style === "goatee" ? 1 : 0 },
-        uTache: { value: style === "moustache" || style === "goatee" || style === "full" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 }, uBrowW: { value: clamp(spec.brows ?? 1, 0.6, 1.7) },
+        ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uFeat: { value: new THREE.Vector4(clamp(B.eyes ?? 0, -2, 2), clamp(B.eyeSize ?? 0, -2, 2), clamp(B.brow ?? 0, -2, 2), clamp(B.mouth ?? 0, -2, 2)) }, uLips: { value: clamp(B.lips ?? 0, -2, 2.6) }, uIris: { value: new THREE.Color(spec.eyes ?? "#70503a") }, uBeard: { value: paint }, uChin: { value: style === "goatee" ? 1 : 0 },
+        uTache: { value: style === "moustache" || style === "goatee" || style === "full" || style === "short" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 }, uBrowW: { value: clamp(spec.brows ?? 1, 0.6, 1.7) },
       },
       pars: FACE_GLSL,
       surf: "alb = uSkin; spec = 0.16; gloss = 22.0; rim = 0.8; ao = mix(0.6, 1.0, smoothstep(-0.32, -0.12, vP.y)); face(alb, spec, gloss, vP);",
     };
-    solid(this.head, sculpt(`head${shape}${h}`, headSdf(shape), [-0.36, -0.39, -0.34], [0.36, 0.36, 0.36], h * 0.95), fd, { ink: true });
+    solid(this.head, sculpt(`head${shape.key}${h}`, headSdf(shape), [-0.36, -0.39, -0.34], [0.36, 0.36, 0.36], h * 0.95), fd, { ink: true });
     const kind = HAIRS[spec.hair ?? "short"] ? spec.hair ?? "short" : "short", H = HAIRS[kind], hs = hairSdf(kind, shape);
     if (hs) {
       const tips = new THREE.Color(spec.hairTips ?? hairC);
-      solid(this.head, sculpt(`hair${kind}${shape}${h}`, hs, H.min, H.max, H.fine ? h * 0.8 : h), {
+      solid(this.head, sculpt(`hair${kind}${shape.key}${h}`, hs, H.min, H.max, H.fine ? h * 0.8 : h), {
         key: `hair${spec.id}${kind}`,
         uniforms: { uC: { value: hairC }, uTips: { value: tips }, uSkin: { value: new THREE.Color(skin) } },
         pars: "uniform vec3 uC, uTips, uSkin;",
         // shaved sides let the skin through; dyed ends sit furthest from the scalp
-        surf: `alb = mix(uC, uTips, smoothstep(0.355, 0.385, length(vP - vec3(0.0, 0.02, 0.0)))); alb = mix(alb, uSkin, ${H.fade.toFixed(2)} * smoothstep(0.17, -0.02, vP.y)); alb *= 0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y); spec = ${H.matt ? "0.045" : "0.2"}; gloss = ${H.matt ? "7.0" : "16.0"}; rim = ${H.matt ? "0.35" : "0.9"};`,
+        surf: `alb = mix(uC, uTips, smoothstep(0.355, 0.385, length(vP - vec3(0.0, 0.02, 0.0)))); alb = mix(alb, uSkin, ${H.fade.toFixed(2)} * smoothstep(0.1, -0.13, vP.y) * mix(0.55, 1.0, smoothstep(0.1, 0.24, abs(vP.x)))); alb *= 0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y); spec = ${H.matt ? "0.045" : "0.13"}; gloss = ${H.matt ? "7.0" : "16.0"}; rim = ${H.matt ? "0.35" : "0.5"};`,
       }, { ink: true });
     }
-    if (style === "full") solid(this.head, sculpt(`beard${shape}${h}`, beardSdf(shape), [-0.36, -0.42, -0.12], [0.36, 0.08, 0.34], h * 0.8), plain("#" + hairC.getHexString(), 0.14), { ink: true });
-    if (spec.headband) solid(this.head, sculpt(`band${shape}${kind}${h}`, bandSdf(shape, H.min[0] < -0.45 ? 0.092 : 0.055), [-0.4, -0.02, -0.4], [0.4, 0.3, 0.4], h * 0.7), plain(spec.headband, 0.08), { ink: true });
+    if (style === "full") solid(this.head, sculpt(`beard${shape.key}${h}`, beardSdf(shape), [-0.36, -0.42, -0.12], [0.36, 0.08, 0.34], h * 0.8), plain("#" + hairC.getHexString(), 0.14), { ink: true });
+    if (spec.headband) solid(this.head, sculpt(`band${shape.key}${kind}${h}`, bandSdf(shape, H.min[0] < -0.45 ? 0.092 : 0.055), [-0.4, -0.02, -0.4], [0.4, 0.3, 0.4], h * 0.7), plain(spec.headband, 0.08), { ink: true });
     [0, 1].forEach((i) => {
       solid(this.hands[i], sculpt(`hand${spec.gk}`, handSdf(spec.gk), [-0.11, -0.19, -0.11], [0.11, 0.11, 0.15], 0.0125), spec.gk ? { ...plain("#f4f4f0"), surf: "alb = vP.y > -0.005 ? vec3(0.72, 0.95, 0.0) : uC; spec = 0.1;" } : plain(skin, 0.12), { ink: true });
       solid(this.boots[i], sculpt("boot", bootSdf, [-0.12, -0.12, -0.13], [0.12, 0.13, 0.25], 0.0125), { ...plain(["#f2f2ee", "#b8f400", "#ff5a36", "#22c1ff"][Math.floor(hash(this.seed) * 4)]), surf: "alb = vP.y < -0.06 ? vec3(0.05) : uC; alb = mix(alb, vec3(0.04), step(0.0, 0.012 - abs(vP.y + 0.018 + (vP.z - 0.05) * 0.5)) * step(abs(vP.x), 0.2) * step(0.03, abs(vP.x)) * step(vP.z, 0.1)); spec = 0.5; gloss = 50.0;" }, { ink: true });

@@ -74,6 +74,8 @@ export type Look = {
   eyes?: string;
   /** round, square, slim or long */
   face?: string;
+  /** what sets his face apart from the average of the squad, in standard deviations (tools/measure_faces.py) */
+  build?: { tall?: number; jaw?: number; eyes?: number; eyeSize?: number; brow?: number; nose?: number; noseLen?: number; mouth?: number; lips?: number };
   /** colour of a headband */
   headband?: string;
   glasses?: boolean;

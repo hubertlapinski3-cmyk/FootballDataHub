@@ -26,7 +26,7 @@ export const yawOf = (d: XZ) => Math.atan2(d[0], d[1]);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export type Clip = { t0: number; tin: number; end: number; tout: number; f: (t: number, slip: number) => Pose };
-export type Actor = { id: string; path: (t: number) => XZ; look: (t: number) => XZ | null; clips: Clip[]; face: (t: number) => string; ready?: number; gaze?: boolean };
+export type Actor = { id: string; path: (t: number) => XZ; look: (t: number) => XZ | null; clips: Clip[]; face: (t: number) => string; ready?: number; gaze?: boolean; /** no follow-through: the hands must meet the ball */ exact?: boolean };
 const HZ = 60;
 type Baked = { t0: number; x: Float32Array; z: Float32Array; v: Float32Array; yaw: Float32Array; dir: Float32Array; ph: Float32Array; s: Float32Array };
 const bake = (a: Actor, t0: number, t1: number, seed: number): Baked => {
@@ -305,6 +305,7 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
       path: through([[-1, along(K, [0, 1], (recv[1] - K[1]) * 0.06)], [tShot * 0.5, K], [tShot - 0.1, setAt], [t1 + 1, setAt]]),
       look: (t) => (t < tShot ? b2(t) : [S[0], S[2]]),
       ready: 1,
+      exact: true,
       clips: [
         far
           ? { t0: tShot + 0.2, tin: 0.2, end: 1.2, tout: 0.3, f: (u) => P.mixPose(P.set(u), P.pose({ hY: 0.6 * s, cY: 0.3 * s, py: 0.7, lhx: 0.6, rhx: 0.6, lhy: -0.3, rhy: -0.3 }), smooth(0, 0.4, u)) }
@@ -391,14 +392,26 @@ export const sampleActor = (e: { a: Actor; b: Baked }, t: number, seed: number, 
   const { a, b } = e;
   const q = clamp((t - b.t0) * HZ, 0, b.x.length - 1.001), i = Math.floor(q), k = q - i;
   const v = at(b.v, i, k), yaw = b.yaw[i] + wrap(b.yaw[Math.min(b.yaw.length - 1, i + 1)] - b.yaw[i]) * k;
-  let pose = P.move(v, at(b.ph, i, k), t, at(b.dir, i, k), seed, (a.ready ?? 0) * smooth(2.5, 0.5, v));
-  for (const c of a.clips) {
-    const u = t - c.t0;
-    const w = u < -c.tin ? 0 : u < -c.tin + 0.12 ? smooth(-c.tin - 0.001, -c.tin + 0.12, u) : u < c.end ? 1 : 1 - smooth(c.end, c.end + c.tout, u);
-    if (w > 0) {
-      const j = clamp((c.t0 - b.t0) * HZ, 0, b.s.length - 1);
-      pose = P.mixPose(pose, c.f(u, at(b.s, i, k) - b.s[Math.floor(j)]), w);
+  const poseAt = (lag: number) => {
+    const tt = t - lag;
+    let q = P.move(v, at(b.ph, i, k) - (lag * v) / P.strideLen(v), tt, at(b.dir, i, k), seed, (a.ready ?? 0) * smooth(2.5, 0.5, v));
+    for (const c of a.clips) {
+      const u = tt - c.t0;
+      const w = u < -c.tin ? 0 : u < -c.tin + 0.12 ? smooth(-c.tin - 0.001, -c.tin + 0.12, u) : u < c.end ? 1 : 1 - smooth(c.end, c.end + c.tout, u);
+      if (w > 0) {
+        const j = clamp((c.t0 - b.t0) * HZ, 0, b.s.length - 1);
+        q = P.mixPose(q, c.f(u, at(b.s, i, k) - b.s[Math.floor(j)]), w);
+      }
     }
+    return q;
+  };
+  // follow-through: hips lead, chest, arms and head arrive a moment later. A diving keeper needs his hands on time
+  const pose = poseAt(0);
+  if (!a.exact) {
+    const late = poseAt(0.045), last = poseAt(0.075);
+    for (const n of ["cX", "cY", "cZ"] as const) pose[P.I[n]] = lerp(pose[P.I[n]], late[P.I[n]], 0.8);
+    for (const n of ["lhx", "lhy", "lhz", "rhx", "rhy", "rhz", "elbowUp"] as const) pose[P.I[n]] = late[P.I[n]];
+    for (const n of ["hX", "hY", "hZ"] as const) pose[P.I[n]] = last[P.I[n]];
   }
   const x = at(b.x, i, k), z = at(b.z, i, k);
   let gaze: [number, number] = [0, 0];
