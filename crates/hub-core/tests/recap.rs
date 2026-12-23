@@ -47,7 +47,8 @@ fn video_input_is_complete() {
     }
     let goals = kas.iter().filter(|k| k["kind"] == "goal").count();
     let own = o.m.goals_timeline().iter().filter(|(_, e)| e.shot.as_ref().unwrap().own_goal).count();
-    assert_eq!(goals + own, (o.m.team(Side::Home).score + o.m.team(Side::Away).score) as usize);
+    assert_eq!(kas.iter().filter(|k| k["own_goal"] == true).count(), own, "own goals are marked");
+    assert_eq!(goals, (o.m.team(Side::Home).score + o.m.team(Side::Away).score) as usize);
     // minutes are in order and the copy has a line per action
     let mins: Vec<u64> = kas.iter().map(|k| k["minute"].as_u64().unwrap()).collect();
     assert!(mins.windows(2).all(|w| w[0] <= w[1]));

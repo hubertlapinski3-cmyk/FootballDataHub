@@ -23,6 +23,8 @@ export type Plan = {
 export type Finish = {
   att: Side;
   from: number;
+  /** put into his own net: the shooter plays for the other team */
+  own: boolean;
   shooter: string;
   passer: string | null;
   S: XY;

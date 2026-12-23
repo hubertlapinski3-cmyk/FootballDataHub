@@ -146,7 +146,7 @@ export const Wipe: React.FC<{ fmt: Fmt; x: number; colors: [string, string] }> =
 };
 
 export const Reconstructed: React.FC<{ fmt: Fmt }> = ({ fmt }) => (
-  <div style={abs({ ...(fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 26 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${26 * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
+  <div style={abs({ ...(fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 34 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${34 * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
 );
 
 export const HookTitle: React.FC<{ fmt: Fmt; u: number; out: number; slug: string; home: Team; away: Team; score: [number, number]; headline: string }> = ({ fmt, u, out, slug, home, away, score, headline }) => {

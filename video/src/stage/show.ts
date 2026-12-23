@@ -317,7 +317,7 @@ export class Show {
       return kn[kn.length - 1][1];
     };
     const side: [number, number] = [-g[1], g[0]];
-    const zone: [number, number, number] = V ? [0.8, -0.24, 0.6] : [0.8, -0.62, 0.62];
+    const zone: [number, number, number] = V ? [0.84, -0.3, 0.64] : [0.8, -0.62, 0.62];
     let cam: Cam, t: number, focus: number;
     if (u < rp.cut) {
       // low in front of the striker as he hits it
@@ -336,9 +336,9 @@ export class Show {
       t = map(rp.b, u);
       const k = (u - rp.cut) / (rp.dur - rp.cut), z = pl.hit?.z ?? pl.target[2], ty = clamp(pl.hit?.y ?? pl.target[1], 0.3, 2.3);
       const nth = this.input.recap.key_actions.filter((q) => q.kind === "goal").indexOf(ka);
-      if (fin.outcome === "goal" && nth % 2 === 0) {
+      if (fin.outcome === "goal") {
         // behind the net, the ball coming at the lens
-        const at = (q: number): V3 => [HL + lerp(5.2, 4.8, q), lerp(1.2, 1.4, q), clamp(z * 0.55, -2.6, 2.6)];
+        const at = (q: number): V3 => [HL + lerp(5.2, 4.8, q), lerp(1.2, 1.4, q), clamp(z * 0.55, -2.6, 2.6) + (nth % 2 ? -Math.sign(z || 1) * 1.6 : 0)];
         const pos = at(k);
         this.playAt(ka, t, pos);
         this.clearView("b" + ka.id, pl, [pl.keeper ?? ""], [0, 0.5, 1].map((x) => ({ t: map(rp.b, lerp(rp.cut, rp.dur, x)), pos: at(x), see: [[HL, ty, z]] as V3[] })));
@@ -351,12 +351,12 @@ export class Show {
         const s = z > 0 ? 1 : -1, zz = clamp(z, -3.4, 3.4);
         const c = pl.ball(fin.tEnd), blocked = fin.outcome === "blocked";
         const ke = blocked ? this.blocker(pl) : pl.keeper ?? "";
-        const at = (q: number): V3 => (blocked ? [c[0] - g[0] * 0.6 + side[0] * s * lerp(4.6, 4.0, q), 0.8, c[2] - g[1] * 0.6 + side[1] * s * lerp(4.6, 4.0, q)] : [HL - lerp(5.8, 5.0, q), 0.8, zz + s * lerp(3.0, 2.4, q)]);
+        const at = (q: number): V3 => (blocked ? [c[0] - g[0] * 0.6 + side[0] * s * lerp(4.6, 4.0, q), 0.8, c[2] - g[1] * 0.6 + side[1] * s * lerp(4.6, 4.0, q)] : [HL - lerp(6.2, 5.2, q), 0.8, zz + s * lerp(3.0, 2.4, q)]);
         const pos = at(k);
         this.playAt(ka, t, pos);
         this.clearView("b" + ka.id, pl, [ke], [0, 0.33, 0.66, 1].map((x) => ({ t: map(rp.b, lerp(rp.cut, rp.dur, x)), pos: at(x), see: (blocked ? [c] : [c, [HL - 1, 1, zz * 0.3]]) as V3[] })));
-        const now = pl.ball(t), nb = 1 - smooth(2.2, 4.5, Math.hypot(now[0] - c[0], now[2] - c[2]));
-        cam = fit(pos, [{ p: mixV(c, now, nb), r: 0.4 }, ...(ke ? this.body(ke, fin.outcome === "goal" ? 0.5 : 1, c) : []), { p: c, r: 0.4 }, ...(blocked ? this.body(fin.shooter, 0.6, c) : [])], asp, zone, V ? [44, 76] : [30, 54], s * 2);
+        const now = pl.ball(t), nb = 1 - smooth(1.2, 3, Math.hypot(now[0] - c[0], now[2] - c[2]));
+        cam = fit(pos, [{ p: mixV(c, now, nb), r: 0.4 }, ...(ke ? this.body(ke, 1, c) : []), { p: c, r: 0.4 }, ...(blocked ? this.body(fin.shooter, 0.6, c) : [])], asp, zone, V ? [44, 76] : [30, 54], s * 2);
         focus = Math.hypot(pos[0] - c[0], pos[2] - c[2]) + 0.4;
       }
       this.grass.at(HL - 2, z);
@@ -367,11 +367,11 @@ export class Show {
 
   // ---------------------------------------------------------------- what it meant to them
   private react(ka: KeyAction, u: number, T: number): Shot {
-    const pl = this.plays[ka.id], V = this.vertical, side = playerOf(this.input, ka.player).side, home = side === "home";
+    const pl = this.plays[ka.id], V = this.vertical, side = ka.side, home = side === "home";
     const seed = ka.minute + ka.player.length * 3 + Number(ka.player.replace(/\D/g, "").slice(-3));
     this.ball.group.visible = false;
     const mates = (n: number) => onPitch(this.input, ka.minute)[side].filter((p) => p.id !== ka.player && p.pos !== "GK").sort((a, b) => Number(b.id === ka.assist) - Number(a.id === ka.assist) || hash(a.number + seed) - hash(b.number + seed)).slice(0, n);
-    if (ka.kind === "goal") {
+    if (ka.kind === "goal" && !ka.own_goal) {
       // three goals, three celebrations: arms out at the lens, the leaping punch, the bouncing huddle
       const nth = this.input.recap.key_actions.filter((q) => q.kind === "goal").indexOf(ka), kind = [1, 2, 0][nth % 3];
       const s = (pl?.S[2] ?? 1) >= 0 ? 1 : -1;
@@ -404,12 +404,12 @@ export class Show {
       // the crowd behind him is his own end's
       const lead = V ? 4.7 : 4.6;
       const cx = at(lerp(run(u), run(u + 0.25), 0.5) + lead - smooth(0.9, 2.6, u) * 1.5, lerp(-1.5, -0.4, smooth(0, 2.4, u)));
-      const cam = alive({ pos: [cx[0], lerp(0.55, 0.85, smooth(0, 2, u)), cx[1]], look: [f.headPos.x * 0.6 + p[0] * 0.4, lerp(f.headPos.y, 0.95, 0.45) + (V ? 0.1 : 0), f.headPos.z * 0.6 + p[1] * 0.4], fov: V ? 52 : 36, roll: lerp(-5, 2, smooth(0, 2.4, u)), up: V ? 0.22 : 0 }, T, 0.016, [[u - 0.72, kind === 1 ? 0 : 0.5]]);
+      const cam = alive({ pos: [cx[0], lerp(0.55, 0.85, smooth(0, 2, u)), cx[1]], look: [f.headPos.x * 0.6 + p[0] * 0.4, lerp(f.headPos.y, 0.95, 0.45) + (V ? 0.1 : 0), f.headPos.z * 0.6 + p[1] * 0.4], fov: V ? 52 : 36, roll: lerp(-5, 2, smooth(0, 2.4, u)), up: V ? 0.34 : 0 }, T, 0.016, [[u - 0.72, kind === 1 ? 0 : 0.5]]);
       this.grass.at(p[0] + d[0] * 2, p[1] + d[1] * 2);
       return { cam, lens: { focus: Math.hypot(cam.pos[0] - f.headPos.x, cam.pos[2] - f.headPos.z), blur: 11, bloom: 0.95 } };
     }
     // a miss or a save: one man alone with it
-    const save = ka.kind === "save", chance = ka.kind === "chance";
+    const save = ka.kind === "save", chance = ka.kind === "chance" || ka.own_goal;
     const X = HL - (save ? 3.5 : 12), Z = clamp((pl?.S[2] ?? 0) * 0.4, -5, 5);
     const yaw = save ? -Math.PI / 2 + 0.35 : -Math.PI / 2 - 0.3;
     const pose = save ? P.mixPose(P.pose({ py: 0.6, cX: 0.4, hX: -0.3 }), P.fists(u), smooth(0, 0.35, u)) : chance ? P.headInHands(u) : P.fists(u * 0.8);
@@ -417,14 +417,14 @@ export class Show {
     const f = this.put(ka.player, X, 0, Z, yaw, pose, face, u);
     const other = save ? pl?.fin.shooter : pl?.keeper;
     if (other && other !== ka.player) {
-      const ps = save ? P.headInHands(u + 0.4) : P.fists(u + 0.3);
-      this.put(other, X + (save ? -0.2 : 4.5), 0, Z + (save ? 2.6 : 2.4), yaw + (save ? 0.5 : 0.1), ps, save ? FACES.pain : FACES.roar, u + 2);
+      const ps = save || ka.own_goal ? P.headInHands(u + 0.4) : P.fists(u + 0.3);
+      this.put(other, X + (save ? -0.2 : 4.5), 0, Z + (save ? 2.6 : 2.4), yaw + (save ? 0.5 : 0.1), ps, save || ka.own_goal ? FACES.pain : FACES.roar, u + 2);
     }
     crowdU.uWild.value = crowdU.uWildAway.value = 0.3;
-    if (save) (home ? crowdU.uWild : crowdU.uWildAway).value = 0.8;
+    if (save || ka.own_goal) (home ? crowdU.uWild : crowdU.uWildAway).value = 0.8;
     const a = lerp(-0.25, 0.12, smooth(0, 2, u));
     const R = V ? 4.7 : 4.4;
-    const cam = alive({ pos: [X - Math.cos(a) * R, 1.0, Z + 0.7 + Math.sin(a) * R], look: [f.headPos.x, V ? 1.12 : 1.0, f.headPos.z + (V ? 0.35 : -0.7)], fov: (V ? 46 : 32) - u * 1.2, roll: 2, up: V ? 0.24 : 0 }, T, 0.014);
+    const cam = alive({ pos: [X - Math.cos(a) * R, 1.0, Z + 0.7 + Math.sin(a) * R], look: [f.headPos.x, V ? 1.12 : 1.0, f.headPos.z + (V ? 0.35 : -0.7)], fov: (V ? 46 : 32) - u * 1.2, roll: 2, up: V ? 0.32 : 0 }, T, 0.014);
     this.grass.at(X - 2, Z);
     return { cam, lens: { focus: R, blur: 10 } };
   }

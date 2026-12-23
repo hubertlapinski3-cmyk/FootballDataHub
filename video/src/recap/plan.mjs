@@ -40,6 +40,17 @@ const frameRow = (input, row, att) => {
   const p1 = hasEnd ? f([row.end_x, row.end_y]) : null;
   return { p0, p1 };
 };
+/**
+ * The rows of a key action's chain, in order. The provider files an own goal under the man who scored it, on the wrong side:
+ * here it becomes a shot of the team it counts for, at the end they attack, still struck by him.
+ */
+const rowsOf = (input, ka) =>
+  ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean).map((r) => {
+    if (!r.own_goal) return r;
+    const near = (input.match.coords || "attacking") !== "attacking" || r.x >= L / 2;
+    const [x, y] = near ? [r.x, r.y] : flip([r.x, r.y]);
+    return { ...r, kind: "shot", side: r.side === "home" ? "away" : "home", x, y, end_x: null, end_y: null, goal: true, outcome: "goal", goal_u: cl((y - W / 2) / 12, -0.7, 0.7), goal_z: 0.12, penalty: false, restart: undefined };
+  });
 /** players on the pitch at `minute`: those with a formation slot whose `on` span covers it, at most 11 a side */
 export const onPitch = (input, minute) => {
   const out = { home: [], away: [] };
@@ -60,7 +71,7 @@ const LEAD = 0.65; // push-in before the first touch
  * their formation slot and the ball, which reads as a coach's board, not as tracking data.
  */
 export const planAction = (input, ka) => {
-  const rows = ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean);
+  const rows = rowsOf(input, ka);
   if (!rows.length) throw new Error(`key action ${ka.id}: no chain rows found in actions`);
   // the clip attacks with the team that had the ball when the chain began (a save or a tackle ends the other team's attack)
   const att = rows[0].side;
@@ -208,7 +219,7 @@ export const GOAL_HALF = 3.66, BAR = 2.44;
  *   tRecv .. tShot    the shooter carries it      tShot .. tEnd    the shot, tEnd = line, keeper, blocker or post
  */
 export const finishOf = (input, ka) => {
-  const rows = ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean);
+  const rows = rowsOf(input, ka);
   let si = -1;
   rows.forEach((r, i) => { if (motionKind(r.kind) === "shot") si = i; });
   if (si < 0) return null;
@@ -235,7 +246,7 @@ export const finishOf = (input, ka) => {
   let recv = pass ? fr(pass).p1 ?? S : from < si ? fr(rows[from]).p0 : S;
   let carry = dist(recv, S);
   const MAXC = 9;
-  if (header || carry < 1.6) { recv = S; carry = 0; }
+  if (header || carry < 1.6 || shot.own_goal) { recv = S; carry = 0; } // an own goal comes straight off the cross
   if (carry > MAXC) {
     // a long run: pick it up on its last metres, the board has shown the rest
     const f = MAXC / carry;
@@ -256,7 +267,7 @@ export const finishOf = (input, ka) => {
   const save = outcome === "saved" ? 1 - Math.min(1.3, range * 0.2) / range : 1;
   const dShot = cl(range / (header ? 14 : 21), 0.42, 1.15) * (outcome === "blocked" ? Math.max(block, 0.3) : save);
   const tEnd = tShot + dShot;
-  return { att, from, shooter: shot.player, passer: pass ? pass.player : null, S, T, A: pass ? A : null, recv, outcome, header, foot: shot.body === "left" ? "left" : "right", penalty, setPiece, lofted, range, reach: outcome === "blocked" ? block : save, tPass, tRecv, tShot, tEnd, live: tEnd + (outcome === "goal" ? 1.3 : 0.9) };
+  return { att, from, own: !!shot.own_goal, shooter: shot.player, passer: pass ? pass.player : null, S, T, A: pass ? A : null, recv, outcome, header, foot: shot.body === "left" ? "left" : "right", penalty, setPiece, lofted, range, reach: outcome === "blocked" ? block : save, tPass, tRecv, tShot, tEnd, live: tEnd + (outcome === "goal" ? 1.3 : 0.9) };
 };
 
 // ------------------------------------------------------------------ the video timeline
@@ -266,7 +277,7 @@ const WPS = 2.5; // words per second the writer is told to aim for
 export const replayOf = (fin) => {
   const a = [[0, fin.tShot - 0.34], [0.85, fin.tShot - 0.02], [1.15, fin.tShot + 0.06]];
   // slow in, almost still for a moment as it is saved or goes in, then away
-  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - 0.32)], [1.95, fin.tEnd - 0.03], [2.2, fin.tEnd + 0.01], [2.95, fin.tEnd + 0.4]];
+  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - (fin.outcome === "goal" ? 0.2 : 0.12))], [1.95, fin.tEnd - 0.03], [2.2, fin.tEnd + 0.01], [2.95, fin.tEnd + 0.4]];
   return { a, b, cut: 1.15, dur: 2.95 };
 };
 /**
@@ -291,7 +302,7 @@ export const buildTimeline = (input) => {
       add({ kind: "finish", dur: fin.live, ...o });
       if (!busy || ka.kind === "goal") add({ kind: "replay", dur: replayOf(fin).dur, ...o });
     }
-    if (ka.react !== false) add({ kind: "react", dur: ka.kind === "goal" ? SEG.party : SEG.react, ...o });
+    if (ka.react !== false) add({ kind: "react", dur: ka.kind === "goal" && !ka.own_goal ? SEG.party : SEG.react, ...o });
   });
   add({ kind: "potm", dur: SEG.potm });
   add({ kind: "end", dur: SEG.end });
