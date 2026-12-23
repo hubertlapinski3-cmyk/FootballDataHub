@@ -142,7 +142,13 @@ const hairSdf = (kind: string): SDF | null => {
       return smin(cap, ellipsoid([0, 0.27, -0.17], [0.105, 0.1, 0.105])(x, y, z), 0.025) + grooves(x, z) * 0.7;
     };
   const side = kind === "side";
-  return (x, y, z) => smin(smax(shell(side ? 0.034 : 0.026)(x, y, z), line(x, z, side ? 0.15 : 0.165, -0.12) - y, 0.02), fringe(x, y, z, side), 0.035) + grooves(x, z);
+  // close to the head all round, a little height on top; a parting and a swept front for "side". Nothing overhangs the
+  // brow: a brim there reads as a cap
+  return (x, y, z) => {
+    const cap = smax(shell(0.03)(x, y, z), line(x, z, 0.142 + (side ? x * 0.16 : 0), -0.12) - y, 0.022);
+    const top = side ? ellipsoid([-0.035, 0.2, 0.03], [0.215, 0.135, 0.2])(x, y - x * 0.12, z) : ellipsoid([0, 0.19, 0.0], [0.205, 0.125, 0.21])(x, y, z);
+    return smin(cap, top, 0.07) + grooves(x, z) * (side ? 1.2 : 0.8);
+  };
 };
 const handSdf = (glove: boolean): SDF => {
   const k = glove ? 1.42 : 1;

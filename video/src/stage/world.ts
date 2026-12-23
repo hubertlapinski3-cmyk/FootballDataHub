@@ -7,7 +7,7 @@ import type { MatDef, Mood } from "./light";
 import { hash, lerp } from "./sdf";
 
 export const HL = 52.5, HW = 34, GOAL_W = 7.32, GOAL_H = 2.44;
-export const NIGHT: Mood = { key: "#fff3dc", keyI: 1.7, dir: [-0.42, 0.8, 0.5], sky: "#8fb2ff", skyI: 0.5, ground: "#5fae58", groundI: 0.36, rim: "#a9ccff", rimI: 1.05, fog: "#0c1a33", fogD: 0.0072 };
+export const NIGHT: Mood = { key: "#fff3dc", keyI: 1.7, dir: [-0.42, 0.8, 0.5], sky: "#8fb2ff", skyI: 0.5, ground: "#5fae58", groundI: 0.24, rim: "#a9ccff", rimI: 1.05, fog: "#0c1a33", fogD: 0.0072 };
 
 export const PITCH_PARS = /* glsl */ `
   uniform float uFelt;

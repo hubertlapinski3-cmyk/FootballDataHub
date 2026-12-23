@@ -62,7 +62,7 @@ export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; la
         <div style={{ display: "inline-block", background: LIME, color: INK, font: `700 ${30 * k}px ${TEXT}`, borderRadius: 26 * k, padding: `${9 * k}px ${22 * k}px`, marginBottom: 14 * k, transform: `scale(${spring(a * 1.4)})`, transformOrigin: "0 50%" }}>{label}</div>
       ) : null}
       <div style={{ background: PLATE, borderRadius: 30 * k, padding: `${24 * k}px ${32 * k}px ${26 * k}px`, borderLeft: `${12 * k}px solid ${color}`, clipPath: `inset(0 ${(1 - inn) * 100}% 0 0 round ${30 * k}px)`, boxSizing: "border-box", width: "fit-content", maxWidth: "100%" }}>
-        <div style={{ font: `800 ${(long ? 52 : 62) * k}px ${SANS}`, lineHeight: 1.1, color: "#fff", letterSpacing: "-0.01em", textWrap: "balance" }}>{title}</div>
+        <div style={{ font: `800 ${(long ? 46 : title.length > 21 ? 52 : 62) * k}px ${SANS}`, lineHeight: 1.1, color: "#fff", letterSpacing: "-0.01em", textWrap: "balance" }}>{title}</div>
         {sub ? <div style={{ font: `600 ${32 * k}px ${TEXT}`, lineHeight: 1.3, color: SOFT, marginTop: 10 * k }}>{sub}</div> : null}
         {chips && chips.length ? (
           <div style={{ display: "flex", gap: 30 * k, marginTop: 20 * k }}>
@@ -142,7 +142,7 @@ export const Wipe: React.FC<{ fmt: Fmt; x: number; colors: [string, string] }> =
 };
 
 export const Reconstructed: React.FC<{ fmt: Fmt }> = ({ fmt }) => (
-  <div style={abs({ ...(fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 26 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${22 * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.78)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
+  <div style={abs({ ...(fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 26 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${26 * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
 );
 
 export const HookTitle: React.FC<{ fmt: Fmt; u: number; out: number; slug: string; home: Team; away: Team; score: [number, number]; headline: string }> = ({ fmt, u, out, slug, home, away, score, headline }) => {
@@ -196,7 +196,7 @@ export const EndCard: React.FC<{ fmt: Fmt; u: number; home: Team; away: Team; sc
         {col(home, scorers[0])}
         {col(away, scorers[1])}
       </div>
-      <div style={abs({ bottom: fmt.vertical ? fmt.safe.bottom : fmt.safe.bottom, font: `600 ${26 * k}px ${TEXT}`, color: "rgba(244,246,239,.8)", textAlign: "center", width: fmt.vertical ? 800 * k : 1200 * k, lineHeight: 1.45, textWrap: "balance" })}>{credit}</div>
+      <div style={abs({ bottom: fmt.vertical ? fmt.safe.bottom : fmt.safe.bottom, font: `600 ${26 * k}px ${TEXT}`, color: "rgba(244,246,239,.92)", background: PLATE, borderRadius: 22 * k, padding: `${14 * k}px ${26 * k}px`, boxSizing: "border-box", textAlign: "center", width: fmt.vertical ? 780 * k : 1200 * k, lineHeight: 1.4, textWrap: "balance" })}>{credit}</div>
     </div>
   );
 };

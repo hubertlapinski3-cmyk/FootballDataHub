@@ -22,7 +22,14 @@ export const Stage: React.FC<{ input: RecapInput; T: number; frame: number; onIn
       if (z < 1 && x > 0 && x < width && y > 0 && y < height) tag = { x, y, text: shortName(p), color: p.pos === "GK" ? input.match[p.side].keeper.shirt : input.match[p.side].kit.shirt, op: 1 };
     }
     onInfo({ frame, tag });
-    continueRender(h);
+    // wait for the 3D to be finished before the browser paints the text over it: with the drawing still queued, a
+    // screenshot can catch labels and wipes half painted
+    const g = show.current.r.gl.getContext();
+    g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
+    let open = true, id = 0;
+    const done = () => { if (open) continueRender(h); open = false; };
+    id = requestAnimationFrame(() => { id = requestAnimationFrame(() => { id = requestAnimationFrame(done); }); });
+    return () => { cancelAnimationFrame(id); done(); };
   }, [frame, input, width, height]);
   return <canvas ref={ref} width={width} height={height} style={{ position: "absolute", inset: 0, width, height }} />;
 };

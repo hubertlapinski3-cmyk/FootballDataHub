@@ -264,11 +264,12 @@ fn kits(th: &MatchTheme, names: [&str; 2]) -> [Value; 2] {
 /// Hair and face for a puppet, chosen from the player id so it never changes between runs. These are house
 /// caricatures, not likenesses.
 fn look(id: u64) -> Value {
-    const HAIR: [&str; 7] = ["short", "side", "curly", "sides", "long", "bun", "none"];
+    // short hair most often; bald and long are the exceptions, as in any squad
+    const HAIR: [&str; 12] = ["short", "side", "curly", "short", "side", "curly", "short", "side", "short", "bun", "long", "none"];
     const COL: [&str; 7] = ["#1e1612", "#3a2a1c", "#6a4a2a", "#b07040", "#d8c08a", "#140e0c", "#8a5a2a"];
     let h = id.wrapping_mul(2654435761) >> 7;
-    let mut v = json!({ "hair": HAIR[(h % 7) as usize], "hairColor": COL[((h / 7) % 7) as usize] });
-    if (h / 49) % 6 == 0 {
+    let mut v = json!({ "hair": HAIR[(h % 12) as usize], "hairColor": COL[((h / 12) % 7) as usize] });
+    if (h / 84) % 6 == 0 {
         v["facial"] = json!("moustache");
     }
     v
@@ -522,11 +523,11 @@ pub fn input(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
         let st = a.player(r.id).unwrap();
         let (_, pl) = m.find_player(r.id).unwrap();
         let stats: Vec<[String; 2]> = if st.goals > 0 {
-            vec![["Goals".into(), st.goals.to_string()], ["xG".into(), format!("{:.2}", st.xg)], ["VAEP".into(), format!("{:+.2}", r.vaep)]]
+            vec![["Goals".into(), st.goals.to_string()], ["xG".into(), format!("{:.2}", st.xg)], ["Value in goals".into(), format!("{:+.2}", r.vaep)]]
         } else if pl.role == Role::Goalkeeper {
-            vec![["Saves".into(), st.saves.to_string()], ["Claims".into(), st.claims.to_string()], ["VAEP".into(), format!("{:+.2}", r.vaep)]]
+            vec![["Saves".into(), st.saves.to_string()], ["Claims".into(), st.claims.to_string()], ["Value in goals".into(), format!("{:+.2}", r.vaep)]]
         } else {
-            vec![["Key passes".into(), st.key_passes.to_string()], ["xT".into(), format!("{:.2}", st.positive_xt)], ["VAEP".into(), format!("{:+.2}", r.vaep)]]
+            vec![["Key passes".into(), st.key_passes.to_string()], ["xT".into(), format!("{:.2}", st.positive_xt)], ["Value in goals".into(), format!("{:+.2}", r.vaep)]]
         };
         let mut v = json!({ "player": pid(r.id), "vaep": r3(r.vaep), "stats": stats });
         if let Some(o) = scout.and_then(|ix| outlier(st, pl, ix, league)) {
@@ -583,6 +584,11 @@ fn copy(m: &Match, kas: &[KeyAction], potm: Option<u64>, rated: &[Rated]) -> Val
     let headline = match multi {
         Some((p, n)) => format!("{} {} for {}", m.find_player(*p).map(|x| x.1.short.clone()).unwrap_or_default(), if *n >= 3 { "hat-trick" } else { "double" }, m.find_player(*p).map(|x| m.team(x.0).name.clone()).unwrap_or_default()),
         None if h.score == aw.score => format!("{} and {} draw {}-{}", h.name, aw.name, h.score, aw.score),
+        // the last goal decided it, late on: that is the story
+        None if winner.score == loser.score + 1 && kas.iter().rev().find(|k| k.kind == "goal").is_some_and(|k| k.minute >= 80 && k.score_after == Some([h.score, aw.score].map(|x| x as _)) && (k.side == "home") == (h.score > aw.score)) => {
+            let k = kas.iter().rev().find(|k| k.kind == "goal").unwrap();
+            format!("{} wins it in minute {}", name(&k.player), k.minute)
+        }
         None => format!("{} beat {} {}-{}", winner.name, loser.name, winner.score, loser.score),
     };
     let actions: Vec<Value> = kas

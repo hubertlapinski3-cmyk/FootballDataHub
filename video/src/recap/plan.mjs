@@ -265,7 +265,8 @@ const WPS = 2.5; // words per second the writer is told to aim for
 /** the slow-motion replay: [video seconds, play time] knots for its two angles */
 export const replayOf = (fin) => {
   const a = [[0, fin.tShot - 0.34], [0.85, fin.tShot - 0.02], [1.15, fin.tShot + 0.06]];
-  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - 0.5)], [2.25, fin.tEnd], [2.95, fin.tEnd + 0.42]];
+  // slow in, almost still for a moment as it is saved or goes in, then away
+  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - 0.32)], [1.95, fin.tEnd - 0.03], [2.2, fin.tEnd + 0.01], [2.95, fin.tEnd + 0.4]];
   return { a, b, cut: 1.15, dur: 2.95 };
 };
 /**

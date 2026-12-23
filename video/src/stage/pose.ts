@@ -187,7 +187,7 @@ export const lift = (t: number): Pose => {
   const b = Math.abs(Math.sin(t * 5)), sw = Math.sin(t * 5);
   const hold = pose({ py: 0.735, cX: -0.02, hX: 0.2, hY: 0.35, lhx: 0.25, lhy: -0.2, lhz: 0.72, rhx: 0.3, rhy: -0.45, rhz: 0.45 });
   const dip = pose({ py: 0.66, pX: 0.12, cX: 0.16, hX: 0.15, hY: 0.3, lhx: 0.3, lhy: -0.5, lhz: 0.6, rhx: 0.35, rhy: -0.6, rhz: 0.3, knee: 0.3 });
-  const up = pose({ dy: b * 0.07, py: 0.73 + b * 0.015, cX: -0.1, hX: -0.2, hY: 0.22, hZ: sw * 0.06, cZ: -0.1 + sw * 0.05, lhx: 0.5, lhy: 0.84, lhz: 0.18, stL: 0.35, rhx: 0.5, rhy: 0.05 + b * 0.35, rhz: 0.45, elbowUp: 0.1, lfx: 0.18, rfx: -0.18 });
+  const up = pose({ dy: b * 0.16, py: 0.73 + b * 0.015, cX: -0.1, hX: -0.2, hY: 0.22, hZ: sw * 0.06, cZ: -0.1 + sw * 0.05, lhx: 0.5, lhy: 0.84, lhz: 0.18, stL: 0.35, rhx: 0.5, rhy: 0.05 + b * 0.35, rhz: 0.45, elbowUp: 0.1, lfx: 0.18, rfx: -0.18 });
   return keys([[0.3, hold], [0.5, dip], [0.78, up, "out"], [9, up]], t);
 };
 /** a ball struck close to the keeper: down behind it, or both hands up to it; `late` lets it through */
