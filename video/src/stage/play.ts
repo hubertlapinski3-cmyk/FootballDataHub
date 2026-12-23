@@ -29,7 +29,7 @@ export type Clip = { t0: number; tin: number; end: number; tout: number; f: (t: 
 export type Actor = { id: string; path: (t: number) => XZ; look: (t: number) => XZ | null; clips: Clip[]; face: (t: number) => string; ready?: number; gaze?: boolean; /** no follow-through: the hands must meet the ball */ exact?: boolean };
 const HZ = 60;
 type Baked = { t0: number; x: Float32Array; z: Float32Array; v: Float32Array; yaw: Float32Array; dir: Float32Array; ph: Float32Array; s: Float32Array };
-const bake = (a: Actor, t0: number, t1: number, seed: number): Baked => {
+export const bake = (a: Actor, t0: number, t1: number, seed: number): Baked => {
   const n = Math.ceil((t1 - t0) * HZ) + 2;
   const F = () => new Float32Array(n);
   const b: Baked = { t0, x: F(), z: F(), v: F(), yaw: F(), dir: F(), ph: F(), s: F() };
@@ -377,7 +377,7 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
   const T0 = -0.6;
   return { fin, ids: actors.map((a) => a.id), actors: Object.fromEntries(actors.map((a, i) => [a.id, { a, b: bake(a, T0, t1 + 0.5, i + seed) }])), ball, hit, S, goalDir: g, target: T, keeper, t1 };
 };
-const mirrorFoot = (id: string) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4 === 0;
+export const mirrorFoot = (id: string) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4 === 0;
 /** wheeling away: arms going up while the legs still run */
 const mixArms = (u: number): Pose => {
   const p = P.move(Math.min(5, 1 + u * 6), u * 2.4, u);

@@ -47,12 +47,14 @@ pub enum Screen {
     /// A club's season in one competition: summary, match log, aggregate boards
     Team { league: String, team: String },
     Compare,
+    /// The action creator: draw a move on a tactics board, then make it in 3D
+    Creator,
     Settings,
 }
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare | Screen::Creator)
     }
 }
 
@@ -227,6 +229,7 @@ pub struct App {
     pub history_job: history_fetch::Shared,
     pub bvb: Option<((data::Stamp, String, usize), std::sync::Arc<screens::BvbData>)>,
     pub fantasy: screens::FantasyUi,
+    pub creator: screens::CreatorUi,
     /// Compare boards recoloured to the series colours, by (scene file, slot)
     pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
     /// window class of this frame: Compact (phone), Regular or Wide (computer)
@@ -349,6 +352,7 @@ impl App {
             history_job: Default::default(),
             bvb: None,
             fantasy: Default::default(),
+            creator: Default::default(),
             series_scenes: Default::default(),
             last_dark: None,
             #[cfg(target_os = "android")]
@@ -606,6 +610,9 @@ impl App {
             ctx.request_repaint();
         }
         let scr = self.screen();
+        if scr != Screen::Creator || ui.input(|i| i.viewport().close_requested()) {
+            self.creator_flush();
+        }
         let global = match self.prefs.theme.as_str() {
             "dark" => true,
             "light" | "print" => false,
@@ -646,8 +653,8 @@ impl App {
         if !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) && self.prefs.onboarded {
             if self.finder.open { self.finder.open = false } else { self.open_search() }
         }
-        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8];
-        let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Settings];
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9];
+        let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Creator, Screen::Settings];
         if let Some(i) = keys.iter().position(|k| !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
             if self.prefs.onboarded && scr != menu[i] {
                 self.finder.open = false;
@@ -771,6 +778,7 @@ impl App {
                 Screen::Bvb => self.bvb_screen(&mut child),
                 Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
+                Screen::Creator => self.creator_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),
             }
         });

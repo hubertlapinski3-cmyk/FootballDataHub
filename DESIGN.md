@@ -211,6 +211,7 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
   overview shows one pitch at a time behind a switch, so it stands on one screen of a computer.
 - One colour per side on every match screen: `style::set_sides` takes the shirts of `App::kits` (club colours,
   the away side changes when they clash), `style::side_col(side)` is the only way charts of a match get a colour.
+- Action creator (`screens/creator.rs`): BOARD_* tokens for felt (#2B7340, #246338), chalk (#F4F0E4) and the wooden frame (#4A2A16, #7A4824). Passes are lime lines, dribbles wavy SERIES_D, runs dashed TEXT_PRIMARY, shots thick SERIES_B, with the same colours on the time line.
 - Goals in 3D (`replay.rs`, `stage3d.rs`, `screens/goals.rs`): STAGE_* tokens for grass, lines, ball, keepers and
   one skin tone for everybody. The figures are nobody's likeness. The line under the picture says what is
   recorded and what is reconstructed; keep it true when the replay changes. Paused means nothing covers the

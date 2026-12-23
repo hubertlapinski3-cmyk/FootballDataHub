@@ -11,6 +11,7 @@ pub const BINOCULARS: &str = "\u{ea64}";
 pub const T_SHIRT: &str = "\u{e670}";
 pub const RANKING: &str = "\u{ed62}";
 pub const SCALES: &str = "\u{e750}";
+pub const STRATEGY: &str = "\u{ea3a}";
 pub const GEAR_SIX: &str = "\u{e272}";
 pub const SQUARES_FOUR: &str = "\u{e464}";
 pub const EXPORT: &str = "\u{eaf0}";
@@ -50,7 +51,7 @@ mod tests {
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
             for fam in [BOLD, FILL] {
                 let id = FontId::new(20.0, FontFamily::Name(fam.into()));
-                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, FILE_TEXT, X, DOWNLOAD_SIMPLE, FOLDER_OPEN, TRASH, MAGNIFYING_GLASS] {
+                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, STRATEGY, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, FILE_TEXT, X, DOWNLOAD_SIMPLE, FOLDER_OPEN, TRASH, MAGNIFYING_GLASS] {
                     assert!(ui.fonts_mut(|f| f.has_glyphs(&id, i)), "{fam} lacks {i:?}");
                 }
             }

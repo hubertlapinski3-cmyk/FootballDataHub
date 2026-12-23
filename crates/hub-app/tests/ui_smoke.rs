@@ -16,7 +16,7 @@ fn empty_library_screens_do_not_panic() {
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, dir.clone());
     app.prefs.onboarded = true;
-    for s in [Screen::Home, Screen::Matches, Screen::Compare, Screen::Settings] {
+    for s in [Screen::Home, Screen::Matches, Screen::Compare, Screen::Creator, Screen::Settings] {
         app.stack = vec![Screen::Home, s];
         run(&mut app, &ctx, 3);
     }

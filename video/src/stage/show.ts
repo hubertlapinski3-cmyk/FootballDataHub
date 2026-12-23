@@ -19,7 +19,7 @@ import { BallMesh, Confetti, crowdU, Grass, HL, HW, netState, NIGHT, PITCH_PARS,
 
 export type Cam = { pos: V3; look: V3; fov: number; roll?: number; /** moves the picture up (+) as a share of half the frame, to clear the text below */ up?: number };
 export type Shot = { cam: Cam; lens: Lens; tag?: { id: string; at: V3 } | null };
-const mixV = (a: V3, b: V3, k: number): V3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+export const mixV = (a: V3, b: V3, k: number): V3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 export const project = (c: Cam, p: V3, w: number, h: number): [number, number, number] => {
   const m = new THREE.PerspectiveCamera(c.fov, w / h, 0.1, 500);
@@ -27,7 +27,7 @@ export const project = (c: Cam, p: V3, w: number, h: number): [number, number, n
   const v = new THREE.Vector3(...p).project(m);
   return [(v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h, v.z];
 };
-const aim = (m: THREE.PerspectiveCamera, c: Cam) => {
+export const aim = (m: THREE.PerspectiveCamera, c: Cam) => {
   m.fov = c.fov;
   m.position.set(...c.pos);
   const d = new THREE.Vector3(...c.look).sub(m.position).normalize();
@@ -38,10 +38,10 @@ const aim = (m: THREE.PerspectiveCamera, c: Cam) => {
   m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
   m.updateMatrixWorld();
 };
-type Must = { p: V3; r: number };
+export type Must = { p: V3; r: number };
 /** turns and zooms a lens standing at `pos` so every point in `pts` (first = the subject) sits inside the clear part of
  *  the picture; `zone` is [half width, bottom, top] in screen units of -1..1 */
-const fit = (pos: V3, pts: Must[], aspect: number, zone: [number, number, number], fovs: [number, number], roll = 0): Cam => {
+export const fit = (pos: V3, pts: Must[], aspect: number, zone: [number, number, number], fovs: [number, number], roll = 0): Cam => {
   const yaw0 = Math.atan2(pts[0].p[2] - pos[2], pts[0].p[0] - pos[0]);
   let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
   for (const { p, r } of pts) {
@@ -62,9 +62,9 @@ const fit = (pos: V3, pts: Must[], aspect: number, zone: [number, number, number
   return { pos, look: [pos[0] + Math.cos(yaw) * Math.cos(pit) * 6, pos[1] + Math.sin(pit) * 6, pos[2] + Math.sin(yaw) * Math.cos(pit) * 6], fov, roll, up: (zone[1] + zone[2]) / 2 };
 };
 /** the finish starts on the passer and cuts to the scorer just after the ball has left */
-const cutAt = (fin: Finish) => (fin.passer ? fin.tPass + Math.min(0.36, (fin.tRecv - fin.tPass) * 0.5) : -1);
+export const cutAt = (fin: Finish) => (fin.passer ? fin.tPass + Math.min(0.36, (fin.tRecv - fin.tPass) * 0.5) : -1);
 /** hand-held drift, plus a kick that dies away after a hit */
-const alive = (c: Cam, t: number, amt = 0.012, hits: Array<[number, number]> = []): Cam => {
+export const alive = (c: Cam, t: number, amt = 0.012, hits: Array<[number, number]> = []): Cam => {
   const d = Math.hypot(c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]);
   let k = 0;
   for (const [age, s] of hits) if (age >= 0 && age < 0.6) k += s * Math.exp(-age * 9);
@@ -132,14 +132,14 @@ export class Show {
     }
     return f;
   }
-  private put(id: string, x: number, y: number, z: number, yaw: number, pose: Pose, face: Face, t: number, gaze: [number, number] = [0, 0]) {
+  protected put(id: string, x: number, y: number, z: number, yaw: number, pose: Pose, face: Face, t: number, gaze: [number, number] = [0, 0]) {
     const f = this.fig(id);
     f.group.visible = true;
     f.apply(x, y, z, yaw, pose);
     f.setFace(face, t, gaze);
     return f;
   }
-  private clear() {
+  protected clear() {
     for (const f of this.figs.values()) f.group.visible = false;
     this.trophy.visible = false;
     this.ball.group.visible = true;
@@ -149,13 +149,13 @@ export class Show {
     netState(null, 0);
     crowdU.uWild.value = crowdU.uWildAway.value = 0.12;
   }
-  private setBall(p: V3, travel: number, dir: [number, number]) {
+  protected setBall(p: V3, travel: number, dir: [number, number]) {
     this.ball.group.position.set(...p);
     this.ball.group.quaternion.setFromAxisAngle(new THREE.Vector3(dir[1], 0, -dir[0]).normalize(), travel / 0.15);
   }
 
   // ---------------------------------------------------------------- a play at time t
-  private playAt(ka: KeyAction, t: number, camPos: V3) {
+  protected playAt(ka: KeyAction, t: number, camPos: V3) {
     const pl = this.plays[ka.id]!;
     const ball = pl.ball(t);
     pl.ids.forEach((id, i) => {
@@ -187,9 +187,9 @@ export class Show {
     crowdU.uWildAway.value = Math.max(base, mineHome ? (goal ? 0.05 : w) : w);
     return { pl, ball };
   }
-  private hidden = new Map<string, Set<string>>();
+  protected hidden = new Map<string, Set<string>>();
   /** who would stand in the way: near the lens, or between it and what it is looking at, at any moment of the shot */
-  private clearView(key: string, pl: Play, keep: string[], at: Array<{ t: number; pos: V3; see: V3[] }>) {
+  protected clearView(key: string, pl: Play, keep: string[], at: Array<{ t: number; pos: V3; see: V3[] }>) {
     let h = this.hidden.get(key);
     if (!h) {
       h = new Set();
@@ -213,12 +213,12 @@ export class Show {
     for (const id of h) this.fig(id).group.visible = false;
   }
   /** head to boots of a figure as it stands now */
-  private body(id: string, w = 1, to?: V3): Must[] {
+  protected body(id: string, w = 1, to?: V3): Must[] {
     const f = this.fig(id), x = f.root.x, z = f.root.z;
     const pts: Must[] = [{ p: [f.headPos.x, f.headPos.y + 0.1, f.headPos.z], r: 0.42 }, { p: [x, 0.05, z], r: 0.35 }];
     return to ? pts.map((q) => ({ p: mixV(to, q.p, w), r: q.r * w })) : pts;
   }
-  private softBall(pl: Play, t: number, r = 0.28): V3 {
+  protected softBall(pl: Play, t: number, r = 0.28): V3 {
     let s: V3 = [0, 0, 0];
     const w = [0.1, 0.2, 0.4, 0.2, 0.1];
     for (let i = 0; i < 5; i++) s = add(s, pl.ball(Math.min(pl.fin.tEnd + 0.05, t + (i - 2) * r * 0.5)), w[i]);
@@ -226,14 +226,14 @@ export class Show {
   }
 
   /** the man nearest the ball when the shot is stopped, keeper and shooter aside */
-  private blocker(pl: Play): string {
+  protected blocker(pl: Play): string {
     const c = pl.ball(pl.fin.tEnd), far = (id: string) => {
       const q = sampleActor(pl.actors[id], pl.fin.tEnd, 0);
       return Math.hypot(q.x - c[0], q.z - c[2]);
     };
     return pl.ids.filter((id) => id !== pl.fin.shooter && id !== pl.keeper).sort((a, b) => far(a) - far(b))[0] ?? "";
   }
-  private finishPos(pl: Play, u: number): V3 {
+  protected finishPos(pl: Play, u: number): V3 {
     const { fin, S, goalDir: g } = pl, V = this.vertical;
     const side: [number, number] = [-g[1], g[0]];
     // behind and beside the shooter, on the open side: away from where the ball comes from
@@ -268,7 +268,7 @@ export class Show {
     const end: V3 = [S[0] + (dx / l) * run + (-dz / l) * la, 1.55, S[2] + (dz / l) * run + (dx / l) * la];
     return mixV(pos, end, c);
   }
-  private finish(ka: KeyAction, u: number, T: number): Shot {
+  protected finish(ka: KeyAction, u: number, T: number): Shot {
     const pl = this.plays[ka.id]!, { fin, goalDir: g } = pl, V = this.vertical;
     const pos = this.finishPos(pl, u);
     this.playAt(ka, u, pos);
@@ -309,7 +309,7 @@ export class Show {
     return { cam, lens: { focus: lerp(d, Math.hypot(pos[0] - ball[0], pos[2] - ball[2]) + 0.3, k2), blur: 5, streak: Math.max(speed * 0.09, 0.3 * (1 - smooth(0, 0.3, u))), streakAt: u < 0.3 ? [0.5, 0.5] : [c[0], 1 - c[1]], flash: 0.28 * Math.max(0, 1 - Math.abs(u - fin.tEnd - 0.03) / 0.07) * (fin.outcome === "goal" ? 1 : 0) }, tag: !first && u < fin.tShot + 0.05 ? { id: fin.shooter, at: [f.headPos.x, f.headPos.y + 0.62, f.headPos.z] } : null };
   }
 
-  private replay(ka: KeyAction, u: number, T: number): Shot {
+  protected replay(ka: KeyAction, u: number, T: number): Shot {
     const pl = this.plays[ka.id]!, { fin, S, goalDir: g } = pl, V = this.vertical, asp = this.w / this.h;
     const rp = replayOf(fin);
     const map = (kn: [number, number][], x: number) => {
@@ -366,7 +366,7 @@ export class Show {
   }
 
   // ---------------------------------------------------------------- what it meant to them
-  private react(ka: KeyAction, u: number, T: number): Shot {
+  protected react(ka: KeyAction, u: number, T: number): Shot {
     const pl = this.plays[ka.id], V = this.vertical, side = ka.side, home = side === "home";
     const seed = ka.minute + ka.player.length * 3 + Number(ka.player.replace(/\D/g, "").slice(-3));
     this.ball.group.visible = false;
@@ -430,7 +430,7 @@ export class Show {
   }
 
   // ---------------------------------------------------------------- the board
-  private boardAll(list: Array<{ id: string; p: [number, number]; on?: boolean }>, drop: (i: number) => number, glow: (id: string) => number, dim: number) {
+  protected boardAll(list: Array<{ id: string; p: [number, number]; on?: boolean }>, drop: (i: number) => number, glow: (id: string) => number, dim: number) {
     for (const p of this.board.pucks.values()) p.group.visible = false;
     list.forEach((q, i) => {
       let k = this.board.pucks.get(q.id);
@@ -451,10 +451,10 @@ export class Show {
       k.group.scale.setScalar(1 + g * 0.14);
     });
   }
-  private overview(): Cam {
+  protected overview(): Cam {
     return this.vertical ? { pos: [-128, 158, 0], look: [2, 0, 0], fov: 38 } : { pos: [0, 92, 98], look: [0, 0, 3], fov: 38 };
   }
-  private follow(b: [number, number]): Cam {
+  protected follow(b: [number, number]): Cam {
     const [x, z] = w2(b);
     if (this.vertical) {
       const lx = Math.min(x + 9, 27);
@@ -462,7 +462,7 @@ export class Show {
     }
     return { pos: [x * 0.8 - 6, 38, z * 0.4 + 52], look: [x * 0.86, 0, z * 0.6], fov: 36 };
   }
-  private boardShot(ka: KeyAction, seg: Segment, u: number, T: number): Shot {
+  protected boardShot(ka: KeyAction, seg: Segment, u: number, T: number): Shot {
     const plan = this.plans[ka.id];
     const b = ballAt(plan, u);
     let sx = 0, sy = 0;
@@ -523,14 +523,14 @@ export class Show {
     }
     return { cam: alive(cam, T, 0.004), lens: { focus: Math.hypot(cam.pos[0] - w[0], cam.pos[1], cam.pos[2] - w[1]), blur: 6, vig: 0.55, streak: fall * 0.35 }, tag };
   }
-  private boardLine(pts: THREE.Vector3[], cam: V3) {
+  protected boardLine(pts: THREE.Vector3[], cam: V3) {
     // resample to the ribbon's own length so a long move is drawn whole
     const n = this.board.line.N, out: THREE.Vector3[] = [];
     for (let i = 0; i < n; i++) out.push(pts[Math.round((i / (n - 1)) * (pts.length - 1))]);
     this.board.line.set(out, new THREE.Vector3(...cam), pts[0].distanceTo(pts[pts.length - 1]) > 0.5 ? 1 : 0, 0.75);
   }
 
-  private hook(u: number, T: number): Shot {
+  protected hook(u: number, T: number): Shot {
     const sq = onPitch(this.input, 0);
     const list = [...sq.home.map((p) => ({ id: p.id, p: p.slot!, on: true })), ...sq.away.map((p) => ({ id: p.id, p: [L - p.slot![0], W - p.slot![1]] as [number, number], on: true }))].sort((a, b) => a.p[0] - b.p[0]);
     const fall = (i: number) => {
@@ -547,7 +547,7 @@ export class Show {
     return { cam: alive(cam, T, 0.003), lens: { focus: Math.hypot(...cam.pos), blur: 4, vig: 0.55 } };
   }
 
-  private potm(u: number, T: number): Shot {
+  protected potm(u: number, T: number): Shot {
     const id = this.input.recap.player_of_match.player, p = playerOf(this.input, id), V = this.vertical;
     this.ball.group.visible = false;
     // he faces away from his own end, so his own people fill the picture behind him
@@ -566,7 +566,7 @@ export class Show {
     this.grass.at(-7.5 * h, 0);
     return { cam, lens: { focus: R, blur: 9, bloom: 1 } };
   }
-  private end(u: number, T: number): Shot {
+  protected end(u: number, T: number): Shot {
     const o = this.overview();
     // the pucks are swept off the board: the score stands on its own
     this.boardAll([], () => 0, () => 0, 0);

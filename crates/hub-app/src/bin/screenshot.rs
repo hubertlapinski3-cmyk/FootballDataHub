@@ -145,7 +145,7 @@ impl Harness {
         }
         for _ in 0..200 {
             self.step(vec![]);
-            if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() {
+            if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() && !self.app.creator.pending() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -157,7 +157,7 @@ impl Harness {
             }
             for _ in 0..200 {
                 self.step(vec![]);
-                if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() {
+                if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() && !self.app.creator.pending() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -181,6 +181,23 @@ fn hub_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.app.hub_tab = hub_app::screens::HubTab::Boards;
     h.shot(&o("3d_hub_boards.png"), 0.0);
     h.app.hub_tab = hub_app::screens::HubTab::Overview;
+}
+
+/// The action creator: a step chosen, a player chosen, the teams and the video page.
+fn creator_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
+    use hub_app::screens::Sel;
+    h.app.stack = vec![Screen::Home, Screen::Creator];
+    h.step(vec![]);
+    h.app.creator.sel = Sel::Step(4);
+    h.app.creator.t = 1.9;
+    h.shot(&o("30_creator_shot.png"), 0.0);
+    h.app.creator.sel = Sel::Player("h10".into());
+    h.app.creator.t = 0.0;
+    h.shot(&o("31_creator_player.png"), 0.0);
+    h.app.creator.tab = 1;
+    h.shot(&o("32_creator_teams.png"), 0.0);
+    h.app.creator.tab = 2;
+    h.shot(&o("33_creator_video.png"), 0.0);
 }
 
 fn rename_dortmund(app: &mut App) {
@@ -291,6 +308,11 @@ if pw.is_none() {
         h.shot(&o("3_hub.png"), 0.0);
         h.shot(&o("3b_hub_scrolled.png"), 1500.0);
         hub_pages(&mut h, &o);
+        return;
+    }
+    // SHOT_CREATOR=1: just the action creator
+    if std::env::var("SHOT_CREATOR").is_ok() {
+        creator_pages(&mut h, &o);
         return;
     }
     h.app.stack = vec![Screen::Onboarding];

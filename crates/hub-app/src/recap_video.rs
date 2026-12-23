@@ -189,19 +189,41 @@ pub fn has_shot_detail(json: &str) -> bool {
     json.contains("\"outcome\"")
 }
 
+/// Makes the 3D video of a move from the action creator.
+pub fn spawn_created(root: &Path, c: &matchhub::creator::Creation, format: Format, state: &Shared, ctx: &egui::Context) {
+    let c = c.clone();
+    start(root, &c.id.clone(), format, state, ctx, move |root, state, ctx| {
+        if let Some(m) = missing() {
+            return Err(m);
+        }
+        let props = matchhub::creator::dir(root).join(format!("{}.props", c.id));
+        let v = matchhub::creator::props(&c, matchhub::creator::characters(root).as_ref());
+        std::fs::create_dir_all(props.parent().unwrap()).and_then(|_| std::fs::write(&props, v.to_string())).map_err(|e| e.to_string())?;
+        let r = render(root, &c.id, &props, if format == Format::Wide { "CreatedWide" } else { "Created" }, format, state, ctx);
+        let _ = std::fs::remove_file(&props);
+        r
+    });
+}
+
 /// Starts the render unless a job is running. `packet` rebuilds the recap input when the match was built
 /// before recap videos existed.
 pub fn spawn(root: &Path, match_id: &str, match_dir: &Path, packet: Option<PathBuf>, format: Format, state: &Shared, ctx: &egui::Context) {
+    let (id, dir) = (match_id.to_string(), match_dir.to_path_buf());
+    start(root, match_id, format, state, ctx, move |root, state, ctx| run(root, &id, &dir, packet, format, state, ctx));
+}
+
+/// Runs a job on a worker thread, one at a time, and leaves its result in `state`.
+fn start(root: &Path, id: &str, format: Format, state: &Shared, ctx: &egui::Context, job: impl FnOnce(&Path, &Shared, &egui::Context) -> Result<Option<PathBuf>, String> + Send + 'static) {
     {
         let mut g = state.lock().unwrap();
         if g.running {
             return;
         }
-        *g = RecapState { running: true, match_id: match_id.to_string(), line: "Starting".into(), format, ..Default::default() };
+        *g = RecapState { running: true, match_id: id.to_string(), line: "Starting".into(), format, ..Default::default() };
     }
-    let (state, ctx, root, id, dir) = (state.clone(), ctx.clone(), root.to_path_buf(), match_id.to_string(), match_dir.to_path_buf());
+    let (state, ctx, root) = (state.clone(), ctx.clone(), root.to_path_buf());
     std::thread::spawn(move || {
-        let result = run(&root, &id, &dir, packet, format, &state, &ctx);
+        let result = job(&root, &state, &ctx);
         let mut g = state.lock().unwrap();
         g.running = false;
         match result {
@@ -285,7 +307,6 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     if let Some(m) = missing() {
         return Err(m);
     }
-    let video = video_dir().unwrap();
     let input = dir.join("recap_input.json");
     let old = std::fs::read_to_string(&input).ok().map(|s| !has_shot_detail(&s));
     // an input from before the 3D finishes still renders, with the foot and the placement guessed: rebuild it when we can
@@ -306,6 +327,12 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
             std::fs::write(&props, v.to_string()).map_err(|e| e.to_string())?;
         }
     }
+    render(root, id, &props, format.composition(), format, state, ctx)
+}
+
+/// Renders one composition of the video project with `props` into `<data>/videos`.
+fn render(root: &Path, id: &str, props: &Path, composition: &str, format: Format, state: &Shared, ctx: &egui::Context) -> Result<Option<PathBuf>, String> {
+    let video = video_dir().ok_or("The video project is not next to the app.")?;
     let os = std::env::consts::OS;
     if !video.join("node_modules").join("@remotion").is_dir() {
         if !say(state, ctx, "Installing the video tools (first time only, a few minutes)", 0.0) {
@@ -323,7 +350,7 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
         return Ok(None);
     }
     let mut c = Command::new(node_tool("npx", os));
-    c.args(["remotion", "render", "src/index.ts", format.composition()])
+    c.args(["remotion", "render", "src/index.ts", composition])
         .arg(&out)
         .arg(format!("--props={}", props.display()))
         .args(["--gl=angle", "--timeout=240000", "--concurrency=50%"])

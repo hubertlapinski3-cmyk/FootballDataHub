@@ -62,6 +62,13 @@ pub const STAGE_BOOT: Color32 = rgb(0x1B1D1A);
 pub const STAGE_KEEPER: [Color32; 2] = [SERIES_D, SERIES_E];
 pub const STAGE_KEEPER_SHORTS: Color32 = rgb(0x24272B);
 // rating scale and results, on black
+// the tactics board of the action creator: felt, chalk and the wooden frame
+pub const BOARD_FELT: Color32 = rgb(0x2B7340);
+pub const BOARD_FELT_2: Color32 = rgb(0x246338);
+pub const BOARD_CHALK: Color32 = rgb(0xF4F0E4);
+pub const BOARD_WOOD: Color32 = rgb(0x4A2A16);
+pub const BOARD_WOOD_2: Color32 = rgb(0x7A4824);
+
 pub const RATING_LOW: Color32 = rgb(0xFF6B5E);
 pub const RATING_MID: Color32 = rgb(0xF2B84B);
 pub const RATING_HIGH: Color32 = rgb(0x7ED957);

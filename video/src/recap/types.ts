@@ -166,4 +166,22 @@ export type RecapInput = {
   music?: { src: string; volume?: number };
   /** credit line on the end card */
   credit?: string;
+  /** a move drawn in the action creator, second by second; only the Created composition reads it */
+  created?: Created;
+};
+
+/** Written by crates/hub-core/src/creator.rs. Everything in the attacking frame: the attack runs to x = 105. */
+export type Created = {
+  name: string;
+  att: Side;
+  /** positions a second in `ball` and `players` */
+  fps: number;
+  dur: number;
+  /** show the move on the tactics board first */
+  board: boolean;
+  touches: Array<{ kind: "pass" | "dribble" | "shot"; player: string; to?: string; t0: number; t1: number; lofted: boolean }>;
+  /** the user's own words for a step */
+  notes: Array<{ t0: number; t1: number; text: string; player: string }>;
+  ball: Array<[number, number, number]>;
+  players: Record<string, XY[]>;
 };

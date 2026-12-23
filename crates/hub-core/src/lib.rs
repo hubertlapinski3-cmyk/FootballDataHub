@@ -2,6 +2,7 @@
 //! Platform-agnostic: used by the CLI and by the Android/desktop app.
 
 pub mod cancel;
+pub mod creator;
 pub mod crests;
 pub mod entities;
 pub mod fantasy;

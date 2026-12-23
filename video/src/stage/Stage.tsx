@@ -7,13 +7,13 @@ import type { RecapInput } from "../recap/types";
 import { project, Show } from "./show";
 
 export type Info = { frame: number; tag: { x: number; y: number; text: string; color: string; op: number } | null };
-export const Stage: React.FC<{ input: RecapInput; T: number; frame: number; onInfo: (i: Info) => void }> = ({ input, T, frame, onInfo }) => {
+export const Stage: React.FC<{ input: RecapInput; T: number; frame: number; onInfo: (i: Info) => void; /** another show than the recap's */ make?: (canvas: HTMLCanvasElement, w: number, h: number, input: RecapInput) => Show }> = ({ input, T, frame, onInfo, make }) => {
   const ref = React.useRef<HTMLCanvasElement>(null);
   const show = React.useRef<Show | null>(null);
   const { width, height } = useVideoConfig();
   React.useLayoutEffect(() => {
     const h = delayRender(`stage frame ${frame}`);
-    if (!show.current) show.current = new Show(ref.current!, width, height, input);
+    if (!show.current) show.current = make ? make(ref.current!, width, height, input) : new Show(ref.current!, width, height, input);
     const s = show.current.draw(T, frame);
     let tag: Info["tag"] = null;
     if (s.tag) {
