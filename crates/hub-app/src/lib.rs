@@ -567,10 +567,11 @@ impl App {
         if !self.auto_crests || running || !self.prefs.portraits || self.crest_job.lock().unwrap().running {
             return;
         }
-        let (Some(now), Some(ix)) = (self.data.catalog.as_ref().map(|c| &c.generated_at), self.data.index.clone()) else { return };
-        if self.portraits_for.as_ref() != Some(now) {
-            self.portraits_for = Some(now.clone());
-            portrait_fetch::spawn(&self.root, portrait_fetch::wanted(&ix), &self.portrait_job, ctx);
+        // a new catalog or a newly built match brings new players
+        let now = format!("{}/{}", self.data.catalog.as_ref().map(|c| c.generated_at.as_str()).unwrap_or(""), self.lib.entries.len());
+        if self.portraits_for.as_ref() != Some(&now) {
+            self.portraits_for = Some(now);
+            portrait_fetch::spawn(&self.root, portrait_fetch::wanted(self.data.index.as_deref(), &self.lib.entries), &self.portrait_job, ctx);
         }
     }
 

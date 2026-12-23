@@ -1,14 +1,21 @@
-//! Player portraits: `<data>/portraits/<whoscored id>.<jpg|png>` with `index.json` beside them. The pictures come
-//! from Transfermarkt and stay on this device exactly as they were sent. A player is matched through the Reep id
-//! register, or by their exact name in the squad of their own club; anything less certain gets no picture, because
-//! a wrong face is worse than none. The site is asked for one thing at a time, its robots.txt is followed, and the
-//! first sign that it does not want to be asked ends the run for a day.
+//! Player portraits: `<data>/portraits/<whoscored id>.<jpg|png>` with `index.json` beside them. Three sources, asked
+//! in this order and each only for the players the one before left open:
+//! TheSportsDB (free documented API, cut-out team photographs), Transfermarkt's portraits, and the free photographs
+//! of Wikimedia Commons, found through the Transfermarkt id Wikidata knows a player by. All are framed alike, head
+//! and shoulders at 139 by 181; Commons pictures carry their author and licence in the index.
+//! A player is matched by an id or date of birth of the Reep register, or by their exact name in their own club;
+//! anything less certain gets no picture, because a wrong face is worse than none. The sites are asked for one
+//! thing at a time, Transfermarkt's robots.txt is followed, and the first sign that a site does not want to be asked
+//! ends its part of the run.
 
 use crate::entities::{entities, key};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// SeetaFace's frontal face model (its licence beside it).
+static FACE_MODEL: &[u8] = include_bytes!("../data/seeta_fd_frontal_v1.0.bin");
 
 const SITE: &str = "https://www.transfermarkt.com";
 
@@ -33,6 +40,12 @@ pub struct Look {
     pub cut: String,
     /// 0 clean-shaven to 1 full beard
     pub beard: f32,
+    /// hair hangs down beside the neck
+    #[serde(default)]
+    pub long: bool,
+    /// how high the hair stands over the forehead, in faces: 0.2 cropped, 0.35 usual, 0.6 an afro
+    #[serde(default)]
+    pub volume: f32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -53,6 +66,15 @@ pub struct Portrait {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     pub fetched: String,
+    /// who took the photograph and under which licence, for pictures that ask to be credited
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licence_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
 }
@@ -80,7 +102,12 @@ impl Index {
     /// The portrait of a player, when it is certain and `name` is the player it was fetched for: ids of other
     /// feeds are other people.
     pub fn find(&self, id: u64, name: &str) -> Option<&Portrait> {
-        self.players.get(&id).filter(|p| p.status == Status::Ok && p.file.is_some() && same_name(&p.name, name))
+        self.known(id, name).filter(|p| p.status == Status::Ok && p.file.is_some())
+    }
+
+    /// What the index has on a player, picture or not.
+    pub fn known(&self, id: u64, name: &str) -> Option<&Portrait> {
+        [id, id + STATSBOMB].iter().find_map(|id| self.players.get(id).filter(|p| same_name(&p.name, name)))
     }
 
     pub fn count(&self) -> usize {
@@ -109,11 +136,15 @@ fn agrees(a: &str, b: &str) -> bool {
     words(a).intersection(&words(b)).any(|w| w.chars().count() >= 3) || same_name(a, b)
 }
 
+/// StatsBomb numbers its players on its own; in the index their ids start here, clear of WhoScored's.
+pub const STATSBOMB: u64 = 1_000_000_000_000;
+
 /// A player to find a portrait for.
 #[derive(Debug, Clone)]
 pub struct Wanted {
     pub id: u64,
     pub name: String,
+    /// their club, or the country of a national team
     pub club: String,
     pub country: Option<&'static str>,
 }
@@ -129,8 +160,12 @@ pub struct Report {
     pub none: usize,
     pub unsure: usize,
     pub failed: usize,
-    /// why the run ended early
+    /// of the fetched: from TheSportsDB, and free photographs of Wikimedia Commons
+    pub sportsdb: usize,
+    pub free: usize,
+    /// why Transfermarkt was left alone
     pub refused: Option<String>,
+    /// a source could not be reached
     pub offline: bool,
 }
 
@@ -239,13 +274,22 @@ struct Site<'a> {
 }
 
 impl Site<'_> {
+    /// A page of Wikidata or Commons: any refusal is a stop, nothing is tried twice.
+    fn json(&mut self, url: &str) -> Result<serde_json::Value, Stop> {
+        serde_json::from_slice(&self.get(url)?).map_err(|_| Stop::Failed)
+    }
+
     fn get(&mut self, url: &str) -> Result<Vec<u8>, Stop> {
+        // the picture hosts are built for many small requests; pages and queries keep the full distance
+        let pause = if [".jpg", ".jpeg", ".png"].iter().any(|e| url.contains(e)) && !url.contains("api.php") { self.pause / 6 } else { self.pause };
         let mut tries = 0;
         let r = loop {
             let r = (self.fetch)(url);
-            std::thread::sleep(self.pause);
+            std::thread::sleep(pause);
             tries += 1;
             match r {
+                // the open interfaces count requests by the minute and say so: one minute's patience, once
+                Ok(r) if r.status == 429 && tries < 2 && !url.starts_with(SITE) => std::thread::sleep(self.pause * 30),
                 Ok(r) => break r,
                 Err(_) if tries < 3 => {}
                 Err(_) => return Err(Stop::Offline),
@@ -253,7 +297,7 @@ impl Site<'_> {
         };
         match r.status {
             200 => Ok(r.body),
-            202 | 401 | 403 | 405 | 429 | 503 => Err(Stop::Refused(format!("Transfermarkt refused the request ({}). Nothing more is asked today.", r.status))),
+            202 | 401 | 403 | 405 | 429 | 503 => Err(Stop::Refused(format!("{} refused the request ({}). Nothing more is asked today.", crate::net::host_of(url), r.status))),
             _ => Err(Stop::Failed),
         }
     }
@@ -281,6 +325,9 @@ impl Site<'_> {
 /// The Transfermarkt id of a player: from the register when it names one person and the squad page does not
 /// contradict it, else the one squad member with exactly this name.
 fn resolve(w: &Wanted, squad: &HashMap<u64, Member>) -> Option<(u64, &'static str, f32)> {
+    if w.id >= STATSBOMB {
+        return None;
+    }
     if let Some(p) = entities().player_by_whoscored(w.id) {
         if let [tm] = p.transfermarkt[..] {
             let known = agrees(&p.name, &w.name) || squad.get(&tm).is_some_and(|m| agrees(&m.name, &w.name));
@@ -309,10 +356,14 @@ pub fn fetch_all(
     let mut ix = Index::read(dir);
     ix.version = 1;
     let mut rep = Report::default();
+    // yesterday's refusal is forgotten; today's leaves only the free photographs
     if ix.refused.as_deref() == Some(today) {
-        rep.refused = Some("Transfermarkt refused earlier today. The next try is tomorrow.".into());
-        return Ok(rep);
+        rep.refused = Some("Transfermarkt refused earlier today and is asked again tomorrow.".into());
+    } else {
+        ix.refused = None;
     }
+    // which of the sources still answers
+    let (mut tm, mut commons, mut sportsdb) = (rep.refused.is_none(), true, true);
     let open: Vec<&Wanted> = wanted.iter().filter(|w| due(ix.players.get(&w.id), dir, today)).collect();
     let mut clubs: Vec<(&str, Vec<&Wanted>)> = vec![];
     for w in &open {
@@ -323,46 +374,294 @@ pub fn fetch_all(
     }
     let mut site = Site { fetch, pause, robots: None };
     let mut n = 0;
-    'run: for (club, players) in clubs {
-        if !go(n, open.len(), club) {
+    for (club, players) in clubs {
+        if !(tm || commons || sportsdb) || !go(n, open.len(), club) {
             break;
         }
-        let squad = match crate::crests::tm_id(club, players[0].country).map(|id| site.page(&format!("/-/kader/verein/{id}"))) {
-            Some(Ok(html)) => members(&html),
-            Some(Err(stop @ (Stop::Refused(_) | Stop::Offline))) => {
-                rep.end(stop);
+        let mut found: Vec<(&Wanted, Portrait)> = vec![];
+        for (i, w) in players.iter().enumerate() {
+            if !sportsdb || !go(n + i, open.len(), &w.name) {
                 break;
             }
-            _ => HashMap::new(),
-        };
-        for w in players {
-            if !go(n, open.len(), &w.name) {
-                break 'run;
-            }
-            n += 1;
-            match one(dir, w, &squad, &mut site, today) {
-                Ok(p) => {
-                    match p.status {
-                        Status::Ok => rep.fetched += 1,
-                        Status::None => rep.none += 1,
-                        Status::Unsure => rep.unsure += 1,
-                        Status::Failed => rep.failed += 1,
-                    }
-                    ix.players.insert(w.id, p);
+            match cutout(dir, w, &mut site, today) {
+                Ok(Some(p)) => {
+                    rep.sportsdb += 1;
+                    found.push((*w, p));
                 }
+                Ok(None) | Err(Stop::Failed) => {}
+                Err(stop) => {
+                    sportsdb = false;
+                    rep.offline |= matches!(stop, Stop::Offline);
+                }
+            }
+        }
+        let have = |found: &[(&Wanted, Portrait)], w: &Wanted| found.iter().any(|(f, p)| f.id == w.id && p.status == Status::Ok);
+        let mut squad = HashMap::new();
+        if tm && players.iter().any(|w| !have(&found, w)) {
+            match crate::crests::tm_id(club, players[0].country).map(|id| site.page(&format!("/-/kader/verein/{id}"))) {
+                Some(Ok(html)) => squad = members(&html),
+                Some(Err(stop @ (Stop::Refused(_) | Stop::Offline))) => {
+                    rep.end(stop);
+                    tm = false;
+                }
+                _ => {}
+            }
+        }
+        for w in &players {
+            if have(&found, w) {
+                continue;
+            }
+            if !tm || !go(n, open.len(), &w.name) {
+                break;
+            }
+            match one(dir, w, &squad, &mut site, today) {
+                Ok(p) => found.push((*w, p)),
                 Err(stop) => {
                     rep.end(stop);
-                    break 'run;
+                    tm = false;
                 }
             }
+        }
+        // whoever is still without a picture but known by id; Wikidata has everybody's height
+        let mut left: Vec<(&Wanted, Portrait)> = vec![];
+        for w in &players {
+            if let Some((tm, how, sure)) = resolve(w, &squad) {
+                let status = if have(&found, w) { Status::Ok } else { Status::Failed };
+                left.push((*w, Portrait { status, name: w.name.clone(), tm: Some(tm), matched: Some(how.into()), confidence: sure, fetched: today.into(), ..Default::default() }));
+            }
+        }
+        for part in left.chunks_mut(40) {
+            if !commons || !go(n, open.len(), club) {
+                break;
+            }
+            match free(dir, part, &mut site) {
+                Ok(()) | Err(Stop::Failed) => {}
+                Err(stop) => {
+                    commons = false;
+                    rep.offline |= matches!(stop, Stop::Offline);
+                }
+            }
+        }
+        for (w, p) in left {
+            let there = found.iter_mut().find(|(f, _)| f.id == w.id);
+            if p.file.is_some() {
+                rep.free += 1;
+                found.retain(|(f, _)| f.id != w.id);
+                found.push((w, p));
+            } else if let Some((_, f)) = there {
+                f.height_cm = p.height_cm;
+            }
+        }
+        for (w, p) in found {
+            match p.status {
+                Status::Ok => rep.fetched += 1,
+                Status::None => rep.none += 1,
+                Status::Unsure => rep.unsure += 1,
+                Status::Failed => rep.failed += 1,
+            }
+            ix.players.insert(w.id, p);
+        }
+        n += players.len();
+        if rep.refused.is_some() {
+            ix.refused = Some(today.to_string());
         }
         ix.write(dir)?;
     }
-    if rep.refused.is_some() {
-        ix.refused = Some(today.to_string());
-    }
     ix.write(dir)?;
     Ok(rep)
+}
+
+/// Asks TheSportsDB for a player and takes their cut-out photograph when the person is certain.
+fn cutout(dir: &Path, w: &Wanted, site: &mut Site, today: &str) -> Result<Option<Portrait>, Stop> {
+    const API: &str = "https://www.thesportsdb.com/api/v1/json/123";
+    let v = site.json(&format!("{API}/searchplayers.php?p={}", enc(&w.name)))?;
+    let st = |p: &serde_json::Value, k: &str| p[k].as_str().unwrap_or("").to_string();
+    let hits: Vec<&serde_json::Value> = v["player"].as_array().into_iter().flatten().filter(|p| st(p, "strSport") == "Soccer" && st(p, "strGender") != "Female" && agrees(&st(p, "strPlayer"), &w.name)).collect();
+    let only = |f: &dyn Fn(&serde_json::Value) -> bool| {
+        let mut it = hits.iter().copied().filter(|p| f(p));
+        it.next().filter(|_| it.next().is_none())
+    };
+    let here = w.id < STATSBOMB;
+    let dob = here.then(|| crate::reep::by_whoscored(w.id)).flatten().map(|p| p.dob.as_str()).filter(|d| d.len() == 10);
+    let club = key(&w.club);
+    let by_dob = dob.and_then(|d| only(&|p| st(p, "dateBorn") == d));
+    let by_club = || only(&|p| same_name(&st(p, "strPlayer"), &w.name) && dob.is_none_or(|d| st(p, "dateBorn") == d) && {
+        // half of Spain is called Nacho: a country only settles a full name of two words, a club also a single one
+        let full = words(&w.name).len() > 1 && key(&st(p, "strPlayer")) == key(&w.name);
+        key(&st(p, "strTeam")) == club || (full && key(&st(p, "strNationality")) == club)
+    });
+    let (hit, how, sure) = if let Some(p) = by_dob {
+        (p, "register", 1.0)
+    } else if let Some(p) = by_club() {
+        (p, "squad", 0.9)
+    } else {
+        // one person of that name: their full record names the Transfermarkt id
+        let known = if here { entities().player_by_whoscored(w.id).filter(|p| p.transfermarkt.len() == 1).map(|p| p.transfermarkt[0].to_string()) } else { None };
+        let (Some(p), Some(tm)) = (only(&|p| same_name(&st(p, "strPlayer"), &w.name)), known) else { return Ok(None) };
+        let full = site.json(&format!("{API}/lookupplayer.php?id={}", enc(&st(p, "idPlayer"))))?;
+        if st(&full["players"][0], "idTransferMkt") != tm {
+            return Ok(None);
+        }
+        (p, "register", 1.0)
+    };
+    for url in ["strCutout", "strThumb"].map(|k| st(hit, k)).iter().filter(|u| u.starts_with("https://")) {
+        let bytes = match site.get(url) {
+            Ok(b) => b,
+            Err(Stop::Failed) => continue,
+            Err(stop) => return Err(stop),
+        };
+        let Ok(img) = image::load_from_memory(&bytes) else { continue };
+        let Some(cut) = head_and_shoulders(&on_grey(&img.to_rgba8())) else { continue };
+        let mut p = Portrait { name: w.name.clone(), matched: Some(how.into()), confidence: sure, fetched: today.into(), ..Default::default() };
+        p.tm = entities().player_by_whoscored(w.id).filter(|_| here).and_then(|p| p.transfermarkt.first().copied());
+        if save(dir, w.id, &cut, &mut p) {
+            (p.image, p.source) = (Some(url.clone()), Some(format!("https://www.thesportsdb.com/player/{}", st(hit, "idPlayer"))));
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+/// A cut-out on the pale grey portraits usually have behind them.
+fn on_grey(img: &image::RgbaImage) -> image::RgbImage {
+    image::RgbImage::from_fn(img.width(), img.height(), |x, y| {
+        let p = img.get_pixel(x, y).0;
+        let a = p[3] as u32;
+        image::Rgb([(p[0], 221), (p[1], 225), (p[2], 228)].map(|(c, g)| ((c as u32 * a + g * (255 - a)) / 255) as u8))
+    })
+}
+
+/// Writes a framed picture and what the figures take from it.
+fn save(dir: &Path, id: u64, cut: &image::RgbImage, p: &mut Portrait) -> bool {
+    let mut jpg = std::io::Cursor::new(vec![]);
+    let file = format!("{id}.jpg");
+    let ok = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 90).encode_image(cut).is_ok() && put(&dir.join(&file), jpg.get_ref()).is_ok();
+    if ok {
+        (p.status, p.file, p.look) = (Status::Ok, Some(file), look(cut));
+    }
+    ok
+}
+
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn dec(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (vec![], 0);
+    while i < b.len() {
+        match (b[i], b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(c)) => {
+                out.push(c);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Looks for free photographs of up to forty players at once: Wikidata names the picture for a Transfermarkt id,
+/// Commons its author and licence. A picture is taken when one face stands out in it.
+fn free(dir: &Path, players: &mut [(&Wanted, Portrait)], site: &mut Site) -> Result<(), Stop> {
+    let ids: Vec<String> = players.iter().filter_map(|(_, p)| p.tm).map(|t| format!("\"{t}\"")).collect();
+    let q = format!(
+        "SELECT ?tm ?pLabel ?img ?h WHERE {{ VALUES ?tm {{ {} }} ?p wdt:P2446 ?tm . OPTIONAL {{ ?p wdt:P18 ?img }} OPTIONAL {{ ?p wdt:P2048 ?h }} SERVICE wikibase:label {{ bd:serviceParam wikibase:language \"en,mul,de,es,fr,it,pt,nl,pl\" }} }}",
+        ids.join(" ")
+    );
+    let v = site.json(&format!("https://query.wikidata.org/sparql?format=json&query={}", enc(&q)))?;
+    let mut files: Vec<(usize, String)> = vec![];
+    for row in v["results"]["bindings"].as_array().into_iter().flatten() {
+        let s = |k: &str| row[k]["value"].as_str().unwrap_or("");
+        let Some(i) = s("tm").parse().ok().and_then(|t: u64| players.iter().position(|(_, p)| p.tm == Some(t))) else { continue };
+        if !agrees(s("pLabel"), &players[i].0.name) {
+            continue;
+        }
+        // written in metres by some and in centimetres by others
+        if let Ok(h) = s("h").parse::<f32>() {
+            let cm = if h < 3.0 { h * 100.0 } else { h };
+            if (150.0..=215.0).contains(&cm) {
+                players[i].1.height_cm = Some(cm.round() as u32);
+            }
+        }
+        if let Some((_, f)) = s("img").rsplit_once('/') {
+            let f = format!("File:{}", dec(f).replace('_', " "));
+            if !files.contains(&(i, f.clone())) {
+                files.push((i, f));
+            }
+        }
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut titles: Vec<&str> = files.iter().map(|(_, f)| f.as_str()).collect();
+    titles.dedup();
+    titles.truncate(50);
+    let v = site.json(&format!(
+        "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=960&iiextmetadatafilter=Artist%7CLicenseShortName%7CLicenseUrl&titles={}",
+        enc(&titles.join("|"))
+    ))?;
+    let tags = re(r"<[^>]*>");
+    for page in v["query"]["pages"].as_array().into_iter().flatten() {
+        let info = &page["imageinfo"][0];
+        let meta = |k: &str| {
+            let t = unescape(&tags.replace_all(info["extmetadata"][k]["value"].as_str().unwrap_or(""), ""));
+            (!t.is_empty()).then(|| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        };
+        let (Some(title), Some(url), Some(licence)) = (page["title"].as_str(), info["thumburl"].as_str().and_then(|u| u.split('?').next()), meta("LicenseShortName")) else { continue };
+        for (i, _) in files.iter().filter(|(_, f)| f == title) {
+            let (w, p) = &mut players[*i];
+            if p.status == Status::Ok {
+                continue;
+            }
+            let bytes = match site.get(url) {
+                Ok(b) => b,
+                Err(Stop::Failed) => continue,
+                Err(stop) => return Err(stop),
+            };
+            let Some(cut) = image::load_from_memory(&bytes).ok().and_then(|i| head_and_shoulders(&i.to_rgb8())) else { continue };
+            if save(dir, w.id, &cut, p) {
+                p.image = Some(url.to_string());
+                p.source = info["descriptionurl"].as_str().map(String::from);
+                (p.author, p.licence, p.licence_url) = (Some(meta("Artist").unwrap_or_else(|| "unknown author".into())), Some(licence.clone()), meta("LicenseUrl"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The faces of a picture as x, y, width, height, the largest first.
+fn faces(img: &image::RgbImage) -> Vec<[f32; 4]> {
+    let Ok(model) = rustface::read_model(std::io::Cursor::new(FACE_MODEL)) else { return vec![] };
+    let mut d = rustface::create_detector_with_model(model);
+    d.set_min_face_size(40.max(img.width() / 16));
+    d.set_score_thresh(2.0);
+    d.set_pyramid_scale_factor(0.8);
+    d.set_slide_window_step(4, 4);
+    let g = image::DynamicImage::ImageRgb8(img.clone()).to_luma8();
+    let mut v: Vec<[f32; 4]> = d.detect(&rustface::ImageData::new(&g, g.width(), g.height())).iter().map(|f| f.bbox()).map(|b| [b.x() as f32, b.y() as f32, b.width() as f32, b.height() as f32]).collect();
+    v.sort_by(|a, b| b[2].total_cmp(&a[2]));
+    v
+}
+
+/// Cuts a photograph to the frame of a portrait, 139 by 181, around its one clear face. None when there is no
+/// face, or a second one nearly as large: then nobody can say whose picture it is.
+fn head_and_shoulders(img: &image::RgbImage) -> Option<image::RgbImage> {
+    let v = faces(img);
+    let f = v.first()?;
+    if v.get(1).is_some_and(|s| s[2] > 0.7 * f[2]) {
+        return None;
+    }
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let w = (f[2] * 2.15).min(iw).min(ih * 139.0 / 181.0);
+    let h = w * 181.0 / 139.0;
+    let x = (f[0] + f[2] / 2.0 - w / 2.0).clamp(0.0, iw - w);
+    let y = (f[1] + f[3] / 2.0 - h * 0.47).clamp(0.0, ih - h);
+    let cut = image::imageops::crop_imm(img, x as u32, y as u32, w as u32, h as u32).to_image();
+    Some(if cut.width() > 278 { image::imageops::resize(&cut, 278, 362, image::imageops::FilterType::Lanczos3) } else { cut })
 }
 
 fn one(dir: &Path, w: &Wanted, squad: &HashMap<u64, Member>, site: &mut Site, today: &str) -> Result<Portrait, Stop> {
@@ -404,7 +703,9 @@ fn one(dir: &Path, w: &Wanted, squad: &HashMap<u64, Member>, site: &mut Site, to
 
 /// The real request, with the app's usual headers.
 pub fn download(url: &str) -> Result<Reply, String> {
-    let (status, body) = crate::net::get(url, &[("Accept", "text/html,image/jpeg,image/png;q=0.9,*/*;q=0.5"), ("Accept-Language", "en-GB,en;q=0.9")], 30).map_err(|e| format!("{e:#}"))?;
+    // Wikimedia asks programs to say what they are
+    let own = if crate::net::host_of(url).contains("wiki") { "DataHub/1.0 (desktop football statistics app)" } else { crate::net::UA };
+    let (status, body) = crate::net::get(url, &[("User-Agent", own), ("Accept", "text/html,image/jpeg,image/png;q=0.9,*/*;q=0.5"), ("Accept-Language", "en-GB,en;q=0.9")], 30).map_err(|e| format!("{e:#}"))?;
     Ok(Reply { status, body })
 }
 
@@ -418,76 +719,117 @@ fn lum(c: [f32; 3]) -> f32 {
     0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
 }
 
-/// The middle colour of a patch given in shares of the picture.
-fn patch(img: &image::RgbImage, x: [f32; 2], y: [f32; 2]) -> [f32; 3] {
-    let (w, h) = (img.width() as f32, img.height() as f32);
+/// The middle colour of a patch, in shares of the face it belongs to; None when it lies outside the picture.
+fn patch(img: &image::RgbImage, f: [f32; 4], u: [f32; 2], v: [f32; 2]) -> Option<[f32; 3]> {
+    let span = |o: f32, d: f32, s: [f32; 2], max: u32| {
+        let (a, b) = ((o + d * s[0]).max(0.0) as u32, (o + d * s[1]).max(0.0) as u32);
+        a..b.min(max).max(a)
+    };
     let mut ch: [Vec<u8>; 3] = Default::default();
-    for j in (y[0] * h) as u32..((y[1] * h) as u32).max((y[0] * h) as u32 + 1).min(img.height()) {
-        for i in (x[0] * w) as u32..((x[1] * w) as u32).max((x[0] * w) as u32 + 1).min(img.width()) {
-            for (c, v) in ch.iter_mut().zip(img.get_pixel(i, j).0) {
-                c.push(v);
+    for j in span(f[1], f[3], v, img.height()) {
+        for i in span(f[0], f[2], u, img.width()) {
+            for (c, p) in ch.iter_mut().zip(img.get_pixel(i, j).0) {
+                c.push(p);
             }
         }
     }
-    ch.map(|mut v| {
+    if ch[0].len() < 6 {
+        return None;
+    }
+    Some(ch.map(|mut v| {
         v.sort_unstable();
-        v.get(v.len() / 2).copied().unwrap_or(0) as f32
-    })
+        v[v.len() / 2] as f32
+    }))
 }
 
-/// Reads skin, hair and beard from a head-and-shoulders portrait. None when the middle of the picture is not
-/// plainly a face, so the figure keeps its neutral look.
+/// Reads skin, hair and beard from a head-and-shoulders portrait. None when there is no face in it that plainly
+/// shows skin, so the figure keeps its neutral look.
 pub fn look(img: &image::RgbImage) -> Option<Look> {
-    let shape = img.height() as f32 / img.width().max(1) as f32;
-    if img.width() < 60 || !(1.1..1.6).contains(&shape) {
+    if img.width() < 60 {
         return None;
     }
-    let cheeks = [patch(img, [0.34, 0.42], [0.46, 0.54]), patch(img, [0.58, 0.66], [0.46, 0.54])];
-    let skin: [f32; 3] = std::array::from_fn(|i| (cheeks[0][i] + cheeks[1][i]) / 2.0);
-    let far = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>();
-    // skin is warmer than it is green, greener than it is blue; both cheeks agree
-    if !(skin[0] > skin[1] + 6.0 && skin[1] >= skin[2] - 4.0 && lum(skin) > 30.0) || far(cheeks[0], cheeks[1]) > 130.0 {
-        return None;
-    }
-    // down the middle from the top: background, hair, forehead
-    let rows: Vec<[f32; 3]> = (0..24).map(|i| patch(img, [0.44, 0.56], [i as f32 * 0.015, (i + 1) as f32 * 0.015])).collect();
-    let back = rows[0];
-    let hairy: Vec<[f32; 3]> = rows.iter().copied().filter(|c| far(*c, skin) > 75.0 && far(*c, back) > 60.0).collect();
-    let (cut, hair) = match hairy.len() {
-        0..=2 => ("bald", [skin[0] * 0.45, skin[1] * 0.42, skin[2] * 0.4]),
-        n => {
-            let mid = |i: usize| {
-                let mut v: Vec<f32> = hairy.iter().map(|c| c[i]).collect();
-                v.sort_by(f32::total_cmp);
-                v[v.len() / 2]
-            };
-            (if n >= 9 { "full" } else { "short" }, [mid(0), mid(1), mid(2)])
-        }
+    // small portraits are doubled: the detector wants forty pixels of face
+    let big;
+    let img = if img.width() < 200 {
+        big = image::imageops::resize(img, img.width() * 2, img.height() * 2, image::imageops::FilterType::Triangle);
+        &big
+    } else {
+        img
     };
-    let chin = [patch(img, [0.36, 0.43], [0.64, 0.7]), patch(img, [0.57, 0.64], [0.64, 0.7])];
-    let shade = (lum(skin) - (lum(chin[0]) + lum(chin[1])) / 2.0) / lum(skin);
+    read_look(img, *faces(img).first()?)
+}
+
+fn read_look(img: &image::RgbImage, f: [f32; 4]) -> Option<Look> {
+    let far = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>();
+    // the brighter half of cheeks and nose: one side of a face is often in shadow
+    let mut spots: Vec<[f32; 3]> = [([0.18, 0.32], [0.52, 0.64]), ([0.68, 0.82], [0.52, 0.64]), ([0.44, 0.56], [0.42, 0.6])].into_iter().filter_map(|(u, v)| patch(img, f, u, v)).collect();
+    spots.sort_by(|a, b| lum(*b).total_cmp(&lum(*a)));
+    let skin: [f32; 3] = std::array::from_fn(|i| spots.iter().take(2).map(|c| c[i]).sum::<f32>() / spots.len().clamp(1, 2) as f32);
+    // skin is warmer than it is green, greener than it is blue
+    if spots.len() < 2 || !(skin[0] > skin[1] + 6.0 && skin[1] >= skin[2] - 6.0 && lum(skin) > 28.0) {
+        return None;
+    }
+    // down the middle from the top edge: background, then hair, then the forehead
+    let step = 0.03;
+    let edge = f[1] / f[3];
+    let rows: Vec<[f32; 3]> = (0..((edge + 0.3) / step) as usize).filter_map(|i| patch(img, f, [0.36, 0.64], [i as f32 * step - edge, (i + 1) as f32 * step - edge])).collect();
+    let corner = [[-0.45, -0.25], [1.25, 1.45]].into_iter().filter_map(|u| patch(img, f, u, [-edge, 0.12 - edge])).next().or(rows.first().copied())?;
+    let head = rows.iter().position(|c| far(*c, corner) > 45.0).unwrap_or(0);
+    // shine on a scalp is brighter skin, not hair; blond is yellower than skin
+    let is_hair = |c: [f32; 3]| far(c, skin) > 24.0 + 0.1 * lum(skin) && (lum(c) < lum(skin) * 0.86 || (c[1] - c[2]) > (skin[1] - skin[2]) + 10.0);
+    // a light fringe line or a parting does not end it: three rows of forehead do
+    let mut end = head;
+    for i in head..rows.len() {
+        if is_hair(rows[i]) {
+            end = i + 1;
+        } else if i >= end + 3 {
+            break;
+        }
+    }
+    let mut hair: Vec<[f32; 3]> = rows[head..end].iter().copied().filter(|c| is_hair(*c)).collect();
+    let volume = hair.len() as f32 * step;
+    hair.sort_by(|a, b| lum(*a).total_cmp(&lum(*b)));
+    let hair = (volume > 0.08).then(|| hair[hair.len() / 3]);
+    let side = |u: [f32; 2]| hair.is_some_and(|h| [[0.7, 0.85], [0.85, 1.0]].iter().all(|v| patch(img, f, u, *v).is_some_and(|c| (far(c, h) < 120.0 || lum(c) < lum(skin) * 0.5) && far(c, corner) > 90.0)));
+    let long = side([-0.3, -0.12]) && side([1.12, 1.3]);
+    let cut = match hair {
+        None => "bald",
+        Some(_) if volume > 0.42 || long => "full",
+        _ => "short",
+    };
+    // jaw and chin against the cheeks
+    let mut jaw: Vec<f32> = [([0.4, 0.6], [1.0, 1.08]), ([0.4, 0.6], [1.1, 1.18]), ([0.16, 0.28], [0.9, 1.0]), ([0.72, 0.84], [0.9, 1.0])].into_iter().filter_map(|(u, v)| patch(img, f, u, v)).map(lum).collect();
+    jaw.sort_by(f32::total_cmp);
+    // the middle of them: one side in shadow, or the shadow under the chin, is no beard
+    let shade = if jaw.len() == 4 { 1.0 - (jaw[1] + jaw[2]) / 2.0 / lum(skin) } else { 0.0 };
+    let hair = hair.unwrap_or([skin[0] * 0.4, skin[1] * 0.36, skin[2] * 0.33]);
     let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", c[0] as u8, c[1] as u8, c[2] as u8);
-    Some(Look { skin: hex(skin), hair: hex(hair), cut: cut.into(), beard: ((shade - 0.18) / 0.35).clamp(0.0, 1.0) })
+    Some(Look { skin: hex(skin), hair: hex(hair), cut: cut.into(), beard: ((shade - 0.2) / 0.35).clamp(0.0, 1.0), long, volume })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn face(hair_rows: u32, beard: bool) -> image::RgbImage {
-        // a drawn placeholder: grey ground, oval skin, a band of hair, maybe a dark jaw
-        image::RgbImage::from_fn(139, 181, |x, y| {
-            let (dx, dy) = ((x as f32 - 69.5) / 36.0, (y as f32 - 84.0) / 56.0);
+    /// A drawn placeholder: grey ground, oval skin, hair from the top down to `hair_to`, maybe a dark jaw. Its face
+    /// box is `BOX`.
+    fn face(hair_to: u32, beard: bool) -> image::RgbImage {
+        image::RgbImage::from_fn(278, 362, |x, y| {
+            let (dx, dy) = ((x as f32 - 139.0) / 72.0, (y as f32 - 168.0) / 112.0);
             if dx * dx + dy * dy > 1.0 {
                 return image::Rgb([225, 228, 230]);
             }
-            if y < 28 + hair_rows || (beard && y > 112) { image::Rgb([48, 32, 24]) } else { image::Rgb([205, 160, 130]) }
+            if y < hair_to || (beard && y > 210) { image::Rgb([48, 32, 24]) } else { image::Rgb([205, 160, 130]) }
         })
     }
+    const BOX: [f32; 4] = [74.0, 120.0, 130.0, 130.0];
+
+    /// NASA's portrait of Eileen Collins, in the public domain.
+    static PHOTO: &[u8] = include_bytes!("../tests/fixtures/face_nasa.jpg");
 
     fn jpg() -> Vec<u8> {
         let mut b = std::io::Cursor::new(vec![]);
-        face(20, false).write_to(&mut b, image::ImageFormat::Jpeg).unwrap();
+        face(90, false).write_to(&mut b, image::ImageFormat::Jpeg).unwrap();
         b.into_inner()
     }
 
@@ -537,11 +879,11 @@ mod tests {
         let mut asked = vec![];
         let mut fetch = |u: &str| {
             asked.push(u.to_string());
-            Ok(if u.ends_with("robots.txt") { Reply { status: 404, body: vec![] } } else if u.contains("/kader/") { Reply { status: 200, body: html.clone().into_bytes() } } else { Reply { status: 200, body: jpg() } })
+            Ok(if u.ends_with("robots.txt") { Reply { status: 404, body: vec![] } } else if u.contains("wikidata") || u.contains("sportsdb") { Reply { status: 200, body: b"{}".to_vec() } } else if u.contains("/kader/") { Reply { status: 200, body: html.clone().into_bytes() } } else { Reply { status: 200, body: jpg() } })
         };
         let r = fetch_all(&d, &all, "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
         assert_eq!(r, Report { fetched: 2, none: 1, unsure: 2, ..Default::default() });
-        assert_eq!(asked.len(), 4, "robots, one squad page, two pictures: {asked:?}");
+        assert_eq!(asked.iter().filter(|u| u.contains("transfermarkt")).count(), 4, "robots, one squad page, two pictures: {asked:?}");
         let ix = Index::read(&d);
         assert_eq!(std::fs::read(path(&d, ix.find(far + 2, "Zed Placeholder").unwrap()).unwrap()).unwrap(), jpg(), "the bytes are kept as sent");
         assert!(ix.find(far + 2, "Somebody Else").is_none(), "an id of another feed is another person");
@@ -555,20 +897,76 @@ mod tests {
 
     #[test]
     fn a_refusal_ends_the_run_for_the_day() {
+        let reg = entities().players.iter().find(|p| p.transfermarkt.len() == 1 && p.whoscored.len() == 1 && words(&p.name).len() == 2).unwrap();
         for (status, body) in [(403, ""), (429, ""), (200, "<title>Human Verification</title>")] {
             let d = dir(&format!("no{status}"));
-            let mut n = 0;
+            let mut asked = vec![];
             let mut fetch = |u: &str| {
-                n += 1;
-                Ok(if u.ends_with("robots.txt") { Reply { status: 404, body: vec![] } } else { Reply { status, body: body.into() } })
+                asked.push(u.to_string());
+                Ok(if u.ends_with("robots.txt") { Reply { status: 404, body: vec![] } } else if u.contains("wikidata") || u.contains("sportsdb") { Reply { status: 200, body: b"{}".to_vec() } } else { Reply { status, body: body.into() } })
             };
-            let r = fetch_all(&d, &[want(1, "A B"), want(2, "C D")], "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
-            assert!(r.refused.is_some() && r.fetched == 0);
-            let r = fetch_all(&d, &[want(1, "A B")], "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
-            assert!(r.refused.is_some());
-            assert_eq!(n, 2, "nothing is asked after a refusal");
+            let all = [want(reg.whoscored[0], &reg.name), want(2, "C D")];
+            for _ in 0..2 {
+                let r = fetch_all(&d, &all, "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
+                assert!(r.refused.is_some() && r.fetched == 0);
+            }
+            assert_eq!(asked.iter().filter(|u| u.contains("transfermarkt")).count(), 2, "nothing is asked after a refusal: {asked:?}");
+            assert!(Index::read(&d).players.is_empty(), "everybody is looked up again tomorrow");
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+
+    #[test]
+    fn a_free_photograph_fills_in_with_its_author_and_licence() {
+        let d = dir("free");
+        let reg = entities().players.iter().find(|p| p.transfermarkt.len() == 1 && p.whoscored.len() == 1 && words(&p.name).len() == 2 && words(&p.name).iter().all(|w| w.len() > 3)).unwrap();
+        let (id, tm) = (reg.whoscored[0], reg.transfermarkt[0]);
+        let mut fetch = |u: &str| {
+            let body = if u.contains("query.wikidata.org") {
+                assert!(u.contains(&format!("%22{tm}%22")));
+                serde_json::json!({"results": {"bindings": [{"tm": {"value": tm.to_string()}, "pLabel": {"value": reg.name}, "h": {"value": "1.84"}, "img": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/A%20b%C3%A9.jpg"}}]}}).to_string().into_bytes()
+            } else if u.contains("commons.wikimedia.org") {
+                assert!(u.ends_with("titles=File%3AA%20b%C3%A9.jpg"));
+                serde_json::json!({"query": {"pages": [{"title": "File:A bé.jpg", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/x.jpg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:A_bé.jpg", "extmetadata": {"Artist": {"value": "<a href=\"x\">Jo &amp; Co</a>"}, "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]}]}}).to_string().into_bytes()
+            } else if u.contains("upload") {
+                PHOTO.to_vec()
+            } else {
+                return Err("blocked".into());
+            };
+            Ok(Reply { status: 200, body })
+        };
+        let r = fetch_all(&d, &[want(id, &reg.name)], "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
+        assert_eq!((r.fetched, r.free), (1, 1), "Transfermarkt being out of reach does not keep the free picture away");
+        let ix = Index::read(&d);
+        let p = ix.find(id, &reg.name).unwrap();
+        assert_eq!((p.author.as_deref(), p.licence.as_deref(), p.height_cm), (Some("Jo & Co"), Some("CC BY-SA 4.0"), Some(184)));
+        let cut = image::open(path(&d, p).unwrap()).unwrap();
+        assert!((cut.height() as f32 / cut.width() as f32 - 181.0 / 139.0).abs() < 0.02, "framed like the others");
+        assert!(p.look.is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_cutout_needs_a_certain_person() {
+        let d = dir("cutout");
+        let hit = |id: &str, team: &str, born: &str| serde_json::json!({"idPlayer": id, "strPlayer": "Ann Placeholder", "strTeam": team, "strSport": "Soccer", "strGender": "Male", "strNationality": "Spain", "dateBorn": born, "strCutout": "https://r2.thesportsdb.com/a.png"});
+        let named = |hits: Vec<serde_json::Value>, club: &str, name: &str| {
+            let mut fetch = |u: &str| {
+                Ok(if u.contains("searchplayers") { Reply { status: 200, body: serde_json::json!({"player": hits}).to_string().into_bytes() } } else if u.ends_with("a.png") { Reply { status: 200, body: PHOTO.to_vec() } } else { Reply { status: 404, body: vec![] } })
+            };
+            let _ = std::fs::remove_dir_all(&d);
+            let w = Wanted { id: STATSBOMB + 5, name: name.into(), club: club.into(), country: None };
+            let r = fetch_all(&d, &[w], "2026-12-23", Duration::ZERO, &mut fetch, &mut |_, _, _| true).unwrap();
+            (r.sportsdb, Index::read(&d).find(5, name).is_some())
+        };
+        let run = |hits, club| named(hits, club, "Ann Placeholder");
+        assert_eq!(run(vec![hit("1", "Arsenal", "2000-01-01")], "Spain"), (1, true));
+        assert_eq!(run(vec![hit("1", "Arsenal", "2000-01-01")], "Arsenal"), (1, true));
+        assert_eq!(run(vec![hit("1", "Arsenal", "2000-01-01")], "Chelsea"), (0, false), "another club: maybe a namesake");
+        assert_eq!(run(vec![hit("1", "Arsenal", "2000-01-01"), hit("2", "Getafe", "1990-01-01")], "Spain"), (0, false), "two of them");
+        assert_eq!(named(vec![hit("1", "Arsenal", "2000-01-01")], "Spain", "Ann"), (0, false), "one word and a country is not enough");
+        assert_eq!(named(vec![hit("1", "Arsenal", "2000-01-01")], "Arsenal", "Ann"), (1, true));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -576,7 +974,7 @@ mod tests {
         let d = dir("offline");
         let mut n = 0;
         let r = fetch_all(&d, &[want(1, "A B"), want(2, "C D")], "2026-12-23", Duration::ZERO, &mut |_| { n += 1; Err("no route".into()) }, &mut |_, _, _| true).unwrap();
-        assert!(r.offline && r.refused.is_none() && n == 3);
+        assert!(r.offline && r.refused.is_none() && n <= 9);
         let ix = Index::read(&d);
         assert!(ix.players.is_empty() && ix.refused.is_none());
         let _ = std::fs::remove_dir_all(&d);
@@ -584,11 +982,13 @@ mod tests {
 
     #[test]
     fn a_look_has_hair_beard_and_skin_or_nothing() {
-        let l = look(&face(20, false)).unwrap();
-        assert_eq!((l.skin.as_str(), l.hair.as_str(), l.cut.as_str(), l.beard), ("#cda082", "#302018", "short", 0.0));
-        assert_eq!(look(&face(0, false)).unwrap().cut, "bald");
-        let l = look(&face(32, true)).unwrap();
-        assert!(l.cut == "full" && l.beard > 0.9, "{l:?}");
-        assert!(look(&image::RgbImage::from_pixel(139, 181, image::Rgb([40, 90, 200]))).is_none(), "a blue wall is no face");
+        let l = read_look(&face(110, false), BOX).unwrap();
+        assert_eq!((l.skin.as_str(), l.hair.as_str(), l.cut.as_str(), l.beard, l.long), ("#cda082", "#302018", "short", 0.0, false));
+        assert_eq!(read_look(&face(0, false), BOX).unwrap().cut, "bald");
+        assert!(read_look(&face(110, true), BOX).unwrap().beard > 0.9);
+        assert!(read_look(&image::RgbImage::from_pixel(278, 362, image::Rgb([40, 90, 200])), BOX).is_none(), "a blue wall is no face");
+        let photo = image::load_from_memory(PHOTO).unwrap().to_rgb8();
+        assert!(head_and_shoulders(&photo).is_some() && look(&photo).is_some());
+        assert!(head_and_shoulders(&image::RgbImage::from_pixel(400, 400, image::Rgb([90, 90, 90]))).is_none());
     }
 }

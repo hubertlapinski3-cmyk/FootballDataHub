@@ -33,8 +33,11 @@ pub struct Response {
 }
 
 fn send(url: &str, headers: &[(&str, &str)], timeout: u64, page: bool) -> Result<Response> {
-    let mut req = agent(timeout).get(url).header("User-Agent", UA);
     let given = |k: &str| headers.iter().any(|(h, _)| h.eq_ignore_ascii_case(k));
+    let mut req = agent(timeout).get(url);
+    if !given("User-Agent") {
+        req = req.header("User-Agent", UA);
+    }
     if page {
         for (k, v) in PAGE_HEADERS {
             if !given(k) {

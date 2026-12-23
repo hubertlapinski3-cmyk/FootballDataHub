@@ -173,24 +173,31 @@ pub struct Head {
     pub cut: Cut,
     /// 0 clean-shaven to 1 full beard
     pub beard: f32,
+    /// hair down beside the neck
+    pub long: bool,
+    /// height of the hair over the forehead, in faces
+    pub volume: f32,
+    /// against a player of 1.82 m
+    pub tall: f32,
 }
 
 impl Default for Head {
     fn default() -> Self {
-        Head { skin: style::STAGE_SKIN, hair: style::STAGE_HAIR, cut: Cut::Short, beard: 0.0 }
+        Head { skin: style::STAGE_SKIN, hair: style::STAGE_HAIR, cut: Cut::Short, beard: 0.0, long: false, volume: 0.3, tall: 1.0 }
     }
 }
 
 impl Head {
-    pub fn of(l: &matchhub::portraits::Look) -> Head {
-        let d = Head::default();
+    pub fn of(p: &matchhub::portraits::Portrait) -> Head {
+        let d = Head { tall: p.height_cm.map_or(1.0, |h| h as f32 / 182.0), ..Head::default() };
+        let Some(l) = p.look.as_ref().filter(|_| p.status == matchhub::portraits::Status::Ok) else { return d };
         let col = |s: &str, or| Color32::from_hex(s).unwrap_or(or);
         let cut = match l.cut.as_str() {
             "bald" => Cut::Bald,
             "full" => Cut::Full,
             _ => Cut::Short,
         };
-        Head { skin: col(&l.skin, d.skin), hair: col(&l.hair, d.hair), cut, beard: l.beard }
+        Head { skin: col(&l.skin, d.skin), hair: col(&l.hair, d.hair), cut, beard: l.beard, long: l.long, volume: l.volume.clamp(0.1, 0.7), ..d }
     }
 }
 
@@ -204,17 +211,19 @@ struct Rig<'a> {
     l: V3,
     /// the body's own up: tilts in a dive
     up: V3,
+    /// how much larger than life
+    k: f32,
 }
 
 impl Rig<'_> {
     fn p(&self, x: f32, y: f32, z: f32) -> V3 {
-        add(self.at, mul(add(add(mul(self.f, x), mul(self.l, y)), mul(self.up, z)), SCALE))
+        add(self.at, mul(add(add(mul(self.f, x), mul(self.l, y)), mul(self.up, z)), self.k))
     }
     fn cap(&mut self, a: V3, ra: f32, b: V3, rb: f32, col: V3) {
         self.wide(a, ra, b, rb, col, 1.0);
     }
     fn wide(&mut self, a: V3, ra: f32, b: V3, rb: f32, col: V3, wide: f32) {
-        self.out.push(Cap { a, ra: ra * SCALE, b, rb: rb * SCALE, col, mode: 1.0, side: self.l, wide });
+        self.out.push(Cap { a, ra: ra * self.k, b, rb: rb * self.k, col, mode: 1.0, side: self.l, wide });
     }
 }
 
@@ -237,7 +246,7 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &
     let joy = play.goal && a.side == play.side && t > play.hit_t + 0.45 && !a.keeper;
     let jump = if joy { ((t * 6.0 + a.shirt as f32).sin()).max(0.0) * 0.32 } else { 0.0 };
     let bob = (phase * 2.0).sin().abs() * 0.05 * amp;
-    let mut rig = Rig { at: [p[0], p[1], jump + bob], f, l, up: [0.0, 0.0, 1.0], out };
+    let mut rig = Rig { at: [p[0], p[1], jump + bob], f, l, up: [0.0, 0.0, 1.0], k: SCALE * face.tall, out };
     let mut dive = 0.0;
     if let Some((t0, y, z)) = a.dive {
         // the keeper goes down sideways towards the ball, facing the shot
@@ -299,16 +308,33 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &
     rig.cap(head, 0.17, head, 0.17, skin);
     match face.cut {
         Cut::Bald => {}
-        Cut::Short => {
-            let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775);
-            rig.cap(crown, 0.168, crown, 0.168, hair);
-        }
-        Cut::Full => {
-            let (crown, nape) = (rig.p(lean * 1.5 - 0.035, 0.0, 1.8), rig.p(lean * 1.5 - 0.08, 0.0, 1.69));
-            rig.cap(crown, 0.18, nape, 0.155, hair);
+        Cut::Short | Cut::Full => {
+            // cropped hair hugs the skull, a lot of it stands off
+            let up = face.volume - 0.3;
+            let r = 0.168 + 0.09 * up;
+            let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775 + 0.1 * up);
+            let nape = rig.p(lean * 1.5 - 0.07, 0.0, if face.cut == Cut::Full { 1.69 } else { 1.74 });
+            rig.cap(crown, r, nape, r.min(0.16), hair);
         }
     }
-    if face.beard > 0.25 {
+    if face.long && face.cut != Cut::Bald {
+        for s in [1.0, -1.0] {
+            let (a, b) = (rig.p(lean * 1.5 - 0.06, 0.12 * s, 1.74), rig.p(lean * 1.4 - 0.09, 0.14 * s, 1.52));
+            rig.cap(a, 0.09, b, 0.07, hair);
+        }
+        let (a, b) = (rig.p(lean * 1.5 - 0.11, 0.0, 1.72), rig.p(lean * 1.4 - 0.13, 0.0, 1.5));
+        rig.cap(a, 0.11, b, 0.08, hair);
+    } else {
+        for s in [1.0, -1.0] {
+            let ear = rig.p(lean * 1.5 + 0.01, 0.165 * s, 1.705);
+            rig.cap(ear, 0.034, ear, 0.034, skin);
+        }
+    }
+    let nose = rig.p(lean * 1.5 + 0.18, 0.0, 1.695);
+    rig.cap(nose, 0.026, nose, 0.026, skin);
+    let on = if style::luminance(if a.keeper { kit.keeper } else { kit.shirt }) > 0.4 { style::STAGE_BOOT } else { style::STAGE_LINE };
+    number(&mut rig, a.shirt, lean, rgb(on));
+    if face.beard > 0.4 {
         // stubble is halfway between skin and hair
         let jaw = rig.p(lean * 1.5 + 0.062, 0.0, 1.632);
         rig.cap(jaw, 0.118, jaw, 0.118, mix3(skin, hair, 0.35 + 0.6 * face.beard.min(1.0)));
@@ -316,6 +342,37 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &
     for s in [1.0, -1.0] {
         let e = rig.p(lean * 1.5 + 0.175, 0.065 * s, 1.735);
         rig.cap(e, 0.024, e, 0.024, rgb(style::STAGE_HAIR));
+    }
+}
+
+/// The shirt number on the back, in strokes that follow the round of it.
+fn number(rig: &mut Rig, n: u32, lean: f32, col: V3) {
+    // which of the seven strokes a digit has: top, right upper, right lower, bottom, left lower, left upper, middle
+    const DIGITS: [u8; 10] = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111];
+    if n == 0 || n > 99 {
+        return;
+    }
+    let digits: Vec<usize> = if n > 9 { vec![n as usize / 10, n as usize % 10] } else { vec![n as usize] };
+    let (w, h) = (0.085, 0.105);
+    for (i, d) in digits.iter().enumerate() {
+        // seen from behind the first digit is on the player's left
+        let mid = if digits.len() == 2 { 0.072 - 0.144 * i as f32 } else { 0.0 };
+        let at = |right: f32, z: f32| {
+            let y = mid - right * w / 2.0;
+            let z = 1.2 + z * h;
+            let k = (z - 1.02) / 0.28;
+            let r = 0.135 + 0.03 * k;
+            let round = (1.0 - (y / (r * 1.4)).powi(2)).max(0.0).sqrt();
+            (0.01 + (lean - 0.01) * k - r * round - 0.004, y, z)
+        };
+        let ends = [((-1.0, 1.0), (1.0, 1.0)), ((1.0, 1.0), (1.0, 0.0)), ((1.0, 0.0), (1.0, -1.0)), ((-1.0, -1.0), (1.0, -1.0)), ((-1.0, 0.0), (-1.0, -1.0)), ((-1.0, 1.0), (-1.0, 0.0)), ((-1.0, 0.0), (1.0, 0.0))];
+        for (s, (a, b)) in ends.into_iter().enumerate() {
+            if DIGITS[*d] >> s & 1 == 1 {
+                let (a, b) = (at(a.0, a.1), at(b.0, b.1));
+                let (a, b) = (rig.p(a.0, a.1, a.2), rig.p(b.0, b.1, b.2));
+                rig.cap(a, 0.019, b, 0.019, col);
+            }
+        }
     }
 }
 

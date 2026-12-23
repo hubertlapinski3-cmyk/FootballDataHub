@@ -165,8 +165,8 @@ impl App {
                     let z = ui.input(|i| i.zoom_delta());
                     g.zoom = (g.zoom / z).clamp(0.45, 2.2);
                 }
-                // hair, beard and skin tone from the portraits on this device
-                let heads = play.actors.iter().map(|a| self.faces.find(a.id, &a.full).and_then(|p| p.look.as_ref()).map(Head::of).unwrap_or_default()).collect();
+                // hair, beard, skin tone and height from the portraits on this device
+                let heads = play.actors.iter().map(|a| self.faces.known(a.id, &a.full).map(Head::of).unwrap_or_default()).collect();
                 let g = &mut self.goal_play;
                 let cam = Camera::of(play, t, view, g.yaw, g.pitch, g.zoom);
                 p.rect_filled(r, CARD_RADIUS as f32, STAGE_FAR);

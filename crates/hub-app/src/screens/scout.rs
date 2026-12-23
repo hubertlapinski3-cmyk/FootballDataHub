@@ -366,7 +366,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Player portraits").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Pictures from Transfermarkt, Dortmund first, one request every two seconds while the app is open. A player without a picture, or without a certain match, shows initials. The pictures stay on this device.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Pictures from TheSportsDB, Transfermarkt and Wikimedia Commons, your built matches and Dortmund first, one request every two seconds while the app is open. A player without a picture, or without a certain match, shows initials. The pictures stay on this device.").font(body(12.0)).color(sub()));
             let mut on = self.prefs.portraits;
             if switch(ui, &mut on, "Fetch player portraits") {
                 self.prefs.portraits = on;
@@ -862,6 +862,10 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(&row.team).font(head(19.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new(League::from_slug(&row.league).map(|l| l.name()).unwrap_or(&row.league)).font(body(12.0)).color(TEXT_SECONDARY));
+                        // free licences ask for the name of the photographer
+                        if let Some((who, lic)) = self.faces.find(row.id, &row.name).and_then(|p| p.author.as_ref().zip(p.licence.as_ref())) {
+                            ui.label(RichText::new(format!("Photo: {who}, {lic}, Wikimedia Commons, cropped")).font(body(11.0)).color(TEXT_MUTED));
+                        }
                     });
                 });
                 if let Some((st, ch)) = self.availability_of(&row) {
