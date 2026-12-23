@@ -60,7 +60,7 @@ export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
 
 /** What a player looks like. The older flat puppets only read hair, hairColor, facial, glasses and hat. */
 export type Look = {
-  /** a haircut from stage/head.ts: none, buzz, fade, short, side, quiff, taper, curltop, curly, afro, long, longcurly, bun, locs, cornrows, mohawk, sides */
+  /** a haircut from stage/styles.json (`hair`, `older`, or none); an unknown one is drawn as short */
   hair?: string;
   hairColor?: string;
   /** dyed ends */
@@ -68,7 +68,7 @@ export type Look = {
   facial?: string;
   /** 0 to 1, how full the beard is; used when beardStyle is not given */
   beard?: number;
-  /** none, stubble, short, goatee, moustache or full */
+  /** a beard from stage/styles.json (`beards`, or none) */
   beardStyle?: string;
   /** eyebrow thickness, 1 is normal */
   brows?: number;

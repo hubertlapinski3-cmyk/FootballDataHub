@@ -38,7 +38,7 @@ struct Hit {
 }
 
 /// Lower case without accents, so "muller" finds Müller.
-fn plain(s: &str) -> String {
+pub(super) fn plain(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
         .map(|c| match c {
@@ -78,7 +78,7 @@ impl App {
     }
 
     fn find(&self, query: &str) -> Vec<Hit> {
-        let screens = [("Home", Screen::Home), ("Matches", Screen::Matches), ("BVB", Screen::Bvb), ("Scout", Screen::Scout), ("Fantasy", Screen::Fantasy), ("Tables", Screen::Table), ("Compare", Screen::Compare), ("Settings", Screen::Settings)];
+        let screens = [("Home", Screen::Home), ("Matches", Screen::Matches), ("BVB", Screen::Bvb), ("Scout", Screen::Scout), ("Fantasy", Screen::Fantasy), ("Tables", Screen::Table), ("Compare", Screen::Compare), ("Characters", Screen::Designer), ("Settings", Screen::Settings)];
         let screen = |(n, s): &(&str, Screen)| Hit { kind: "Screen", title: n.to_string(), line: String::new(), crests: vec![], slug: String::new(), goal: Goal::Go(s.clone()) };
         let saved = |i: usize| {
             let s = &self.lib.entries[i].s;

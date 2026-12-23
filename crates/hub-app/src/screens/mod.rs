@@ -2,12 +2,14 @@
 
 pub mod browse;
 mod bvb;
+mod designer;
 mod goals;
 mod home;
 mod search;
 pub use search::Finder;
 use hub::seg;
 mod hub;
+pub use designer::Designer;
 pub use goals::GoalPlay;
 pub use hub::{HubData, HubSlot, HubTab};
 mod scout;
@@ -180,9 +182,10 @@ impl App {
             Screen::Fantasy => 4,
             Screen::Table | Screen::Team { .. } => 5,
             Screen::Compare => 6,
-            Screen::Settings => 7,
+            Screen::Designer => 7,
+            Screen::Settings => 8,
         };
-        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Scout", icon::BINOCULARS, Screen::Scout), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Settings", icon::GEAR_SIX, Screen::Settings)];
+        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Scout", icon::BINOCULARS, Screen::Scout), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Characters", icon::SMILEY, Screen::Designer), ("Settings", icon::GEAR_SIX, Screen::Settings)];
         // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
         let mut y = rect.top() + 88.0;
         // the lime pill glides to the row that was chosen

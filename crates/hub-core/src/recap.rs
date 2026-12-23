@@ -266,7 +266,7 @@ fn kits(th: &MatchTheme, names: [&str; 2]) -> [Value; 2] {
 
 /// Hair and face for a puppet, chosen from the player id so it never changes between runs. These are house
 /// caricatures, not likenesses.
-fn look(id: u64) -> Value {
+pub(crate) fn look(id: u64) -> Value {
     // short hair most often; bald and long are the exceptions, as in any squad
     const HAIR: [&str; 12] = ["short", "side", "curly", "short", "side", "curly", "short", "side", "short", "bun", "long", "none"];
     const COL: [&str; 7] = ["#1e1612", "#3a2a1c", "#6a4a2a", "#b07040", "#d8c08a", "#140e0c", "#8a5a2a"];
@@ -660,7 +660,7 @@ fn words(s: &str) -> Vec<String> {
     crate::reep::norm(s).split_whitespace().map(str::to_string).collect()
 }
 /// Same surname, so an id that another provider uses for somebody else never dresses the wrong player.
-fn same_player(ours: &str, theirs: &str) -> bool {
+pub(crate) fn same_player(ours: &str, theirs: &str) -> bool {
     let theirs = words(theirs);
     words(ours).last().is_some_and(|w| w.chars().count() >= 3 && theirs.contains(w))
 }

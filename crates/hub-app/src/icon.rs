@@ -28,6 +28,10 @@ pub const DOWNLOAD_SIMPLE: &str = "\u{e20c}";
 pub const FOLDER_OPEN: &str = "\u{e256}";
 pub const TRASH: &str = "\u{e4a6}";
 pub const MAGNIFYING_GLASS: &str = "\u{e30c}";
+pub const SMILEY: &str = "\u{e436}";
+pub const DICE: &str = "\u{e1ee}";
+pub const COPY: &str = "\u{e1ca}";
+pub const PLUS: &str = "\u{e3d4}";
 
 /// Family names of the two weights.
 pub const BOLD: &str = "icon_bold";
@@ -47,13 +51,14 @@ mod tests {
     fn every_icon_is_in_both_fonts() {
         let ctx = egui::Context::default();
         crate::style::install_fonts(&ctx);
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             for fam in [BOLD, FILL] {
                 let id = FontId::new(20.0, FontFamily::Name(fam.into()));
-                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, FILE_TEXT, X, DOWNLOAD_SIMPLE, FOLDER_OPEN, TRASH, MAGNIFYING_GLASS] {
+                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, FILE_TEXT, X, DOWNLOAD_SIMPLE, FOLDER_OPEN, TRASH, MAGNIFYING_GLASS, SMILEY, DICE, COPY, PLUS] {
                     assert!(ui.fonts_mut(|f| f.has_glyphs(&id, i)), "{fam} lacks {i:?}");
                 }
             }
         });
+        out.textures_delta.clear();
     }
 }

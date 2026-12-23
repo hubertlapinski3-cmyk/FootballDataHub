@@ -61,6 +61,15 @@ pub const STAGE_HAIR: Color32 = rgb(0x2B211D);
 pub const STAGE_BOOT: Color32 = rgb(0x1B1D1A);
 pub const STAGE_KEEPER: [Color32; 2] = [SERIES_D, SERIES_E];
 pub const STAGE_KEEPER_SHORTS: Color32 = rgb(0x24272B);
+// the character designer: what the video engine takes when a look names no colour, and the colours on offer
+pub const CHAR_HAIR: Color32 = rgb(0x3A2A1C);
+pub const CHAR_IRIS: Color32 = rgb(0x70503A);
+pub const CHAR_INK: Color32 = rgb(0x0A0A12); // the drawn outline
+pub const CHAR_HAIRS: [Color32; 12] = [rgb(0x17120F), rgb(0x2B1D14), rgb(0x4A2E1A), rgb(0x6A4426), rgb(0x8F5E34), rgb(0xB98548), rgb(0xD9B36C), rgb(0xEBD9A6), rgb(0xA3482A), rgb(0x6E2A1C), rgb(0x8C8C88), rgb(0xE8E6E0)];
+pub const CHAR_DYES: [Color32; 8] = [rgb(0xFF5FA2), rgb(0xE0362C), rgb(0xFF8A1F), ACCENT, rgb(0x2FBF71), rgb(0x2AA7D8), rgb(0x3B55D9), rgb(0x8B45D6)];
+pub const CHAR_SKINS: [Color32; 9] = [rgb(0xEBC09C), rgb(0xDBA986), rgb(0xCB9468), rgb(0xB57B52), rgb(0x99643F), rgb(0x7D4E31), rgb(0x633C26), rgb(0x4B2C1C), rgb(0x382015)];
+pub const CHAR_EYES: [Color32; 8] = [CHAR_IRIS, rgb(0x3B2618), rgb(0x8A6A35), rgb(0xB07A2A), rgb(0x4F7A4A), rgb(0x3F78B5), rgb(0x7FA8C4), rgb(0x7C8288)];
+pub const CHAR_BANDS: [Color32; 7] = [rgb(0xF4F4F0), rgb(0x15161C), rgb(0xD8322A), rgb(0x2F62C8), rgb(0xF2C62E), rgb(0x2E9E5B), ACCENT];
 // rating scale and results, on black
 pub const RATING_LOW: Color32 = rgb(0xFF6B5E);
 pub const RATING_MID: Color32 = rgb(0xF2B84B);

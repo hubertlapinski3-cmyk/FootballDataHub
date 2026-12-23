@@ -642,7 +642,6 @@ struct Gpu {
     cap: glow::Program,
     ground: glow::Program,
     panel: glow::Program,
-    blit: glow::Program,
     cap_vao: glow::VertexArray,
     cap_inst: glow::Buffer,
     cap_n: i32,
@@ -650,19 +649,25 @@ struct Gpu {
     panel_vao: glow::VertexArray,
     /// solid panels first, then the nets
     panel_n: [i32; 2],
+    canvas: Canvas,
+}
+
+/// A multisampled buffer of our own and the way it gets onto a card with round corners.
+pub(crate) struct Canvas {
+    blit: glow::Program,
     quad_vao: glow::VertexArray,
     target: Option<Target>,
 }
 
-struct Target {
-    size: [i32; 2],
-    ms: glow::Framebuffer,
+pub(crate) struct Target {
+    pub size: [i32; 2],
+    pub ms: glow::Framebuffer,
     ms_bufs: [glow::Renderbuffer; 2],
     fbo: glow::Framebuffer,
     tex: glow::Texture,
 }
 
-fn f32s(v: &[f32]) -> &[u8] {
+pub(crate) fn f32s(v: &[f32]) -> &[u8] {
     // SAFETY: f32 has no padding and any byte pattern is a valid u8
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) }
 }
@@ -748,7 +753,7 @@ fn panels() -> (Vec<f32>, [i32; 2]) {
     (v, [solid, n])
 }
 
-unsafe fn program(gl: &glow::Context, head: &str, vs: &str, fs: &str) -> Result<glow::Program, String> {
+pub(crate) unsafe fn program(gl: &glow::Context, head: &str, vs: &str, fs: &str) -> Result<glow::Program, String> {
     unsafe {
         let p = gl.create_program()?;
         let mut parts = vec![];
@@ -774,7 +779,7 @@ unsafe fn program(gl: &glow::Context, head: &str, vs: &str, fs: &str) -> Result<
     }
 }
 
-unsafe fn buffer(gl: &glow::Context, kind: u32, data: &[u8]) -> Result<glow::Buffer, String> {
+pub(crate) unsafe fn buffer(gl: &glow::Context, kind: u32, data: &[u8]) -> Result<glow::Buffer, String> {
     unsafe {
         let b = gl.create_buffer()?;
         gl.bind_buffer(kind, Some(b));
@@ -783,25 +788,129 @@ unsafe fn buffer(gl: &glow::Context, kind: u32, data: &[u8]) -> Result<glow::Buf
     }
 }
 
+/// The first lines of every shader for this driver.
+pub(crate) fn version_head(gl: &glow::Context) -> Result<&'static str, String> {
+    let ver = gl.version();
+    Ok(if ver.is_embedded {
+        if ver.major < 3 {
+            return Err("needs OpenGL ES 3".into());
+        }
+        "#version 300 es\nprecision highp float;\n"
+    } else {
+        if (ver.major, ver.minor) < (3, 3) {
+            return Err(format!("needs OpenGL 3.3, this driver has {}.{}", ver.major, ver.minor));
+        }
+        "#version 330\n"
+    })
+}
+
+impl Canvas {
+    pub unsafe fn new(gl: &glow::Context) -> Result<Canvas, String> {
+        unsafe {
+            let blit = program(gl, version_head(gl)?, BLIT_VS, BLIT_FS)?;
+            let quad_vao = gl.create_vertex_array()?;
+            gl.bind_vertex_array(Some(quad_vao));
+            buffer(gl, glow::ARRAY_BUFFER, f32s(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]))?;
+            gl.enable_vertex_attrib_array(0);
+            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
+            gl.bind_vertex_array(None);
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+            Ok(Canvas { blit, quad_vao, target: None })
+        }
+    }
+
+    pub fn target(&self) -> Result<&Target, String> {
+        self.target.as_ref().ok_or_else(|| "no drawing buffer".into())
+    }
+
+    /// The finished drawing leaves the multisampled buffer.
+    pub unsafe fn resolve(&self, gl: &glow::Context) -> Result<(), String> {
+        let tg = self.target()?;
+        let [w, h] = tg.size;
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(tg.ms));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(tg.fbo));
+            gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+        }
+        Ok(())
+    }
+
+    unsafe fn drop_target(&mut self, gl: &glow::Context) {
+        if let Some(t) = self.target.take() {
+            unsafe {
+                gl.delete_framebuffer(t.ms);
+                gl.delete_framebuffer(t.fbo);
+                gl.delete_texture(t.tex);
+                for b in t.ms_bufs {
+                    gl.delete_renderbuffer(b);
+                }
+            }
+        }
+    }
+
+    pub unsafe fn resize(&mut self, gl: &glow::Context, w: i32, h: i32) -> Result<(), String> {
+        if self.target.as_ref().is_some_and(|t| t.size == [w, h]) {
+            return Ok(());
+        }
+        unsafe {
+            self.drop_target(gl);
+            let samples = gl.get_parameter_i32(glow::MAX_SAMPLES).clamp(0, 4);
+            let ms = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(ms));
+            let (color, depth) = (gl.create_renderbuffer()?, gl.create_renderbuffer()?);
+            for (buf, fmt, at) in [(color, glow::RGBA8, glow::COLOR_ATTACHMENT0), (depth, glow::DEPTH24_STENCIL8, glow::DEPTH_STENCIL_ATTACHMENT)] {
+                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(buf));
+                gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, fmt, w, h);
+                gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(buf));
+            }
+            let ok1 = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+            let tex = gl.create_texture()?;
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+            for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+            }
+            let fbo = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+            let ok2 = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+            self.target = Some(Target { size: [w, h], ms, ms_bufs: [color, depth], fbo, tex });
+            if ok1 && ok2 { Ok(()) } else { Err("the driver refused the drawing buffer".into()) }
+        }
+    }
+
+    /// Lays the finished picture over the card, with its round corners.
+    pub unsafe fn show(&self, gl: &glow::Context, info: &egui::PaintCallbackInfo, radius: f32, alpha: f32) {
+        let Some(tg) = &self.target else { return };
+        let (vp, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
+        unsafe {
+            gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px.max(0), clip.height_px.max(0));
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            gl.use_program(Some(self.blit));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(tg.tex));
+            gl.uniform_1_i32(gl.get_uniform_location(self.blit, "u_tex").as_ref(), 0);
+            gl.uniform_2_f32(gl.get_uniform_location(self.blit, "u_size").as_ref(), vp.width_px as f32, vp.height_px as f32);
+            gl.uniform_1_f32(gl.get_uniform_location(self.blit, "u_radius").as_ref(), radius);
+            gl.uniform_1_f32(gl.get_uniform_location(self.blit, "u_alpha").as_ref(), alpha);
+            gl.bind_vertex_array(Some(self.quad_vao));
+            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            gl.bind_vertex_array(None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+        }
+    }}
+
 impl Gpu {
     unsafe fn new(gl: &glow::Context) -> Result<Gpu, String> {
         unsafe {
-            let ver = gl.version();
-            let head = if ver.is_embedded {
-                if ver.major < 3 {
-                    return Err("needs OpenGL ES 3".into());
-                }
-                "#version 300 es\nprecision highp float;\n"
-            } else {
-                if (ver.major, ver.minor) < (3, 3) {
-                    return Err(format!("needs OpenGL 3.3, this driver has {}.{}", ver.major, ver.minor));
-                }
-                "#version 330\n"
-            };
+            let head = version_head(gl)?;
             let cap = program(gl, head, CAP_VS, CAP_FS)?;
             let ground = program(gl, head, GROUND_VS, GROUND_FS)?;
             let panel = program(gl, head, PANEL_VS, PANEL_FS)?;
-            let blit = program(gl, head, BLIT_VS, BLIT_FS)?;
 
             let (verts, idx) = capsule_mesh();
             let cap_vao = gl.create_vertex_array()?;
@@ -834,62 +943,17 @@ impl Gpu {
             let ground_vao = flat(&[a, c, b, c, a, d, b, d], 8, &[2])?;
             let (pv, panel_n) = panels();
             let panel_vao = flat(&pv, 24, &[3, 3])?;
-            let quad_vao = flat(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0], 8, &[2])?;
+            let canvas = Canvas::new(gl)?;
             gl.bind_vertex_array(None);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            Ok(Gpu { cap, ground, panel, blit, cap_vao, cap_inst, cap_n: (idx.len() / 2) as i32, ground_vao, panel_vao, panel_n, quad_vao, target: None })
-        }
-    }
-
-    unsafe fn drop_target(&mut self, gl: &glow::Context) {
-        if let Some(t) = self.target.take() {
-            unsafe {
-                gl.delete_framebuffer(t.ms);
-                gl.delete_framebuffer(t.fbo);
-                gl.delete_texture(t.tex);
-                for b in t.ms_bufs {
-                    gl.delete_renderbuffer(b);
-                }
-            }
-        }
-    }
-
-    unsafe fn resize(&mut self, gl: &glow::Context, w: i32, h: i32) -> Result<(), String> {
-        if self.target.as_ref().is_some_and(|t| t.size == [w, h]) {
-            return Ok(());
-        }
-        unsafe {
-            self.drop_target(gl);
-            let samples = gl.get_parameter_i32(glow::MAX_SAMPLES).clamp(0, 4);
-            let ms = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(ms));
-            let (color, depth) = (gl.create_renderbuffer()?, gl.create_renderbuffer()?);
-            for (buf, fmt, at) in [(color, glow::RGBA8, glow::COLOR_ATTACHMENT0), (depth, glow::DEPTH24_STENCIL8, glow::DEPTH_STENCIL_ATTACHMENT)] {
-                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(buf));
-                gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, fmt, w, h);
-                gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(buf));
-            }
-            let ok1 = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
-            let tex = gl.create_texture()?;
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
-            for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
-            }
-            let fbo = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
-            let ok2 = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
-            self.target = Some(Target { size: [w, h], ms, ms_bufs: [color, depth], fbo, tex });
-            if ok1 && ok2 { Ok(()) } else { Err("the driver refused the drawing buffer".into()) }
+            Ok(Gpu { cap, ground, panel, cap_vao, cap_inst, cap_n: (idx.len() / 2) as i32, ground_vao, panel_vao, panel_n, canvas })
         }
     }
 
     unsafe fn draw(&mut self, gl: &glow::Context, s: &Shot, w: i32, h: i32) -> Result<(), String> {
         unsafe {
-            self.resize(gl, w, h)?;
-            let Some(tg) = &self.target else { return Err("no drawing buffer".into()) };
+            self.canvas.resize(gl, w, h)?;
+            let tg = self.canvas.target()?;
             let far = rgb(style::STAGE_FAR);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(tg.ms));
             gl.disable(glow::SCISSOR_TEST);
@@ -983,36 +1047,10 @@ impl Gpu {
             gl.depth_mask(true);
             gl.disable(glow::DEPTH_TEST);
 
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(tg.ms));
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(tg.fbo));
-            gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+            self.canvas.resolve(gl)?;
             gl.bind_vertex_array(None);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
             Ok(())
-        }
-    }
-
-    /// Lays the finished picture over the card, with its round corners.
-    unsafe fn show(&self, gl: &glow::Context, info: &egui::PaintCallbackInfo, radius: f32, alpha: f32) {
-        let Some(tg) = &self.target else { return };
-        let (vp, clip) = (info.viewport_in_pixels(), info.clip_rect_in_pixels());
-        unsafe {
-            gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px.max(0), clip.height_px.max(0));
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            gl.use_program(Some(self.blit));
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(tg.tex));
-            gl.uniform_1_i32(gl.get_uniform_location(self.blit, "u_tex").as_ref(), 0);
-            gl.uniform_2_f32(gl.get_uniform_location(self.blit, "u_size").as_ref(), vp.width_px as f32, vp.height_px as f32);
-            gl.uniform_1_f32(gl.get_uniform_location(self.blit, "u_radius").as_ref(), radius);
-            gl.uniform_1_f32(gl.get_uniform_location(self.blit, "u_alpha").as_ref(), alpha);
-            gl.bind_vertex_array(Some(self.quad_vao));
-            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
-            gl.bind_vertex_array(None);
-            gl.bind_texture(glow::TEXTURE_2D, None);
         }
     }
 }
@@ -1088,7 +1126,7 @@ impl Stage {
                     let r = gpu.draw(gl, &shot, w, h);
                     gl.bind_framebuffer(glow::FRAMEBUFFER, painter.intermediate_fbo());
                     r?;
-                    gpu.show(gl, &info, radius * info.pixels_per_point, opacity);
+                    gpu.canvas.show(gl, &info, radius * info.pixels_per_point, opacity);
                     Ok::<(), String>(())
                 })()
             };
