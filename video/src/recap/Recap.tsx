@@ -89,8 +89,8 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
           <Story fmt={fmt} u={u} at={0.2} out={seg.dur - 0.25} title={shotText} sub={ka.xg != null ? odds(ka.xg) : undefined} color={m[fin.att].kit.shirt} />
         </>
       ) : null}
-      {seg.kind === "react" && ka && who ? <Story photo={who.portrait} fmt={fmt} u={u} at={0.25} out={seg.dur - 0.25} title={shortName(who)} sub={ka.score_after ? `${team.name}, ${ka.minute}'. It is ${ka.score_after.join("-")}.` : `${team.name}, ${KIND[ka.kind].toLowerCase()} in minute ${ka.minute}`} color={color} /> : null}
-      {seg.kind === "potm" ? <Story photo={pp.portrait} fmt={fmt} u={u} at={0.3} out={seg.dur - 0.25} label="Player of the match" title={pp.name} sub={pm.outlier ? `Better than ${pm.outlier.pct}% of ${pm.outlier.baseline} for ${pm.outlier.metric}` : m[pp.side].name} chips={pm.stats} color={m[pp.side].kit.shirt} /> : null}
+      {seg.kind === "react" && ka && who ? <Story photo={who.portrait} credit={who.portraitCredit} fmt={fmt} u={u} at={0.25} out={seg.dur - 0.25} title={shortName(who)} sub={ka.score_after ? `${team.name}, ${ka.minute}'. It is ${ka.score_after.join("-")}.` : `${team.name}, ${KIND[ka.kind].toLowerCase()} in minute ${ka.minute}`} color={color} /> : null}
+      {seg.kind === "potm" ? <Story photo={pp.portrait} credit={pp.portraitCredit} fmt={fmt} u={u} at={0.3} out={seg.dur - 0.25} label="Player of the match" title={pp.name} sub={pm.outlier ? `Better than ${pm.outlier.pct}% of ${pm.outlier.baseline} for ${pm.outlier.metric}` : m[pp.side].name} chips={pm.stats} color={m[pp.side].kit.shirt} /> : null}
       {seg.kind === "end" ? <EndCard fmt={fmt} u={u} home={m.home} away={m.away} score={m.score} scorers={scorers} credit={input.credit ?? "Data: WhoScored / Opta. Movement reconstructed from match data."} /> : null}
       {ka ? <Scorebug fmt={fmt} home={m.home} away={m.away} score={scoreAt(input, tl, T)} minute={`${ka.minute}'`} pulse={pulse} /> : null}
       {seg.kind === "action" || (seg.kind === "finish" && fin && u < fin.tEnd) ? <Reconstructed fmt={fmt} /> : null}

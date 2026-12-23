@@ -58,7 +58,7 @@ export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
 
 /** What a player looks like. The older flat puppets only read hair, hairColor, facial, glasses and hat. */
 export type Look = {
-  /** a haircut from stage/head.ts: none, buzz, fade, short, side, quiff, curltop, curly, afro, long, longcurly, bun, locs, cornrows, mohawk, sides */
+  /** a haircut from stage/head.ts: none, buzz, fade, short, side, quiff, taper, curltop, curly, afro, long, longcurly, bun, locs, cornrows, mohawk, sides */
   hair?: string;
   hairColor?: string;
   /** dyed ends */
@@ -95,6 +95,8 @@ export type Player = {
   look?: Look;
   /** the player's photo as a data URI, shown as it is on the name strips and never on the 3D figure */
   portrait?: string;
+  /** author and licence, printed under the photo */
+  portraitCredit?: string;
 };
 
 export type KeyAction = {

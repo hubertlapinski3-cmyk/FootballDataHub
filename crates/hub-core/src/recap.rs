@@ -658,7 +658,8 @@ pub fn add_looks(v: &mut Value) -> usize {
     n
 }
 /// Adds what the portrait cache knows (`<data>/portraits/index.json`, one photo per WhoScored player id) to a recap
-/// input: hair, beard and skin tone for the cartoon figure, and the untouched photo for the flat name strips.
+/// input: hair, beard and skin tone for the cartoon figure, and the untouched photo for the flat name strips when its
+/// licence is known.
 /// Only a safe match with its file present counts, and the names must agree, because ids from another provider can
 /// collide. Returns how many players got a photo.
 pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
@@ -667,16 +668,21 @@ pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
     let mut n = 0;
     for p in players {
         let id = p["id"].as_str().unwrap_or("").trim_start_matches('p').to_string();
-        let e = &index["players"][&id];
-        let (Some(file), Some(name)) = (e["file"].as_str(), e["name"].as_str()) else { continue };
-        let same = same_player(p["name"].as_str().unwrap_or(""), name);
+        // StatsBomb players are stored apart from WhoScored ones, 10^12 higher
+        let keys = [id.clone(), id.parse::<u64>().map(|i| (i + 1_000_000_000_000).to_string()).unwrap_or_default()];
+        let ours = p["name"].as_str().unwrap_or("").to_string();
+        let Some(e) = keys.iter().map(|k| &index["players"][k]).find(|e| e["name"].as_str().is_some_and(|n| same_player(&ours, n))) else { continue };
+        let Some(file) = e["file"].as_str() else { continue };
         // a bare file name: the index never points outside its own folder
-        if e["status"] != "ok" || !same || file.contains(['/', '\\']) {
+        if e["status"] != "ok" || file.contains(['/', '\\']) || !dir.join(file).is_file() {
             continue;
         }
-        let Some(uri) = crate::render::crest_data_uri(&dir.join(file)) else { continue };
-        p["portrait"] = json!(uri);
         n += 1;
+        // the photo itself is only shown when its licence is known, with the credit; otherwise it is a reference for the figure
+        if let (Some(licence), Some(uri)) = (e["licence"].as_str(), crate::render::crest_data_uri(&dir.join(file))) {
+            p["portrait"] = json!(uri);
+            p["portraitCredit"] = json!([e["author"].as_str().unwrap_or(""), licence].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
+        }
         let l = &e["look"];
         if !l.is_object() {
             continue;
@@ -703,7 +709,14 @@ pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
             continue;
         }
         if let Some(cut) = l["cut"].as_str() {
-            look["hair"] = json!(match cut { "bald" => "none", "full" => "curly", _ => "short" });
+            look["hair"] = json!(match (cut, l["long"] == true, l["volume"].as_f64().unwrap_or(0.35)) {
+                ("bald", ..) => "none",
+                (_, true, _) => "long",
+                ("full", ..) => "curly",
+                (_, _, v) if v < 0.25 => "fade",
+                (_, _, v) if v > 0.38 => "quiff",
+                _ => "short",
+            });
         }
         look["beard"] = json!(l["beard"].as_f64().filter(|b| *b >= 0.25).unwrap_or(0.0).min(1.0));
     }

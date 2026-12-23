@@ -75,7 +75,7 @@ fn portraits_change_the_figure_only_when_the_match_is_safe() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("1.png"), b"\x89PNG placeholder").unwrap();
     let look = serde_json::json!({ "skin": "#c99a7c", "hair": "#3a2a1e", "cut": "short", "beard": 0.6 });
-    let e = |name: &str, status: &str| serde_json::json!({ "name": name, "status": status, "file": "1.png", "look": look });
+    let e = |name: &str, status: &str| serde_json::json!({ "name": name, "status": status, "file": "1.png", "look": look, "author": "A. Photographer", "licence": "CC BY-SA 4.0" });
     let index = serde_json::json!({ "version": 1, "players": { "1": e("Álvaro Example", "ok"), "2": e("Someone Else", "ok"), "3": e("Third Player", "unsure") } });
     std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
     let p = |id: &str, name: &str| serde_json::json!({ "id": id, "name": name, "look": { "hair": "long", "facial": "moustache" } });
@@ -84,6 +84,7 @@ fn portraits_change_the_figure_only_when_the_match_is_safe() {
     let ps = &v["input"]["players"];
     assert!(ps[0]["portrait"].as_str().unwrap().starts_with("data:image/png;base64,"));
     assert_eq!(ps[0]["look"], serde_json::json!({ "hair": "short", "hairColor": "#3a2a1e", "skin": "#c99a7c", "beard": 0.6 }));
+    assert_eq!(ps[0]["portraitCredit"], "A. Photographer, CC BY-SA 4.0");
     for i in 1..4 {
         assert!(ps[i]["portrait"].is_null(), "player {i} keeps the default figure");
         assert_eq!(ps[i]["look"]["hair"], "long");
@@ -91,7 +92,7 @@ fn portraits_change_the_figure_only_when_the_match_is_safe() {
     assert_eq!(matchhub::recap::add_portraits(&mut v, &dir.join("missing")), 0);
 
     // a player with a hand-written look keeps his haircut and beard; only the skin tone comes from the photo
-    let index = serde_json::json!({ "version": 1, "players": { "68574": e("Nico Williams", "ok"), "17620": e("Other Cucurella", "ok") } });
+    let index = serde_json::json!({ "version": 1, "players": { "68574": e("Another Man", "ok"), "1000000068574": { "name": "Nico Williams", "status": "ok", "file": "1.png", "look": look }, "17620": e("Other Cucurella", "ok") } });
     std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
     let mut v = serde_json::json!({ "input": { "players": [p("p68574", "Nico Williams"), p("p17620", "Somebody Else")] } });
     assert_eq!(matchhub::recap::add_portraits(&mut v, &dir), 1);
@@ -99,5 +100,6 @@ fn portraits_change_the_figure_only_when_the_match_is_safe() {
     assert_eq!((ps[0]["look"]["hair"].as_str(), ps[0]["look"]["skin"].as_str()), (Some("locs"), Some("#c99a7c")));
     let mut old = serde_json::json!({ "input": { "players": [p("p68574", "Nico Williams"), p("p17620", "Somebody Else")] } });
     assert_eq!((matchhub::recap::add_looks(&mut old), matchhub::recap::add_looks(&mut old)), (1, 0));
+    assert!(ps[0]["portrait"].is_null(), "a photo without a known licence is never shown");
     assert!(ps[0]["look"]["beard"].is_null() && ps[1]["look"]["hair"] == "long");
 }

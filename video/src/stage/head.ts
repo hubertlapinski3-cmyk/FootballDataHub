@@ -43,6 +43,8 @@ export const HAIRS: Record<string, Hair> = {
   fade: { ...box(0.4), fade: 0.75 },
   // fade with the front combed up
   quiff: { ...box(0.46), fade: 0.45 },
+  // tight natural hair standing up over a fade
+  taper: { ...box(0.46), fade: 0.6, fine: true, matt: true },
   // fade with a mop of curls that falls on the forehead
   curltop: { ...box(0.48), fade: 0.7, fine: true, matt: true },
   afro: { ...box(0.56), fade: 0, matt: true },
@@ -73,6 +75,10 @@ export const hairSdf = (kind: string, face: string): SDF | null => {
   if (kind === "quiff") {
     const c = cap(0.02, 0.155, -0.12, 0.012), top = ellipsoid([0, 0.22, 0.0], [0.205, 0.13, 0.21]), front = ellipsoid([0.02, 0.295, 0.13], [0.165, 0.085, 0.1]);
     return (x, y, z) => smin(smin(c(x, y, z), top(x, y, z), 0.05), front(x, y - x * 0.12, z), 0.06) + Math.sin(x * 58) * 0.0055;
+  }
+  if (kind === "taper") {
+    const c = cap(0.015, 0.16, -0.12, 0.012), top = ellipsoid([0, 0.225, -0.01], [0.25, 0.165, 0.245]);
+    return (x, y, z) => smin(c(x, y, z), smax(top(x, y, z), 0.15 - y, 0.03), 0.03) - curls(x, y, z, 74) * 0.011;
   }
   if (kind === "curltop") {
     const c = cap(0.015, 0.16, -0.12, 0.012), top = ellipsoid([0, 0.245, 0.055], [0.245, 0.14, 0.245]);
