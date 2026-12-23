@@ -53,6 +53,17 @@ fn video_input_is_complete() {
     assert!(mins.windows(2).all(|w| w[0] <= w[1]));
     assert_eq!(i["copy"]["actions"].as_array().unwrap().len(), kas.len());
     assert!(players.contains(i["recap"]["player_of_match"]["player"].as_str().unwrap()));
+    // two national teams, no colour source: their own colours, not the default red and yellow
+    assert_eq!(i["match"]["away"]["kit"]["shirt"], "#f4f5f7", "England in white");
+    assert_ne!(i["match"]["home"]["keeper"]["shirt"], i["match"]["away"]["keeper"]["shirt"]);
+    // the 3D finish needs to know how every replayed shot was struck and where it went
+    for r in i["actions"].as_array().unwrap().iter().filter(|r| r["kind"] == "shot") {
+        assert!(["right", "left", "head", "other"].contains(&r["body"].as_str().unwrap()));
+        assert!(r["outcome"].is_string());
+        if r["goal"] == true {
+            assert!(r["goal_u"].as_f64().is_some_and(|u| u.abs() <= 1.05), "a goal crosses the line between the posts: {r}");
+        }
+    }
     if let Ok(p) = std::env::var("RECAP_DUMP") {
         std::fs::write(p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     }

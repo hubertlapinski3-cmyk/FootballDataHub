@@ -1,6 +1,6 @@
 //! Recap video: renders a built match into a 9:16 short (or a 16:9 video) with the Remotion project in
-//! `video/` (the matchday-recap-toons skill): key actions replayed as pucks on a felt tactics board from
-//! the event data, the players as cut-out puppets. The input is the match's `recap_input.json`
+//! `video/` (the matchday-recap-toons skill): the build-up of each key action on a tactics board, then the
+//! last pass and the shot in 3D with cartoon players, from the event data. The input is the match's `recap_input.json`
 //! (`matchhub::recap`), written with every build.
 //!
 //! Desktop only. Needs Node.js 20+ on PATH and a Chrome (or Edge) install; nothing here assumes bash or a
@@ -184,6 +184,11 @@ pub fn parse_progress(line: &str) -> Option<(u32, u32)> {
     Some((n, m))
 }
 
+/// Whether a `recap_input.json` says how each shot was struck (foot, outcome, placement), which the 3D finishes use.
+pub fn has_shot_detail(json: &str) -> bool {
+    json.contains("\"outcome\"")
+}
+
 /// Starts the render unless a job is running. `packet` rebuilds the recap input when the match was built
 /// before recap videos existed.
 pub fn spawn(root: &Path, match_id: &str, match_dir: &Path, packet: Option<PathBuf>, format: Format, state: &Shared, ctx: &egui::Context) {
@@ -282,7 +287,9 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     }
     let video = video_dir().unwrap();
     let input = dir.join("recap_input.json");
-    if !input.exists() {
+    let old = std::fs::read_to_string(&input).ok().map(|s| !has_shot_detail(&s));
+    // an input from before the 3D finishes still renders, with the foot and the placement guessed: rebuild it when we can
+    if old != Some(false) && (old.is_none() || packet.is_some()) {
         let Some(p) = packet else {
             return Err("This match was built before recap videos: open it again from the league list to rebuild it.".into());
         };
@@ -354,6 +361,11 @@ mod tests {
         assert_eq!(parse_progress("Rendered 120/1574, time remaining: 4m 3s"), Some((120, 1574)));
         assert_eq!(parse_progress("Rendered 60/60"), Some((60, 60)));
         assert_eq!(parse_progress("Encoded 48/60"), None);
+    }
+    #[test]
+    fn old_inputs_are_noticed() {
+        assert!(has_shot_detail(r#"{"kind":"shot","outcome":"goal","goal_u":0.2}"#));
+        assert!(!has_shot_detail(r#"{"kind":"shot","goal":true}"#));
     }
     #[test]
     fn windows_paths() {

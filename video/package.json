@@ -2,7 +2,7 @@
   "name": "matchday-recap-toons",
   "version": "1.0.0",
   "private": true,
-  "description": "Remotion + three.js matchday recap shorts: a felt tactics board animated from event data, with cut-out puppets",
+  "description": "Remotion + three.js matchday recap shorts: the build-up on a tactics board, the finish in 3D with cartoon players",
   "dependencies": {
     "@react-three/fiber": "9.8.2",
     "@remotion/cli": "4.0.540",

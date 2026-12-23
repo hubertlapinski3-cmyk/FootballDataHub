@@ -131,7 +131,7 @@ impl App {
         }
     }
 
-    /// The recap video: this match as a short on the tactics board (video/, rendered on this computer).
+    /// The recap video: this match as a short: tactics board, then 3D finishes (video/, rendered on this computer).
     #[cfg(not(target_os = "android"))]
     fn recap_video_card(&mut self, ui: &mut Ui, e: &Arc<library::Entry>) {
         use crate::recap_video::{self, Format};
@@ -142,7 +142,7 @@ impl App {
         card(false).show(ui, |ui| {
             ui.set_width(ui.available_width());
             eyebrow(ui, "RECAP VIDEO");
-            ui.label(RichText::new("This match as a short: the goals and big moments replayed on a tactics board from the event data, the players as cartoon puppets, with stats and captions. It renders on this computer.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("This match as a short: each big moment built up on a tactics board, then the finish in 3D with cartoon players, a replay, the celebration, and stadium sound and music. Runs and dives are reconstructed from the event data. It renders on this computer.").font(body(12.0)).color(sub()));
             if mine && st.running {
                 ui.add(egui::ProgressBar::new(st.frac).animate(st.frac == 0.0).desired_height(6.0).fill(accent()));
                 ui.label(RichText::new(&st.line).font(body(12.0)).color(sub()));

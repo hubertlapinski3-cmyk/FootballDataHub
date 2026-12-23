@@ -45,6 +45,63 @@ pub struct ActionRow {
     pub xg: Option<f64>,
     pub psxg: Option<f64>,
     pub goal: bool,
+    /// Shots only: what the 3D finish needs to be staged as it happened.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub shot: Option<ShotDetail>,
+    /// a headed pass
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub head: bool,
+    /// corner, free_kick, penalty, throw_in, goal_kick or kick_off
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<&'static str>,
+}
+
+/// How a shot was struck and where it went, as the provider recorded it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ShotDetail {
+    /// goal, saved, off_target, woodwork or blocked
+    pub outcome: &'static str,
+    /// right, left, head or other
+    pub body: &'static str,
+    /// -1 right post .. +1 left post, seen by the shooter
+    pub goal_u: Option<f64>,
+    /// 0 ground .. 1 crossbar
+    pub goal_z: Option<f64>,
+    pub penalty: bool,
+    pub first_time: bool,
+}
+
+fn shot_detail(s: &ShotInfo) -> ShotDetail {
+    ShotDetail {
+        outcome: match s.outcome {
+            ShotOutcome::Goal => "goal",
+            ShotOutcome::Saved => "saved",
+            ShotOutcome::OffTarget => "off_target",
+            ShotOutcome::Woodwork => "woodwork",
+            ShotOutcome::Blocked => "blocked",
+        },
+        body: match s.body {
+            Body::Right => "right",
+            Body::Left => "left",
+            Body::Head => "head",
+            Body::Other => "other",
+        },
+        goal_u: s.goal_u.map(r3),
+        goal_z: s.goal_z.map(r3),
+        penalty: s.penalty,
+        first_time: s.first_time,
+    }
+}
+
+fn restart_str(r: Restart) -> &'static str {
+    match r {
+        Restart::Corner => "corner",
+        Restart::FreeKick => "free_kick",
+        Restart::ThrowIn => "throw_in",
+        Restart::GoalKick => "goal_kick",
+        Restart::KickOff => "kick_off",
+        Restart::Penalty => "penalty",
+    }
 }
 
 fn side_str(s: Side) -> &'static str {
@@ -123,6 +180,9 @@ pub fn actions(m: &Match, a: &Analysis) -> Vec<ActionRow> {
             xg: e.shot.as_ref().map(|s| r3(s.xg_headline())),
             psxg: e.shot.as_ref().and_then(|s| s.psxg).map(r3),
             goal: e.shot.as_ref().map(|s| s.outcome == ShotOutcome::Goal && !s.own_goal).unwrap_or(false),
+            shot: e.shot.as_ref().map(shot_detail),
+            head: e.pass.as_ref().map(|p| p.head).unwrap_or(false),
+            restart: e.restart.map(restart_str),
         })
         .collect()
 }
@@ -142,17 +202,60 @@ fn darker(c: &str, k: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", (r * k) as u8, (g * k) as u8, (b * k) as u8)
 }
 const KEEPER: [&str; 5] = ["#2f8a4a", "#f29a1e", "#e8d23a", "#7a3fb0", "#1fb0c0"];
+/// National teams have no crest or override colour in the theme: their usual home colours (shirt, number and trim,
+/// shorts, socks), so a recap does not dress them in the default palette.
+const NATIONS: [(&str, [&str; 4]); 24] = [
+    ("Spain", ["#c8102e", "#ffc72c", "#14234b", "#c8102e"]),
+    ("England", ["#f4f5f7", "#14234b", "#14234b", "#f4f5f7"]),
+    ("Germany", ["#f4f5f7", "#111318", "#111318", "#f4f5f7"]),
+    ("France", ["#1f3a8a", "#f4f5f7", "#f4f5f7", "#c8102e"]),
+    ("Italy", ["#1e63c4", "#f4f5f7", "#f4f5f7", "#1e63c4"]),
+    ("Portugal", ["#b5121b", "#f4f5f7", "#0f6b3a", "#b5121b"]),
+    ("Netherlands", ["#f36c21", "#111318", "#f36c21", "#f36c21"]),
+    ("Belgium", ["#b5121b", "#ffcf33", "#111318", "#b5121b"]),
+    ("Croatia", ["#d3202f", "#f4f5f7", "#f4f5f7", "#1e4fa3"]),
+    ("Denmark", ["#c8102e", "#f4f5f7", "#f4f5f7", "#c8102e"]),
+    ("Switzerland", ["#d3202f", "#f4f5f7", "#f4f5f7", "#d3202f"]),
+    ("Austria", ["#d3202f", "#f4f5f7", "#f4f5f7", "#d3202f"]),
+    ("Poland", ["#f4f5f7", "#d3202f", "#d3202f", "#f4f5f7"]),
+    ("Scotland", ["#16264f", "#f4f5f7", "#f4f5f7", "#16264f"]),
+    ("Wales", ["#c8102e", "#f4f5f7", "#c8102e", "#c8102e"]),
+    ("Turkey", ["#c8102e", "#f4f5f7", "#c8102e", "#c8102e"]),
+    ("Ukraine", ["#ffd33a", "#1e63c4", "#ffd33a", "#ffd33a"]),
+    ("Sweden", ["#ffd33a", "#1b4f9c", "#1b4f9c", "#ffd33a"]),
+    ("Norway", ["#c8102e", "#f4f5f7", "#16264f", "#16264f"]),
+    ("Brazil", ["#ffdc3a", "#0f7a45", "#1e4fa3", "#f4f5f7"]),
+    ("Argentina", ["#8ec5ee", "#111318", "#111318", "#f4f5f7"]),
+    ("Morocco", ["#b5121b", "#f4f5f7", "#0f6b3a", "#b5121b"]),
+    ("Japan", ["#1f3f9e", "#f4f5f7", "#f4f5f7", "#1f3f9e"]),
+    ("USA", ["#f4f5f7", "#16264f", "#16264f", "#f4f5f7"]),
+];
+
 /// Plain kit colours from the match theme (never crests or kit designs); keepers get the palette colour
 /// furthest from both shirts.
-fn kits(th: &MatchTheme) -> [Value; 2] {
-    let shirts = [th.home.primary.clone(), th.away.primary.clone()];
+fn kits(th: &MatchTheme, names: [&str; 2]) -> [Value; 2] {
+    // only where the theme had nothing to go on, and only when the two shirts stay easy to tell apart
+    let nation = |s: Side| (["default", "fallback-set"].contains(&th.team(s).source.as_str())).then(|| NATIONS.iter().find(|n| n.0.eq_ignore_ascii_case(names[s.idx()]))).flatten().map(|n| n.1);
+    let mut nat = [nation(Side::Home), nation(Side::Away)];
+    let shirt = |s: Side, n: &[Option<[&str; 4]>; 2]| n[s.idx()].map_or(th.team(s).primary.clone(), |k| k[0].to_string());
+    if cdist(&shirt(Side::Home, &nat), &shirt(Side::Away, &nat)) < 110.0 {
+        nat[1] = None;
+        if cdist(&shirt(Side::Home, &nat), &shirt(Side::Away, &nat)) < 110.0 {
+            nat[0] = None;
+        }
+    }
+    let shirts = [shirt(Side::Home, &nat), shirt(Side::Away, &nat)];
     let mut used: Vec<String> = shirts.to_vec();
     [Side::Home, Side::Away].map(|s| {
         let t = th.team(s);
         let gk = KEEPER.iter().max_by(|a, b| used.iter().map(|u| cdist(a, u)).fold(f64::MAX, f64::min).total_cmp(&used.iter().map(|u| cdist(b, u)).fold(f64::MAX, f64::min))).unwrap().to_string();
         used.push(gk.clone());
+        let kit = match nat[s.idx()] {
+            Some([shirt, trim, shorts, socks]) => json!({ "shirt": shirt, "trim": trim, "shorts": shorts, "socks": socks, "pattern": "plain" }),
+            None => json!({ "shirt": t.primary, "trim": t.on_primary, "shorts": darker(&t.primary, 0.55), "socks": t.primary, "pattern": "plain" }),
+        };
         json!({
-            "kit": { "shirt": t.primary, "trim": t.on_primary, "shorts": darker(&t.primary, 0.55), "socks": t.primary, "pattern": "plain" },
+            "kit": kit,
             "keeper": { "shirt": gk, "trim": "#101418", "shorts": "#101418", "socks": gk },
         })
     })
@@ -388,7 +491,7 @@ pub fn input(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
     let kas = key_actions(m, a);
     let want: HashSet<&String> = kas.iter().flat_map(|k| k.chain.iter()).collect();
     let rows: Vec<ActionRow> = actions(m, a).into_iter().filter(|r| want.contains(&r.id)).collect();
-    let k = kits(th);
+    let k = kits(th, [&m.team(Side::Home).name, &m.team(Side::Away).name]);
     let teams = [Side::Home, Side::Away].map(|s| {
         let t = m.team(s);
         let short: String = if t.short_name.chars().count() <= 4 { t.short_name.to_uppercase() } else { t.name.chars().filter(|c| c.is_alphabetic()).take(3).collect::<String>().to_uppercase() };

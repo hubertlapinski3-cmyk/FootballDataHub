@@ -30,6 +30,18 @@ export type ActionRow = {
   psxg?: number;
   /** true on the shot that scored (or kind "goal") */
   goal?: boolean;
+  /** shots, as the provider recorded them; the 3D finish is staged from these */
+  outcome?: "goal" | "saved" | "off_target" | "woodwork" | "blocked";
+  body?: "right" | "left" | "head" | "other";
+  /** -1 right post .. +1 left post, seen by the shooter */
+  goal_u?: number | null;
+  /** 0 ground .. 1 crossbar */
+  goal_z?: number | null;
+  penalty?: boolean;
+  first_time?: boolean;
+  /** a headed pass */
+  head?: boolean;
+  restart?: string;
 };
 
 export type Kit = {
@@ -45,7 +57,7 @@ export type Kit = {
 export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
 
 /** puppet look: anything the 2D rig accepts (hair, hairColor, facial, glasses, hat) on top of the team kit */
-export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string };
+export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string; /** skin tone; without it every player gets the same toy tone */ skin?: string };
 
 export type Player = {
   id: string;

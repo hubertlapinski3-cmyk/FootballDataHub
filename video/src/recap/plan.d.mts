@@ -18,8 +18,32 @@ export type Plan = {
   shotEnd: XY | null;
   scorer: string | null;
   minute: number;
+  starts: number[];
 };
-export type Segment = { kind: "hook" | "action" | "react" | "potm" | "end"; start: number; dur: number; action?: string; index?: number };
+export type Finish = {
+  att: Side;
+  from: number;
+  shooter: string;
+  passer: string | null;
+  S: XY;
+  T: [number, number, number];
+  A: XY | null;
+  recv: XY;
+  outcome: "goal" | "saved" | "off_target" | "woodwork" | "blocked";
+  header: boolean;
+  foot: "left" | "right";
+  penalty: boolean;
+  setPiece: boolean;
+  lofted: boolean;
+  range: number;
+  reach: number;
+  tPass: number;
+  tRecv: number;
+  tShot: number;
+  tEnd: number;
+  live: number;
+};
+export type Segment = { kind: "hook" | "action" | "finish" | "replay" | "react" | "potm" | "end"; start: number; dur: number; action?: string; index?: number };
 export type Line = { id: string; text: string; start: number; max: number };
 export type Timeline = { fps: number; total: number; frames: number; segments: Segment[]; lines: Line[]; wps: number };
 
@@ -31,7 +55,12 @@ export const offball: (input: RecapInput, plan: Plan, p: Player, t: number) => X
 export const puckAt: (input: RecapInput, plan: Plan, id: string, t: number) => { p: XY; on: boolean };
 export const boardAt: (input: RecapInput, plan: Plan, t: number, minGap?: number) => Array<{ id: string; p: XY; on: boolean }>;
 export const trailTo: (plan: Plan, t: number, step?: number) => Array<[number, number, number]>;
-export const SEG: { hook: number; react: number; potm: number; end: number };
+export const GOAL_HALF: number;
+export const BAR: number;
+export const finishOf: (input: RecapInput, ka: KeyAction) => Finish | null;
+export const replayOf: (fin: Finish) => { a: [number, number][]; b: [number, number][]; cut: number; dur: number };
+export const goalTime: (tl: Timeline, input: RecapInput, ka: KeyAction) => number;
+export const SEG: { hook: number; party: number; react: number; potm: number; end: number };
 export const buildTimeline: (input: RecapInput) => Timeline;
 export const estimateWords: (tl: Timeline) => Word[];
 export const scoreAt: (input: RecapInput, tl: Timeline, T: number) => [number, number];

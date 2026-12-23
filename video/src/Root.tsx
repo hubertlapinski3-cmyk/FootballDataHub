@@ -8,7 +8,7 @@ import type { RecapInput } from "./recap/types";
 
 // Recap: the 9:16 short. RecapWide: the same timeline at 16:9. Both take { input: RecapInput } as props, so a real
 // match renders with --props=work/<match>/input.json; the demo data is the default. Duration comes from the timeline.
-// CastSheet / CastSheetAway: the puppets of one team in kit, for a look check.
+// CastSheet / CastSheetAway: the older flat puppets of one team in kit (the recap itself uses the 3D players in src/stage).
 type P = { input: RecapInput };
 const meta: CalculateMetadataFunction<P> = ({ props }) => ({ durationInFrames: recapFrames(props.input) });
 export const Root: React.FC = () => (
