@@ -436,3 +436,24 @@ export class Figure {
     g.matrixWorldNeedsUpdate = true;
   }
 }
+
+export type Part = { a: THREE.Vector3; b: THREE.Vector3; r: number };
+type Bare = Pick<Figure, "bones" | "head" | "hands" | "boots" | "headPos" | "root" | "chestPos" | "handPos" | "apply">;
+let bare: Bare | null = null;
+/** the head and the capsules of a body in this pose, for planning: nothing is sculpted or drawn */
+export const bodyParts = (x: number, z: number, yaw: number, p: Pose, gk = false): { head: THREE.Vector3; parts: Part[] } => {
+  bare ??= Object.assign(Object.create(Figure.prototype), {
+    bones: BONES.map(() => new THREE.Bone()), skeleton: { update: () => {}, boneTexture: null }, head: new THREE.Group(),
+    hands: [new THREE.Group(), new THREE.Group()], boots: [new THREE.Group(), new THREE.Group()],
+    headPos: new V3(), root: new V3(), chestPos: new V3(), handPos: [new V3(), new V3()], spec: { gk },
+  }) as Bare;
+  const f = bare;
+  f.apply(x, 0, z, yaw, p);
+  const o = (i: number) => new V3().setFromMatrixPosition(f.bones[i].matrixWorld), head = f.headPos.clone();
+  const parts: Part[] = [{ a: head, b: head, r: 0.4 }, { a: o(0), b: o(1).lerp(head, 0.3), r: 0.24 }];
+  for (const i of [0, 1]) {
+    const hand = f.handPos[i].clone(), boot = new V3().setFromMatrixPosition(f.boots[i].matrix), hip = o(2 + i * 2), knee = o(3 + i * 2), sh = o(6 + i * 2), elbow = o(7 + i * 2);
+    parts.push({ a: hip, b: knee, r: 0.11 }, { a: knee, b: boot, r: 0.11 }, { a: boot, b: boot, r: 0.15 }, { a: sh, b: elbow, r: 0.08 }, { a: elbow, b: hand, r: 0.08 }, { a: hand, b: hand, r: 0.13 });
+  }
+  return { head, parts };
+};

@@ -17,7 +17,6 @@ export const cuesOf = (input, tl) => {
   });
   cue("music", 0, 0.38, total, { fadeIn: 0.05, fadeOut: 1.2 });
   tl.segments.forEach((s, i) => {
-    if (i && s.kind !== "finish") cue("swish", s.start - 0.22, 0.4, 0.6);
     if (s.kind === "hook") for (let k = 0; k < 11; k++) cue("puck", 0.25 + k * 0.07 + 0.26, 0.3 - k * 0.012, 0.3);
     if (!s.action) {
       if (s.kind === "potm") { cue("cheer", s.start + 0.3, 0.6, 3.6, { fadeOut: 0.8 }); cue("sparkle", s.start + 0.75, 0.5, 1.4); }
@@ -43,8 +42,8 @@ export const cuesOf = (input, tl) => {
     if (s.kind === "replay" && fin) {
       const r = replayOf(fin);
       cue("slow", s.start, 0.32, r.dur, { fadeIn: 0.1, fadeOut: 0.4 });
-      cue("kick_slow", s.start + r.a[1][0] + 0.06, 0.52, 1.0);
-      cue(fin.outcome === "goal" ? "net" : fin.outcome === "saved" ? "glove" : fin.outcome === "woodwork" ? "post" : "whoosh", s.start + r.b[2][0] - 0.05 + (fin.outcome === "goal" ? 0.12 : 0), 0.6, 0.9);
+      cue("kick_slow", s.start + r.a[1][0], 0.52, 1.0);
+      cue(fin.outcome === "goal" ? "net" : fin.outcome === "saved" ? "glove" : fin.outcome === "woodwork" ? "post" : "whoosh", s.start + r.b[1][0] - 0.03 + (fin.outcome === "goal" ? 0.12 : 0), 0.6, 0.9);
     }
     if (s.kind === "react") cue(ka.kind === "goal" ? "cheer" : ka.kind === "chance" ? "groan" : "clap", s.start, ka.kind === "goal" ? 0.62 : 0.45, s.dur + 0.3, { fadeIn: 0.25, fadeOut: 0.6 });
   });

@@ -4,6 +4,9 @@
 import { boardAt, finishOf, onPitch, planAction } from "../recap/plan.mjs";
 import type { Finish } from "../recap/plan.mjs";
 import type { KeyAction, Player, RecapInput } from "../recap/types";
+import * as THREE from "three";
+import { bodyParts } from "./figure";
+import type { Part } from "./figure";
 import * as P from "./pose";
 import type { Pose } from "./pose";
 import { clamp, hash, lerp, smooth } from "./sdf";
@@ -121,6 +124,13 @@ const spread = (ps: Array<{ id: string; p: XZ }>, fixed: Array<{ a: XZ; b: XZ; r
       }
     for (const q of ps) q.p = [Math.min(q.p[0], HL - 1), clamp(q.p[1], -32, 32)];
   }
+};
+
+/** the clear air a beaten keeper leaves around the ball, metres: enough to see from any seat */
+const AIR = 0.3;
+const clearance = (p: THREE.Vector3, c: Part) => {
+  const ab = c.b.clone().sub(c.a), k = clamp(p.clone().sub(c.a).dot(ab) / (ab.lengthSq() || 1e-9));
+  return p.distanceTo(ab.multiplyScalar(k).add(c.a)) - c.r - BALL_R;
 };
 
 export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
@@ -299,23 +309,59 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
     const start = Math.max(tShot + 0.06, tk - 0.36 + (beat ? 0.07 : 0));
     const rate = clamp(0.36 / Math.max(0.12, tk - start), 1, 2.1);
     const far = fin.outcome === "off_target" && (Math.abs(lat) > 4.6 || cross[1] > 3);
-    const setAt: XZ = along(K, [0, 1], clamp(need, -0.4, 0.5) * s * 0.3);
-    actors.push({
+    const act = (setAt: XZ, clip: Clip): Actor => ({
       id: gk.id,
       path: through([[-1, along(K, [0, 1], (recv[1] - K[1]) * 0.06)], [tShot * 0.5, K], [tShot - 0.1, setAt], [t1 + 1, setAt]]),
       look: (t) => (t < tShot ? b2(t) : [S[0], S[2]]),
       ready: 1,
       exact: true,
-      clips: [
-        far
-          ? { t0: tShot + 0.2, tin: 0.2, end: 1.2, tout: 0.3, f: (u) => P.mixPose(P.set(u), P.pose({ hY: 0.6 * s, cY: 0.3 * s, py: 0.7, lhx: 0.6, rhx: 0.6, lhy: -0.3, rhy: -0.3 }), smooth(0, 0.4, u)) }
-          : close
-            ? { t0: tk, tin: 0.3, end: 9, tout: 0, f: (u) => P.smother(u * 1.2, cross[1], lat, fin.outcome !== "saved") }
-            : { t0: start, tin: 0.16, end: 9, tout: 0, f: (u) => { const q = P.dive(u * rate, ang, jump, clamp(need, -0.6, 1.9)); return s > 0 ? q : P.mirror(q); } },
-      ],
+      clips: [clip],
       face: (t) => (t < tShot + 0.05 ? "focus" : t < tEnd + 0.1 ? "strain" : goal ? "pain" : "roar"),
       gaze: true,
     });
+    const turnTo: Clip = { t0: tShot + 0.2, tin: 0.2, end: 1.2, tout: 0.3, f: (u) => P.mixPose(P.set(u), P.pose({ hY: 0.6 * s, cY: 0.3 * s, py: 0.7, lhx: 0.6, rhx: 0.6, lhy: -0.3, rhy: -0.3 }), smooth(0, 0.4, u)) };
+    const leap = (t0: number, quick: number, a: number, up: number, out: number, left: boolean): Clip => ({ t0, tin: 0.16, end: 9, tout: 0, f: (u) => { const q = P.dive(u * quick, a, up, out); return left ? q : P.mirror(q); } });
+    if (fin.outcome === "saved" || fin.outcome === "blocked" || far) {
+      const setAt: XZ = along(K, [0, 1], clamp(need, -0.4, 0.5) * s * 0.3);
+      actors.push(act(setAt, far ? turnTo : close ? { t0: tk, tin: 0.3, end: 9, tout: 0, f: (u) => P.smother(u * 1.2, cross[1], lat, false) } : leap(start, rate, ang, jump, clamp(need, -0.6, 1.9), s > 0)));
+    } else actors.push(beaten(K));
+
+    /** he is beaten: of many honest tries (a step out of place, a dive that falls short, the wrong way) the plainest one that
+     *  leaves clear air between the ball and every part of him */
+    function beaten(K: XZ): Actor {
+      const f = unit(sub(S2, K)), n: XZ = [f[1], -f[0]]; // his left
+      const flight = Array.from({ length: Math.ceil((tEnd + 0.3 - tShot) * 90) }, (_, i) => { const t = tShot + 0.02 + i / 90; return { t, b: ball(t) }; });
+      let best: Actor | null = null, room = -9, price = 1e9;
+      for (const off of [0, 0.25, 0.5, 0.75, 1, 1.3, 1.6, 2, 2.4])
+        for (const short of [0.45, 0.7, 1])
+          for (const wrong of [false, true]) {
+            const cost = off + (short - 0.45) * 0.8 + (wrong ? (fin!.penalty ? 0.1 : 0.8) : 0);
+            if (room >= AIR && cost >= price) continue;
+            // the ball in his own frame as it goes by
+            const by = (at: XZ) => flight.reduce((a, q) => { const d: XZ = [q.b[0] - at[0], q.b[2] - at[1]], h = d[0] * f[0] + d[1] * f[1]; return h > 0.1 ? { t: q.t, y: q.b[1], lat: d[0] * n[0] + d[1] * n[1] } : a; }, { t: tShot + 0.05, y: 1, lat: 0 });
+            const side0 = Math.sign(by(K).lat || 1), at: XZ = along(K, n, -off * side0);
+            if (Math.abs(at[1]) > 3.3) continue;
+            const q = by(at), way = (Math.sign(q.lat || side0) || 1) * (wrong ? -1 : 1);
+            const up = clamp((q.y - 0.3) * 0.36, 0.02, 0.6), tip = wrong ? 1.25 : clamp(Math.acos(clamp((q.y - up) / P.REACH, -0.05, 0.98)), 0.35, 1.52);
+            const out = wrong ? 0.5 : clamp(Math.abs(q.lat) - P.REACH * Math.sin(tip) - short, -0.6, 1.9);
+            const t0 = Math.max(tShot + 0.06, q.t - 0.29), quick = clamp(0.36 / Math.max(0.12, q.t - t0), 1, 1.7);
+            const a = act(at, leap(t0, quick, tip, up, out, way > 0)), e = { a, b: bake(a, -0.6, t1 + 0.5, 1) };
+            let air = 9;
+            for (const { t, b } of flight) {
+              const w = sampleActor(e, t, 0);
+              if (Math.hypot(w.x - b[0], w.z - b[2]) > 3.2) continue;
+              const p = new THREE.Vector3(...b);
+              for (const c of bodyParts(w.x, w.z, w.yaw, w.pose, true).parts) air = Math.min(air, clearance(p, c));
+              if (air < 0) break;
+            }
+            if (room >= AIR ? air >= AIR && cost < price : air >= AIR || air > room) {
+              best = a;
+              room = air;
+              price = cost;
+            }
+          }
+      return best!;
+    }
   }
   const taken = new Set(actors.map((a) => a.id));
   const placed = boardAt(input, plan, plan.starts[plan.starts.length - 1]).filter((q) => !taken.has(q.id));
@@ -404,7 +450,8 @@ export const sampleActor = (e: { a: Actor; b: Baked }, t: number, seed: number, 
     let q = P.move(v, at(b.ph, i, k) - (lag * v) / P.strideLen(v), tt, at(b.dir, i, k), seed, (a.ready ?? 0) * smooth(2.5, 0.5, v));
     for (const c of a.clips) {
       const u = tt - c.t0;
-      const w = u < -c.tin ? 0 : u < -c.tin + 0.12 ? smooth(-c.tin - 0.001, -c.tin + 0.12, u) : u < c.end ? 1 : 1 - smooth(c.end, c.end + c.tout, u);
+      const r = c.tin > 0 ? Math.max(0.12, c.tin * 0.65) : 0.32;
+      const w = u < -c.tin ? 0 : u < -c.tin + r ? smooth(-c.tin - 0.001, -c.tin + r, u) : u < c.end ? 1 : 1 - smooth(c.end, c.end + c.tout, u);
       if (w > 0) {
         const j = clamp((c.t0 - b.t0) * HZ, 0, b.s.length - 1);
         q = P.mixPose(q, c.f(u, at(b.s, i, k) - b.s[Math.floor(j)]), w);
@@ -412,10 +459,16 @@ export const sampleActor = (e: { a: Actor; b: Baked }, t: number, seed: number, 
     }
     return q;
   };
-  // follow-through: hips lead, chest, arms and head arrive a moment later. A diving keeper needs his hands on time
-  const pose = poseAt(0);
+  // no corners: every pose is the mean of the tenth of a second around it, narrower at the moment a foot or a hand meets the
+  // ball. Follow-through: hips lead, chest, arms and head arrive a moment later. A diving keeper needs his hands on time
+  const hit = Math.max(0, ...a.clips.map((c) => (c.tin > 0 ? 1 - smooth(0.02, 0.12, Math.abs(t - c.t0)) : 0)));
+  const step = 0.03, n0 = 3, n1 = a.exact ? 3 : 6;
+  const near: Pose[] = [];
+  for (let j = -n0; j <= n1; j++) near.push(poseAt(j * step));
+  const around = (lag: number) => P.meanPose(near, near.map((_, j) => { const d = ((j - n0) * step - lag) / lerp(0.036, 0.014, hit); return Math.exp(-0.5 * d * d); }));
+  const pose = around(0);
   if (!a.exact) {
-    const late = poseAt(0.045), last = poseAt(0.075);
+    const late = around(0.045), last = around(0.075);
     for (const n of ["cX", "cY", "cZ"] as const) pose[P.I[n]] = lerp(pose[P.I[n]], late[P.I[n]], 0.8);
     for (const n of ["lhx", "lhy", "lhz", "rhx", "rhy", "rhz", "elbowUp"] as const) pose[P.I[n]] = late[P.I[n]];
     for (const n of ["hX", "hY", "hZ"] as const) pose[P.I[n]] = last[P.I[n]];

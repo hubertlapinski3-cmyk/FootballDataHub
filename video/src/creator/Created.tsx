@@ -5,7 +5,7 @@ import { AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame } from "remo
 import { useFonts } from "../inkbeat/core/frame";
 import { playerOf, shortName } from "../recap/cast";
 import { useFmt } from "../recap/format";
-import { LIME, NameTag, ReplayMark, Shout, Story, Wipe } from "../recap/Overlays";
+import { NameTag, ReplayMark, Shout, Story } from "../recap/Overlays";
 import { FPS, replayOf } from "../recap/plan.mjs";
 import type { RecapInput } from "../recap/types";
 import { Stage } from "../stage/Stage";
@@ -21,7 +21,6 @@ const cuesFor = (input: RecapInput, tl: CreatedLine): Cue[] => {
   cue("music", 0, 0.34, tl.total, { fadeIn: 0.05, fadeOut: 1 });
   tl.segments.forEach((s, i) => {
     cue(i % 2 ? "crowd_b" : "crowd_a", s.start - 0.15, s.kind === "action" ? 0.2 : 0.42, s.dur + 0.3, { fadeIn: 0.3, fadeOut: 0.3 });
-    if (i && s.kind !== "finish") cue("swish", s.start - 0.22, 0.4, 0.6);
     if (s.kind === "action") for (const q of c.touches) if (q.kind !== "dribble" && q.t0 < s.dur) cue("tap", s.start + q.t0, 0.42, 0.3);
     if (s.kind === "build" || s.kind === "finish") {
       const from = s.kind === "build" ? 0 : tl.cut;
@@ -38,7 +37,7 @@ const cuesFor = (input: RecapInput, tl: CreatedLine): Cue[] => {
     if (s.kind === "replay" && fin) {
       const r = replayOf(fin);
       cue("slow", s.start, 0.32, r.dur, { fadeIn: 0.1, fadeOut: 0.4 });
-      cue("kick_slow", s.start + r.a[1][0] + 0.06, 0.52, 1);
+      cue("kick_slow", s.start + r.a[1][0], 0.52, 1);
     }
     if (s.kind === "react") cue(fin?.outcome === "goal" ? "cheer" : "clap", s.start, 0.55, s.dur, { fadeIn: 0.25, fadeOut: 0.6 });
   });
@@ -59,11 +58,6 @@ export const Created: React.FC<{ input: RecapInput }> = ({ input }) => {
   let i = 0;
   while (i < tl.segments.length - 1 && T >= tl.segments[i + 1].start - 1e-6) i++;
   const seg = tl.segments[i], u = T - seg.start, color = input.match[c.att].kit.shirt;
-  let wx = 2;
-  tl.segments.forEach((s, j) => {
-    const x = (T - s.start) / 0.24;
-    if (j && s.kind !== "finish" && Math.abs(x) < 1) wx = x;
-  });
   const tag = info && info.frame === f ? info.tag : null;
   // the user's own words, while the step they belong to is played
   const now = seg.kind === "build" ? u : seg.kind === "finish" ? u + tl.cut : -1;
@@ -80,7 +74,6 @@ export const Created: React.FC<{ input: RecapInput }> = ({ input }) => {
       {seg.kind === "finish" && fin ? <Shout fmt={fmt} u={now - fin.tEnd - 0.08} text={goal ? "GOAL!" : missed} color={goal && lum(color) > 0.08 ? color : "#ffffff"} edge={goal && lum(color) < 0.55 && lum(color) > 0.08 ? "#ffffff" : "#0a0b09"} sub={goal ? shortName(playerOf(input, fin.shooter)) : undefined} /> : null}
       {seg.kind === "replay" ? <ReplayMark fmt={fmt} u={u} /> : null}
       {seg.kind === "react" ? <Story fmt={fmt} u={u} at={0.25} out={seg.dur - 0.25} title={shortName(who)} sub={c.name} color={input.match[who.side].kit.shirt} /> : null}
-      <Wipe fmt={fmt} x={wx} colors={[color || LIME, "#fff"]} />
       {cues.map((q, k) => (
         <Sequence key={k} from={Math.round(q.at * FPS)} durationInFrames={Math.max(1, Math.round(q.dur * FPS))} layout="none">
           <Audio src={staticFile(`sfx/${q.src}.mp3`)} volume={(x) => q.vol * Math.min(1, (x + 1) / Math.max(1, (q.fadeIn ?? 0) * FPS)) * Math.max(0, Math.min(1, (q.dur * FPS - x) / Math.max(1, (q.fadeOut ?? 0.05) * FPS)))} />

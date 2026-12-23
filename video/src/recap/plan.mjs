@@ -13,7 +13,7 @@
 import { crew } from "./crew.mjs";
 
 export const L = 105, W = 68;
-export const FPS = 30;
+export const FPS = 60;
 const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const ease = (x) => { const t = cl(x); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => a + (b - a) * k;
@@ -279,10 +279,11 @@ export const SEG = { hook: 2.6, party: 2.7, react: 2.0, potm: 3.8, end: 2.6 };
 const WPS = 2.5; // words per second the writer is told to aim for
 /** the slow-motion replay: [video seconds, play time] knots for its two angles */
 export const replayOf = (fin) => {
-  const a = [[0, fin.tShot - 0.34], [0.85, fin.tShot - 0.02], [1.15, fin.tShot + 0.06]];
-  // slow in, almost still for a moment as it is saved or goes in, then away
-  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - (fin.outcome === "goal" ? 0.2 : 0.12))], [1.95, fin.tEnd - 0.03], [2.2, fin.tEnd + 0.01], [2.95, fin.tEnd + 0.4]];
-  return { a, b, cut: 1.15, dur: 2.95 };
+  // one steady half speed, like a television replay: a[1] is the strike, b[1] the moment it goes in or is stopped
+  const v = 0.5, cut = 1.3, dur = 3.1, hit = 0.9, end = 2.1;
+  const a = [[0, fin.tShot - hit * v], [hit, fin.tShot], [cut, fin.tShot + (cut - hit) * v]];
+  const b = [[cut, fin.tEnd - (end - cut) * v], [end, fin.tEnd], [dur, fin.tEnd + (dur - end) * v]];
+  return { a, b, cut, dur };
 };
 /**
  * Segments of the whole video in order: hook, then for each key action (match order) the build-up on the board, the

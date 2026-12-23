@@ -2,6 +2,7 @@
 // matters, Poppins for names and shouts, Inter for facts. Every element keeps to the frame's safe area (useFmt), and only
 // one text block stands in the lower frame at a time, so nothing ever overlaps. Numbers come from the data.
 import React from "react";
+import { Mark } from "./logo";
 import { Img } from "remotion";
 import type { Fmt } from "./format";
 import type { Team } from "./types";
@@ -34,7 +35,7 @@ export const Scorebug: React.FC<{ fmt: Fmt; home: Team; away: Team; score: [numb
       <div style={{ display: "flex", alignItems: "center", gap: 16 * k, background: PLATE, height: 84 * k, padding: `0 ${10 * k}px 0 ${24 * k}px`, borderRadius: 42 * k, boxShadow: "0 8px 30px rgba(0,0,0,.4)" }}>
         <Swatch t={home} s={34 * k} />
         {name(home)}
-        <div style={{ font: `800 ${46 * k}px ${SANS}`, color: pulse > 0.02 ? LIME : "#fff", minWidth: 104 * k, textAlign: "center", transform: `scale(${1 + 0.35 * pulse})` }}>
+        <div style={{ font: `800 ${46 * k}px ${SANS}`, color: pulse > 0.02 ? LIME : "#fff", minWidth: 104 * k, textAlign: "center", transform: `scale(${1 + 0.12 * pulse})` }}>
           {score[0]}
           <span style={{ color: SOFT, margin: `0 ${9 * k}px` }}>-</span>
           {score[1]}
@@ -99,32 +100,21 @@ export const NameTag: React.FC<{ fmt: Fmt; x: number; y: number; text: string; c
 export const Shout: React.FC<{ fmt: Fmt; u: number; text: string; color: string; edge: string; sub?: string }> = ({ fmt, u, text, color, edge, sub }) => {
   if (u < 0) return null;
   const k = fmt.k * (fmt.vertical ? 1 : 1.15);
-  const size = Math.min(300, 1330 / text.length) * k;
+  const size = Math.min(300, 1330 / text.length) * k, a = ease(u / 0.3);
   return (
-    <div style={abs({ left: 0, right: 0, top: fmt.vertical ? fmt.h * 0.565 : fmt.h * 0.5, textAlign: "center", transform: `rotate(-4deg) scale(${1 + u * 0.05})` })}>
-      <div style={{ whiteSpace: "nowrap", lineHeight: 0.9 }}>
-        {[...text].map((c, i) => {
-          const a = u - i * 0.035, s = a <= 0 ? 0 : 1 + 1.5 * Math.exp(-a * 15) * Math.cos(a * 20);
-          return (
-            <span key={i} style={{ display: "inline-block", whiteSpace: "pre", font: `800 ${size}px ${SANS}`, color, letterSpacing: "-0.02em", transform: `scale(${Math.max(0, s)}) rotate(${(i % 2 ? 1 : -1) * 3 * Math.exp(-Math.max(0, a) * 5)}deg)`, WebkitTextStroke: `${size * 0.12}px ${edge}`, paintOrder: "stroke fill", textShadow: `0 ${size * 0.06}px 0 ${edge}, 0 ${size * 0.12}px ${size * 0.2}px rgba(0,0,0,.45)` }}>
-              {c}
-            </span>
-          );
-        })}
-      </div>
-      {sub ? <div style={{ display: "inline-block", marginTop: 26 * k, background: LIME, color: INK, font: `800 ${54 * k}px ${SANS}`, padding: `${8 * k}px ${34 * k}px`, borderRadius: 48 * k, transform: `scale(${spring((u - 0.22) * 1.3)})` }}>{sub}</div> : null}
+    <div style={abs({ left: 0, right: 0, top: fmt.vertical ? fmt.h * 0.565 : fmt.h * 0.5, textAlign: "center", opacity: a, transform: `translateY(${(1 - a) * 40 * k}px)` })}>
+      <div style={{ whiteSpace: "nowrap", lineHeight: 0.9, font: `800 ${size}px ${SANS}`, color, letterSpacing: "-0.02em", WebkitTextStroke: `${size * 0.12}px ${edge}`, paintOrder: "stroke fill" }}>{text}</div>
+      {sub ? <div style={{ display: "inline-block", marginTop: 26 * k, background: LIME, color: INK, font: `800 ${54 * k}px ${SANS}`, padding: `${8 * k}px ${34 * k}px`, borderRadius: 48 * k }}>{sub}</div> : null}
     </div>
   );
 };
-
-/** REPLAY, with a blinking dot */
 export const ReplayMark: React.FC<{ fmt: Fmt; u: number }> = ({ fmt, u }) => {
   const k = fmt.k * (fmt.vertical ? 1 : 1.05);
   const pos: React.CSSProperties = fmt.vertical ? { top: fmt.safe.top + 104 * k, left: 0, right: 0, display: "flex", justifyContent: "center" } : { top: fmt.safe.top, right: fmt.safe.right };
   return (
     <div style={abs({ ...pos, opacity: ease(u / 0.2) })}>
       <div style={{ display: "flex", alignItems: "center", gap: 14 * k, background: PLATE, borderRadius: 32 * k, padding: `${11 * k}px ${26 * k}px`, font: `700 ${30 * k}px ${TEXT}`, color: WHITE }}>
-        <div style={{ width: 18 * k, height: 18 * k, borderRadius: 18 * k, background: LIME, opacity: 0.35 + 0.65 * Math.abs(Math.sin(u * 4)) }} />
+        <div style={{ width: 18 * k, height: 18 * k, borderRadius: 18 * k, background: LIME }} />
         Replay
       </div>
     </div>
@@ -132,19 +122,6 @@ export const ReplayMark: React.FC<{ fmt: Fmt; u: number }> = ({ fmt, u }) => {
 };
 
 /** three slanted bars that sweep the frame; the cut happens under them. `x` -1..1, 0 = the cut */
-export const Wipe: React.FC<{ fmt: Fmt; x: number; colors: [string, string] }> = ({ fmt, x, colors }) => {
-  if (x <= -1 || x >= 1) return null;
-  const e = (v: number) => (v < 0 ? -Math.pow(-v, 1.6) : Math.pow(v, 1.6));
-  const w = fmt.w * 1.75;
-  return (
-    <div style={abs({ inset: 0, overflow: "hidden" })}>
-      {[INK, LIME, colors[0]].map((c, i) => (
-        <div key={i} style={abs({ top: -fmt.h * 0.1, height: fmt.h * 1.2, width: w * (1 - i * 0.1), left: fmt.w / 2 - (w * (1 - i * 0.1)) / 2 + e(cl((x + 1) / 2 - 0) * 2 - 1) * fmt.w * (1.75 + i * 0.12), background: c, transform: "skewX(-14deg)" })} />
-      ))}
-    </div>
-  );
-};
-
 export const Reconstructed: React.FC<{ fmt: Fmt; /** above the board, beside the label, off the players */ high?: boolean }> = ({ fmt, high }) => (
   <div style={abs({ ...(high && fmt.vertical ? { right: fmt.safe.left, top: fmt.safe.top + 96 * fmt.k } : fmt.vertical ? { left: fmt.safe.left + 6, bottom: fmt.safe.bottom - 34 * fmt.k } : { right: fmt.safe.right, bottom: fmt.safe.bottom - 20 * fmt.k }), font: `600 ${(high && fmt.vertical ? 28 : 34) * fmt.k * (fmt.vertical ? 1 : 1.1)}px ${TEXT}`, color: "rgba(244,246,239,.92)", textShadow: "0 1px 6px rgba(0,0,0,.9)" })}>Movement reconstructed from match data</div>
 );
@@ -190,6 +167,10 @@ export const EndCard: React.FC<{ fmt: Fmt; u: number; home: Team; away: Team; sc
   );
   return (
     <div style={abs({ inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", opacity: a, paddingBottom: fmt.vertical ? 160 * k : 0 })}>
+      <div style={{ display: "flex", alignItems: "center", gap: 24 * k, marginBottom: 64 * k }}>
+        <Mark size={128 * k} />
+        <div style={{ font: `800 ${60 * k}px ${SANS}`, color: "#fff" }}>Data Hub</div>
+      </div>
       <div style={{ background: LIME, color: INK, font: `700 ${34 * k}px ${TEXT}`, borderRadius: 30 * k, padding: `${10 * k}px ${28 * k}px` }}>Full time</div>
       <div style={{ font: `800 ${270 * k}px ${SANS}`, color: "#fff", lineHeight: 1.12, letterSpacing: "-0.04em", transform: `scale(${spring(u * 1.3)})` }}>
         {score[0]}

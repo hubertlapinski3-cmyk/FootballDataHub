@@ -52,6 +52,6 @@ export class Studio {
     this.cam.lookAt(0, y, 0);
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
-    this.r.render(this.scene, this.cam, { focus: d, blur: 0, bloom: 0, vig: 0 }, new THREE.Vector3(0, y, 0), 6, frame);
+    this.r.render(this.scene, this.cam, { vig: 0 }, new THREE.Vector3(0, y, 0), 6);
   }
 }

@@ -1,11 +1,11 @@
 // The whole video as one function of time: which scene is on, where everything stands, where the lens is.
 import * as THREE from "three";
 import { boardAt, ballAt, buildTimeline, onPitch, planAction, replayOf, L, W } from "../recap/plan.mjs";
-import type { Finish, Plan, Segment, Timeline } from "../recap/plan.mjs";
+import type { Plan, Segment, Timeline } from "../recap/plan.mjs";
 import { playerOf, shortName } from "../recap/cast";
 import type { KeyAction, RecapInput } from "../recap/types";
 import { Board, LAMP, Puck } from "./board";
-import { FACES, Figure, mixFace } from "./figure";
+import { bodyParts, FACES, Figure, mixFace } from "./figure";
 import type { Face } from "./figure";
 import { plain, setMood, solid, U } from "./light";
 import { makePlay, sampleActor, w2, yawOf } from "./play";
@@ -15,7 +15,7 @@ import type { Pose } from "./pose";
 import { Renderer } from "./post";
 import type { Lens } from "./post";
 import { clamp, hash, lerp, smooth } from "./sdf";
-import { BallMesh, Confetti, crowdU, Grass, HL, HW, netState, NIGHT, PITCH_PARS, Stadium, Trail } from "./world";
+import { BallMesh, Confetti, crowdU, Grass, HL, HW, netState, NIGHT, PITCH_PARS, Stadium } from "./world";
 
 export type Cam = { pos: V3; look: V3; fov: number; roll?: number; /** moves the picture up (+) as a share of half the frame, to clear the text below */ up?: number };
 export type Shot = { cam: Cam; lens: Lens; tag?: { id: string; at: V3 } | null };
@@ -61,17 +61,36 @@ export const fit = (pos: V3, pts: Must[], aspect: number, zone: [number, number,
   if ((x1 - x0) / 2 > ha) yaw = clamp(yaw, yaw0 + e0 - ha, yaw0 - e0 + ha);
   return { pos, look: [pos[0] + Math.cos(yaw) * Math.cos(pit) * 6, pos[1] + Math.sin(pit) * 6, pos[2] + Math.sin(yaw) * Math.cos(pit) * 6], fov, roll, up: (zone[1] + zone[2]) / 2 };
 };
-/** the finish starts on the passer and cuts to the scorer just after the ball has left */
-export const cutAt = (fin: Finish) => (fin.passer ? fin.tPass + Math.min(0.36, (fin.tRecv - fin.tPass) * 0.5) : -1);
-/** hand-held drift, plus a kick that dies away after a hit */
-export const alive = (c: Cam, t: number, amt = 0.012, hits: Array<[number, number]> = []): Cam => {
-  const d = Math.hypot(c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]);
-  let k = 0;
-  for (const [age, s] of hits) if (age >= 0 && age < 0.6) k += s * Math.exp(-age * 9);
-  const n = (f: number, o: number) => Math.sin(t * f + o) * 0.6 + Math.sin(t * f * 2.3 + o * 1.7) * 0.4;
-  const sh = (o: number) => Math.sin(t * 71 + o) * k;
-  return { ...c, look: [c.look[0] + (n(0.9, 1) * amt + sh(0) * 0.05) * d * 0.5, c.look[1] + (n(1.1, 4) * amt * 0.7 + sh(2) * 0.05) * d * 0.5, c.look[2] + (n(0.8, 2) * amt + sh(4) * 0.05) * d * 0.5], roll: (c.roll ?? 0) + n(0.7, 3) * amt * 25 + sh(1) * 1.2 };
+/** a camera on a steady arm: the mean of where it would point over about half a second around now, never past the ends of its shot */
+export const steady = (f: (t: number) => Cam, t: number, lo: number, hi: number, r = 0.3): Cam => {
+  const pos: V3 = [0, 0, 0], dir: V3 = [0, 0, 0];
+  let fov = 0, roll = 0, up = 0, n = 0;
+  for (let i = -5; i <= 5; i++) {
+    // near an end the window narrows on both sides, or the camera would lag behind
+    const room = Math.max(0, Math.min(t - lo, hi - t)), c = f(clamp(t + (i / 5) * Math.min(r, room + r * 0.35), lo, hi)), k = Math.exp(-(i * i) / 9);
+    const l = Math.hypot(c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]) || 1;
+    for (const j of [0, 1, 2]) {
+      pos[j] += c.pos[j] * k;
+      dir[j] += ((c.look[j] - c.pos[j]) / l) * k;
+    }
+    fov += c.fov * k;
+    roll += (c.roll ?? 0) * k;
+    up += (c.up ?? 0) * k;
+    n += k;
+  }
+  for (const j of [0, 1, 2]) pos[j] /= n;
+  return { pos, look: [pos[0] + (dir[0] / n) * 8, pos[1] + (dir[1] / n) * 8, pos[2] + (dir[2] / n) * 8], fov: fov / n, roll: roll / n, up: up / n };
 };
+/** a face changes over a fifth of a second, not from one frame to the next */
+const faceOver = (f: (t: number) => Face, t: number): Face => {
+  let m = f(t - 0.1);
+  for (let i = 1; i < 6; i++) {
+    const q = f(t - 0.1 + i * 0.04);
+    m = m === q ? m : mixFace(m, q, 1 / (i + 1));
+  }
+  return m;
+};
+type Stand = { id: string; x: number; z: number; yaw: number; pose: Pose; face: Face; t: number; gaze?: [number, number] };
 
 export class Show {
   r: Renderer;
@@ -86,9 +105,7 @@ export class Show {
   figs = new Map<string, Figure>();
   figBox = new THREE.Group();
   ball = new BallMesh();
-  trail = new Trail("#dff3ff");
   grass = new Grass();
-  turf = new Confetti(["#3f7d2a", "#6a4a22", "#2f6a20", "#8a6a3a"], 90, 0.035);
   papers: Record<string, Confetti> = {};
   trophy = new THREE.Group();
   constructor(canvas: HTMLCanvasElement, public w: number, public h: number, public input: RecapInput) {
@@ -103,7 +120,7 @@ export class Show {
     const { home, away } = input.match;
     const c = (t: typeof home) => [t.kit.shirt, t.kit.second ?? t.kit.trim] as const;
     const st = new Stadium({ home: c(home)[0], homeB: c(home)[1], away: c(away)[0], awayB: c(away)[1], flip: false }, [home.name, away.name]);
-    this.stage.add(st.group, this.figBox, this.ball.group, this.trail.mesh, this.grass.mesh, this.turf.mesh, this.trophy);
+    this.stage.add(st.group, this.figBox, this.ball.group, this.grass.mesh, this.trophy);
     for (const s of ["home", "away"] as const) {
       const k = input.match[s].kit;
       this.papers[s] = new Confetti([k.shirt, k.shirt, k.second ?? k.trim, "#ffffff", "#b8f400"], 1100);
@@ -143,8 +160,6 @@ export class Show {
     for (const f of this.figs.values()) f.group.visible = false;
     this.trophy.visible = false;
     this.ball.group.visible = true;
-    this.trail.mesh.visible = false;
-    this.turf.mesh.visible = false;
     for (const p of Object.values(this.papers)) p.mesh.visible = false;
     netState(null, 0);
     crowdU.uWild.value = crowdU.uWildAway.value = 0.12;
@@ -155,13 +170,12 @@ export class Show {
   }
 
   // ---------------------------------------------------------------- a play at time t
-  protected playAt(ka: KeyAction, t: number, camPos: V3) {
+  protected playAt(ka: KeyAction, t: number) {
     const pl = this.plays[ka.id]!;
     const ball = pl.ball(t);
     pl.ids.forEach((id, i) => {
       const s = sampleActor(pl.actors[id], t, i * 1.7, ball);
-      const prev = pl.actors[id].a.face(t - 0.09);
-      this.put(id, s.x, s.y, s.z, s.yaw, s.pose, mixFace(FACES[prev], FACES[s.face], 0.5), t, s.gaze);
+      this.put(id, s.x, s.y, s.z, s.yaw, s.pose, faceOver((q) => FACES[pl.actors[id].a.face(q)], t), t, s.gaze);
     });
     const b0 = pl.ball(t - 0.02);
     const d: [number, number] = [ball[0] - b0[0], ball[2] - b0[2]];
@@ -172,12 +186,6 @@ export class Show {
     }
     this.setBall(ball, trav, Math.hypot(...d) > 1e-4 ? d : pl.goalDir);
     const { tShot, tEnd } = pl.fin;
-    if (t > tShot) {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i < 26; i++) pts.push(new THREE.Vector3(...pl.ball(Math.max(tShot, Math.min(t, tEnd + 0.1) - i * 0.011))));
-      this.trail.set(pts, new THREE.Vector3(...camPos), smooth(tShot, tShot + 0.06, t) * (1 - smooth(tEnd + 0.05, tEnd + 0.35, t)), 0.15);
-    }
-    if (!pl.fin.header) this.turf.set(t - tShot, [pl.S[0], 0.03, pl.S[2]], 1, 1);
     netState(pl.hit, t);
     const goal = pl.fin.outcome === "goal";
     const w = goal ? smooth(tEnd, tEnd + 0.3, t) : 0.25 * smooth(tShot, tShot + 0.2, t);
@@ -212,6 +220,12 @@ export class Show {
     }
     for (const id of h) this.fig(id).group.visible = false;
   }
+  /** head to boots of a man of this play at any moment, whether drawn or not */
+  protected bodyAt(pl: Play, id: string, t: number, w = 1, to?: V3): Must[] {
+    const q = sampleActor(pl.actors[id], t, 0), { head } = bodyParts(q.x, q.z, q.yaw, q.pose, id === pl.keeper);
+    const pts: Must[] = [{ p: [head.x, head.y + 0.1, head.z], r: 0.42 }, { p: [q.x, 0.05, q.z], r: 0.35 }];
+    return to ? pts.map((o) => ({ p: mixV(to, o.p, w), r: o.r * w })) : pts;
+  }
   /** head to boots of a figure as it stands now */
   protected body(id: string, w = 1, to?: V3): Must[] {
     const f = this.fig(id), x = f.root.x, z = f.root.z;
@@ -240,77 +254,53 @@ export class Show {
     const from = fin.A ? w2(fin.A) : w2(fin.recv);
     const cross = (from[0] - S[0]) * side[0] + (from[1] - S[2]) * side[1];
     const sg = Math.abs(cross) > 1 ? -Math.sign(cross) : S[2] > 0 ? -1 : 1;
-    const k = smooth(0, fin.tShot + 0.1, u), k2 = smooth(fin.tShot, fin.tEnd + 0.4, u);
-    const back = lerp(6.4, V ? 4.6 : 4.4, k) - k2 * 0.7, off = lerp(2.8, 1.9, k) * sg;
-    let pos: V3 = [S[0] - g[0] * back + side[0] * off, lerp(2.6, 1.55, k) - k2 * 0.15, S[2] - g[1] * back + side[1] * off];
-    if (fin.A && fin.passer) {
-      const A = w2(fin.A), R = w2(fin.recv), d = Math.hypot(R[0] - A[0], R[1] - A[1]) || 1, dx = (R[0] - A[0]) / d, dz = (R[1] - A[1]) / d;
-      if (u < cutAt(fin)) {
-        // over the passer's shoulder, creeping in
-        const r = lerp(3.9, 3.3, smooth(0, cutAt(fin), u));
-        pos = [A[0] - dx * r - dz * 1.15 * sg, 1.2, A[1] - dz * r + dx * 1.15 * sg];
-      } else {
-        // then behind the man it is meant for, running with him while it arrives
-        const q = sampleActor(pl.actors[fin.shooter], u, 0), h = smooth(fin.tShot - 0.55, fin.tShot, u);
-        pos = [pos[0] + (q.x - S[0]) * (1 - h), lerp(1.15, pos[1], h), pos[2] + (q.z - S[2]) * (1 - h)];
-      }
-    }
-    pos[2] = clamp(pos[2], -HW - 2.6, HW + 2.6);
-    // once it is struck the lens leaves the shooter and chases the ball to the goal, to see it go in (or not)
-    const E = pl.ball(fin.tEnd), dx = E[0] - S[0], dz = E[2] - S[2], l = Math.hypot(dx, dz) || 1, c = smooth(fin.tShot + 0.02, fin.tShot + 0.34, u);
-    const gap = Math.min(4.6, Math.max(3.2, l * 0.55)), near = Math.max(0.6, 1 - 0.06 * Math.max(0, u - fin.tEnd));
-    // on the side the keeper is not
-    const kq = pl.keeper ? sampleActor(pl.actors[pl.keeper], fin.tEnd, 0) : null;
-    const kx = kq ? (kq.x - E[0]) * (-dz / l) + (kq.z - E[2]) * (dx / l) : 0, sd = fin.outcome === "goal" && Math.abs(kx) > 0.3 ? -Math.sign(kx) * 1.5 : sg * 1.1;
-    // never past the ball: always a few metres behind where it is now
-    const bn = this.softBall(pl, u, 0.2), run = clamp((bn[0] - S[0]) * (dx / l) + (bn[2] - S[2]) * (dz / l), 0, l) - gap * near;
-    const la = lerp(sg * 1.7, sd, smooth(fin.tShot + 0.25, Math.max(fin.tShot + 0.5, fin.tEnd), u));
-    const end: V3 = [S[0] + (dx / l) * run + (-dz / l) * la, 1.55, S[2] + (dz / l) * run + (dx / l) * la];
-    return mixV(pos, end, c);
+    const k = smooth(0, fin.tShot + 0.1, u), E = pl.ball(fin.tEnd), dx = E[0] - S[0], dz = E[2] - S[2], l = Math.hypot(dx, dz) || 1;
+    // one take: beside and behind him while he waits for it, then a slow push after the ball toward the goal
+    const e = smooth(fin.tShot - 0.15, fin.tEnd + 1.1, u), back = lerp(6.0, V ? 4.6 : 4.4, k), off = lerp(2.6, 2.1, k) * sg;
+    const pos: V3 = [S[0] - g[0] * back + side[0] * off, lerp(2.0, 1.6, k), S[2] - g[1] * back + side[1] * off];
+    // running with him while the ball is on its way
+    const q = sampleActor(pl.actors[fin.shooter], Math.min(u, fin.tShot), 0), h = smooth(fin.tShot - 0.9, fin.tShot, u);
+    pos[0] += (q.x - S[0]) * (1 - h);
+    pos[2] += (q.z - S[2]) * (1 - h);
+    const go = e * (back + l * 0.3);
+    return [pos[0] + (dx / l) * go, pos[1], clamp(pos[2] + (dz / l) * go, -HW - 2.6, HW + 2.6)];
   }
-  protected finish(ka: KeyAction, u: number, T: number): Shot {
-    const pl = this.plays[ka.id]!, { fin, goalDir: g } = pl, V = this.vertical;
-    const pos = this.finishPos(pl, u);
-    this.playAt(ka, u, pos);
-    const at = [0, 0.25, 0.5, 0.75, 1, 1.15, 1.35, 1.6, 1.8, 2, 2.4].map((x) => {
-      // 0 to 1 up to the shot, 1 to 2 its flight, then what follows
-      const t = x <= 1 ? x * fin.tShot : x <= 2 ? lerp(fin.tShot, fin.tEnd, x - 1) : fin.tEnd + 0.5, q = sampleActor(pl.actors[fin.shooter], t, 0), b = pl.ball(Math.min(t, fin.tEnd));
-      return { t, pos: this.finishPos(pl, t), see: (t > fin.tShot + 0.1 || (fin.passer && t < cutAt(fin)) ? [b] : [[q.x, 1, q.z], b]) as V3[] };
-    });
-    this.clearView("f" + ka.id, pl, [fin.shooter, fin.passer ?? "", pl.keeper ?? "", fin.outcome === "blocked" ? this.blocker(pl) : ""], at);
-    if (pl.keeper && u > fin.tShot) {
-      // no one the lens flies past fills the picture
-      for (const id of [pl.keeper, fin.shooter]) {
-        const q = this.fig(id);
-        if (Math.hypot(q.headPos.x - pos[0], q.headPos.y - pos[1], q.headPos.z - pos[2]) < 1.9) q.group.visible = false;
-      }
-    }
-    const k2 = smooth(fin.tShot + 0.05, Math.min(fin.tShot + 0.4, fin.tEnd), u);
-    const me = this.body(fin.shooter), b = this.softBall(pl, u), c0 = me[0].p;
-    // before the cut: the passer and the ball. After it: the man who will hit it, and the ball once it is near
-    const first = !!fin.passer && u < cutAt(fin), him = first ? this.body(fin.passer!) : me;
-    const near = first ? 1 - smooth(4, 7, Math.hypot(b[0] - him[1].p[0], b[2] - him[1].p[2])) : smooth(11, 6, Math.hypot(b[0] - me[1].p[0], b[2] - me[1].p[2]));
-    const real = pl.ball(Math.min(u, fin.tEnd + 0.3)), ball: V3 = mixV(mixV(him[1].p, b, near), real, k2);
-    const pts: Must[] = [0, 1].map((i) => ({ p: mixV(him[i].p, ball, k2), r: lerp(him[i].r, 0.4, k2) }));
+  /** where the lens has to look at u to hold the scorer, then the ball, the goal and the keeper */
+  private finishView(pl: Play, u: number): Cam {
+    const { fin } = pl, V = this.vertical, pos = this.finishPos(pl, u);
+    const k2 = smooth(fin.tShot, Math.max(fin.tShot + 0.45, fin.tEnd), u);
+    const me = this.bodyAt(pl, fin.shooter, u), b = this.softBall(pl, u);
+    const near = smooth(11, 5, Math.hypot(b[0] - me[1].p[0], b[2] - me[1].p[2]));
+    const ball: V3 = mixV(mixV(me[1].p, b, near), pl.ball(Math.min(u, fin.tEnd + 0.3)), k2);
+    const pts: Must[] = [0, 1].map((i) => ({ p: mixV(me[i].p, ball, k2), r: lerp(me[i].r, 0.4, k2) }));
     pts.push({ p: ball, r: 0.35 });
     // the goal comes into the picture as he shapes to hit it; with the ball on its way, the post it heads for and the keeper
-    const kg = first ? 0 : smooth(fin.tShot - 0.7, fin.tShot, u);
-    const T1: V3 = [HL, 1.5, clamp(pl.target[2], -3.3, 3.3)];
+    const kg = smooth(fin.tShot - 0.9, fin.tShot + 0.1, u), T1: V3 = [HL, 1.5, clamp(pl.target[2], -3.3, 3.3)];
     pts.push({ p: mixV(pts[0].p, T1, kg), r: lerp(0.5, 1.1, k2) * kg });
-    const kr = pl.keeper ? this.fig(pl.keeper).root : null, kd = kr ? smooth(2.6, 4.2, Math.hypot(kr.x - pos[0], kr.z - pos[2])) : 0;
-    if (pl.keeper) pts.push(...this.body(pl.keeper, 0.75 * k2 * kd, T1).map((q) => ({ p: mixV(pts[0].p, q.p, k2), r: q.r * k2 })));
-    const f0 = fit(pos, pts, this.w / this.h, V ? [0.86, lerp(-0.6, -0.34, k2), 0.66] : [0.8, -0.72, 0.7], V ? [40, first ? 62 : 90] : [28, first ? 48 : 66], 1.5);
-    const cam = alive(f0, T, 0.008, [[u - fin.tShot, 0.5], [u - fin.tEnd, fin.outcome === "off_target" ? 0 : 1]]);
-    const d = Math.hypot(pos[0] - c0[0], pos[1] - 1, pos[2] - c0[2]);
-    this.grass.at(pos[0] + g[0] * 5, pos[2] + g[1] * 5);
-    const speed = smooth(fin.tShot, fin.tShot + 0.06, u) * (1 - smooth(fin.tShot + 0.12, fin.tShot + 0.36, u));
-    const c = project(cam, pl.ball(u), 1, 1);
+    if (pl.keeper) pts.push(...this.bodyAt(pl, pl.keeper, u, 0.8 * k2, T1).map((q) => ({ p: mixV(pts[0].p, q.p, k2), r: q.r * k2 })));
+    return fit(pos, pts, this.w / this.h, V ? [0.86, lerp(-0.6, -0.34, k2), 0.66] : [0.8, -0.72, 0.7], V ? [lerp(40, 30, k2), 90] : [lerp(28, 20, k2), 66]);
+  }
+  protected finish(ka: KeyAction, u: number, T: number): Shot {
+    const pl = this.plays[ka.id]!, { fin, goalDir: g } = pl;
+    void T;
+    this.playAt(ka, u);
+    const cam = steady((t) => this.finishView(pl, t), u, 0, fin.live), pos = cam.pos;
+    const at = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map((x) => {
+      // 0 to 1 up to the shot, 1 to 2 its flight, then what follows
+      const t = x <= 1 ? x * fin.tShot : x <= 2 ? lerp(fin.tShot, fin.tEnd, x - 1) : fin.tEnd + (x - 2), q = sampleActor(pl.actors[fin.shooter], t, 0), b = pl.ball(Math.min(t, fin.tEnd));
+      return { t, pos: this.finishPos(pl, t), see: (t > fin.tShot + 0.1 ? [b] : [[q.x, 1, q.z], b]) as V3[] };
+    });
+    this.clearView("f" + ka.id, pl, [fin.shooter, fin.passer ?? "", pl.keeper ?? "", fin.outcome === "blocked" ? this.blocker(pl) : ""], at);
     const f = this.fig(fin.shooter);
-    return { cam, lens: { focus: lerp(d, Math.hypot(pos[0] - ball[0], pos[2] - ball[2]) + 0.3, k2), blur: 5, streak: Math.max(speed * 0.09, 0.3 * (1 - smooth(0, 0.3, u))), streakAt: u < 0.3 ? [0.5, 0.5] : [c[0], 1 - c[1]], flash: 0.28 * Math.max(0, 1 - Math.abs(u - fin.tEnd - 0.03) / 0.07) * (fin.outcome === "goal" ? 1 : 0) }, tag: !first && u < fin.tShot + 0.05 ? { id: fin.shooter, at: [f.headPos.x, f.headPos.y + 0.62, f.headPos.z] } : null };
+    // the lens never goes through a head
+    if (u > fin.tShot && Math.hypot(f.headPos.x - pos[0], f.headPos.y - pos[1], f.headPos.z - pos[2]) < 1.1) f.group.visible = false;
+    this.grass.at(pos[0] + g[0] * 5, pos[2] + g[1] * 5);
+    return { cam, lens: {}, tag: u < fin.tShot + 0.05 ? { id: fin.shooter, at: [f.headPos.x, f.headPos.y + 0.62, f.headPos.z] } : null };
   }
 
   protected replay(ka: KeyAction, u: number, T: number): Shot {
     const pl = this.plays[ka.id]!, { fin, S, goalDir: g } = pl, V = this.vertical, asp = this.w / this.h;
+    void T;
     const rp = replayOf(fin);
     const map = (kn: [number, number][], x: number) => {
       for (let i = 1; i < kn.length; i++) if (x <= kn[i][0]) return lerp(kn[i - 1][1], kn[i][1], (x - kn[i - 1][0]) / (kn[i][0] - kn[i - 1][0]));
@@ -318,51 +308,40 @@ export class Show {
     };
     const side: [number, number] = [-g[1], g[0]];
     const zone: [number, number, number] = V ? [0.84, -0.3, 0.64] : [0.8, -0.62, 0.62];
-    let cam: Cam, t: number, focus: number;
     if (u < rp.cut) {
       // low in front of the striker as he hits it
-      t = map(rp.a, u);
       const sg = fin.foot === "left" ? 1 : -1, y = fin.header ? 1.4 : 0.42;
-      const at = (k: number): V3 => [S[0] + g[0] * lerp(3.6, 3.0, k) + side[0] * lerp(2.1, 1.4, k) * sg, y, S[2] + g[1] * lerp(3.6, 3.0, k) + side[1] * lerp(2.1, 1.4, k) * sg];
-      const pos = at(u / rp.cut);
-      this.playAt(ka, t, pos);
+      const at = (k: number): V3 => [S[0] + g[0] * lerp(3.6, 3.2, k) + side[0] * lerp(2.0, 1.6, k) * sg, y, S[2] + g[1] * lerp(3.6, 3.2, k) + side[1] * lerp(2.0, 1.6, k) * sg];
+      const view = (x: number): Cam => {
+        const t = map(rp.a, x), me = this.bodyAt(pl, fin.shooter, t), b = pl.ball(Math.min(t, fin.tShot + 0.02));
+        return fit(at(x / rp.cut), [...me, { p: mixV(me[1].p, b, 1 - smooth(1.6, 2.6, Math.hypot(b[0] - S[0], b[2] - S[2]))), r: 0.2 }], asp, zone, V ? [38, 74] : [26, 52]);
+      };
+      this.playAt(ka, map(rp.a, u));
       this.clearView("a" + ka.id, pl, [fin.shooter], [0, 0.5, 1].map((x) => ({ t: map(rp.a, x * rp.cut), pos: at(x), see: [S, sampleActor(pl.actors[fin.shooter], map(rp.a, x * rp.cut), 0)].map((q) => (Array.isArray(q) ? q : [q.x, 1, q.z])) as V3[] })));
-      const me = this.body(fin.shooter), b = pl.ball(Math.min(t, fin.tShot + 0.02));
-      const near = 1 - smooth(1.6, 2.6, Math.hypot(b[0] - S[0], b[2] - S[2]));
-      cam = fit(pos, [...me, { p: mixV(me[1].p, b, near), r: 0.2 }], asp, zone, V ? [38, 74] : [26, 52], -sg * 4);
-      focus = Math.hypot(pos[0] - me[0].p[0], pos[2] - me[0].p[2]) + 0.2;
-      this.grass.at(pos[0] - g[0] * 3, pos[2] - g[1] * 3);
-    } else {
-      t = map(rp.b, u);
-      const k = (u - rp.cut) / (rp.dur - rp.cut), z = pl.hit?.z ?? pl.target[2], ty = clamp(pl.hit?.y ?? pl.target[1], 0.3, 2.3);
-      const nth = this.input.recap.key_actions.filter((q) => q.kind === "goal").indexOf(ka);
-      if (fin.outcome === "goal") {
-        // behind the net, the ball coming at the lens
-        const at = (q: number): V3 => [HL + lerp(5.2, 4.8, q), lerp(1.2, 1.4, q), clamp(z * 0.55, -2.6, 2.6) + (nth % 2 ? -Math.sign(z || 1) * 1.6 : 0)];
-        const pos = at(k);
-        this.playAt(ka, t, pos);
-        this.clearView("b" + ka.id, pl, [pl.keeper ?? ""], [0, 0.5, 1].map((x) => ({ t: map(rp.b, lerp(rp.cut, rp.dur, x)), pos: at(x), see: [[HL, ty, z]] as V3[] })));
-        const b = this.softBall(pl, t, 0.2), pts: Must[] = [{ p: b, r: 0.5 }, { p: mixV(b, [HL + 1.4, ty, z], 0.8), r: 0.5 }, { p: [HL + 1, 0.1, z], r: 0.1 }];
-        if (pl.keeper) pts.push(...this.body(pl.keeper, V ? 0.7 : 0.85, [HL, 1, z]));
-        cam = fit(pos, pts, asp, zone, V ? [46, 74] : [32, 56], z > 0 ? 3 : -3);
-        focus = 5.6;
-      } else {
-        // in front of the post he dives to (or beside the man who blocks it), the whole reach coming at the lens
-        const s = z > 0 ? 1 : -1, zz = clamp(z, -3.4, 3.4);
-        const c = pl.ball(fin.tEnd), blocked = fin.outcome === "blocked";
-        const ke = blocked ? this.blocker(pl) : pl.keeper ?? "";
-        const at = (q: number): V3 => (blocked ? [c[0] - g[0] * 0.6 + side[0] * s * lerp(4.6, 4.0, q), 0.8, c[2] - g[1] * 0.6 + side[1] * s * lerp(4.6, 4.0, q)] : [HL - lerp(6.2, 5.2, q), 0.8, zz + s * lerp(3.0, 2.4, q)]);
-        const pos = at(k);
-        this.playAt(ka, t, pos);
-        this.clearView("b" + ka.id, pl, [ke], [0, 0.33, 0.66, 1].map((x) => ({ t: map(rp.b, lerp(rp.cut, rp.dur, x)), pos: at(x), see: (blocked ? [c] : [c, [HL - 1, 1, zz * 0.3]]) as V3[] })));
-        const now = pl.ball(t), nb = 1 - smooth(1.2, 3, Math.hypot(now[0] - c[0], now[2] - c[2]));
-        cam = fit(pos, [{ p: mixV(c, now, nb), r: 0.4 }, ...(ke ? this.body(ke, 1, c) : []), { p: c, r: 0.4 }, ...(blocked ? this.body(fin.shooter, 0.6, c) : [])], asp, zone, V ? [44, 76] : [30, 54], s * 2);
-        focus = Math.hypot(pos[0] - c[0], pos[2] - c[2]) + 0.4;
-      }
-      this.grass.at(HL - 2, z);
+      this.grass.at(S[0], S[2]);
+      return { cam: steady(view, u, 0, rp.cut), lens: {} };
     }
-    cam = alive(cam, T, 0.006, [[(t - fin.tEnd) * 2.2, 0.8]]);
-    return { cam, lens: { focus, blur: u < rp.cut ? 9 : 6, flash: u < rp.cut ? 0 : 0.22 * Math.max(0, 1 - Math.abs(t - fin.tEnd - 0.015) / 0.03), sat: 1.06, vig: 0.5, warm: 0.6 } };
+    const z = pl.hit?.z ?? pl.target[2], ty = clamp(pl.hit?.y ?? pl.target[1], 0.3, 2.3), part = (x: number) => (x - rp.cut) / (rp.dur - rp.cut);
+    const goal = fin.outcome === "goal", blocked = fin.outcome === "blocked";
+    const c = pl.ball(fin.tEnd), s = z > 0 ? 1 : -1, zz = clamp(z, -3.4, 3.4), ke = blocked ? this.blocker(pl) : pl.keeper ?? "";
+    // a goal from behind the net, the ball coming at the lens; else in front of the post he dives to, or beside the man who blocks it
+    const at = (q: number): V3 => (goal ? [HL + lerp(5.2, 4.8, q), lerp(1.2, 1.4, q), clamp(z * 0.75, -2.6, 2.6)]
+      : blocked ? [c[0] - g[0] * 0.6 + side[0] * s * lerp(4.6, 4.2, q), 0.8, c[2] - g[1] * 0.6 + side[1] * s * lerp(4.6, 4.2, q)]
+      : [HL - lerp(6.2, 5.4, q), 0.8, zz + s * lerp(3.0, 2.5, q)]);
+    const view = (x: number): Cam => {
+      const t = map(rp.b, x), pos = at(part(x));
+      if (goal) {
+        const b = mixV(pl.ball(t), mixV(pl.ball(t - 0.06), pl.ball(t + 0.06), 0.5), 0.5), pts: Must[] = [{ p: b, r: 0.5 }, { p: [HL + 1, ty, z], r: 0.5 }, { p: [HL + 1, 0.1, z], r: 0.1 }];
+        if (pl.keeper) pts.push(...this.bodyAt(pl, pl.keeper, t, V ? 0.7 : 0.85, [HL, 1, z]));
+        return fit(pos, pts, asp, zone, V ? [46, 74] : [32, 56]);
+      }
+      const now = pl.ball(t), nb = 1 - smooth(1.2, 3, Math.hypot(now[0] - c[0], now[2] - c[2]));
+      return fit(pos, [{ p: mixV(c, now, nb), r: 0.4 }, ...(ke ? this.bodyAt(pl, ke, t, 1, c) : []), { p: c, r: 0.4 }, ...(blocked ? this.bodyAt(pl, fin.shooter, t, 0.6, c) : [])], asp, zone, V ? [44, 76] : [30, 54]);
+    };
+    this.playAt(ka, map(rp.b, u));
+    this.clearView("b" + ka.id, pl, [ke], [0, 0.33, 0.66, 1].map((x) => ({ t: map(rp.b, lerp(rp.cut, rp.dur, x)), pos: at(x), see: (goal ? [[HL, ty, z]] : blocked ? [c] : [c, [HL - 1, 1, zz * 0.3]]) as V3[] })));
+    this.grass.at(HL - 2, z);
+    return { cam: steady(view, u, rp.cut, rp.dur), lens: {} };
   }
 
   // ---------------------------------------------------------------- what it meant to them
@@ -381,40 +360,43 @@ export class Show {
       const run = kind === 0 ? (x: number) => (x < 0.7 ? v * x : v * 0.7 + 1.5 * (1 - Math.exp(-(x - 0.7) * 3))) : kind === 1 ? (x: number) => (x < 1.9 ? v * 0.82 * x : v * 0.82 * 1.9 + (x - 1.9) * 1.6) : (x: number) => (x < 0.62 ? v * x : v * 0.62 + 1.7 * (1 - Math.exp(-(x - 0.62) * 3)));
       const at = (x: number, o = 0): [number, number] => [O[0] + d[0] * x - d[1] * o, O[1] + d[1] * x + d[0] * o];
       const yaw = yawOf(d);
-      const ph = run(u) / 1.9;
-      const pose = kind === 0 ? (u < 0.5 ? P.plane(6, ph, u) : P.mixPose(P.plane(6, ph, u), P.cheerJump(u - 0.7), smooth(0.5, 0.72, u))) : kind === 1 ? P.plane(5, ph, u) : u < 0.42 ? P.plane(6, ph, u) : P.mixPose(P.plane(6, ph, u), P.punch(u - 0.62), smooth(0.42, 0.56, u));
-      const p = at(run(u));
-      const roar = mixFace(FACES.joy, FACES.roar, kind === 1 ? 0 : smooth(1.2, 1.45, u));
-      const f = this.put(ka.player, p[0], 0, p[1], yaw + (kind === 2 ? 0 : 0), pose, roar, u);
-      mates(kind === 0 ? 5 : 4).forEach((m, i) => {
-        const o = [1.2, -1.25, 2.3, -2.35, 1.9][i], lag = [2.6, 3.3, 4.6, 5.2, 6.4][i];
-        const reach = [0.35, 0.5, 1.1, 1.3, 2.4][i];
-        const end = run(9) - reach;
-        const x = Math.min(run(Math.min(u, 0.7)) - lag + Math.max(0, u - 0.7) * 5, kind === 1 ? run(u) - lag * 0.7 : end);
-        const stop = kind !== 1 && x >= end - 0.01;
-        const q = at(x, o);
-        const go = P.move(5, x / 1.9 + i * 0.3, u);
-        const ps = stop ? P.cheerJump(u, i * 0.4) : P.mixPose(go, P.plane(5, x / 1.9 + i * 0.3, u), i === 1 ? 1 : 0.35);
-        this.put(m.id, q[0], 0, q[1], yaw - o * (stop ? 0.5 : 0.08), ps, i === 2 ? FACES.roar : FACES.joy, u, [-o * 0.4, 0]);
+      const roar = mixFace(FACES.joy, FACES.roar, kind === 1 ? 0 : smooth(1.2, 1.45, u)), crew = mates(kind === 0 ? 5 : 4);
+      /** everyone in the party at x seconds: the scorer first */
+      const party = (x: number): Array<Omit<Stand, "id" | "face" | "t">> => {
+        const ph = run(x) / 1.9, p = at(run(x));
+        const pose = kind === 0 ? P.mixPose(P.plane(6, ph, x), P.cheerJump(x - 0.7), smooth(0.4, 0.85, x)) : kind === 1 ? P.plane(5, ph, x) : P.mixPose(P.plane(6, ph, x), P.punch(x - 0.62), smooth(0.36, 0.6, x));
+        return [{ x: p[0], z: p[1], yaw, pose }, ...crew.map((_, i) => {
+          const o = [1.2, -1.25, 2.3, -2.35, 1.9][i], lag = [2.6, 3.3, 4.6, 5.2, 6.4][i], reach = [0.35, 0.5, 1.1, 1.3, 2.4][i], end = run(9) - reach;
+          const free = run(Math.min(x, 0.7)) - lag + Math.max(0, x - 0.7) * 5, way = kind === 1 ? run(x) - lag * 0.7 : end - Math.log1p(Math.exp((end - free) * 2.2)) / 2.2;
+          // he slows as he gets there and starts to jump
+          const stop = kind === 1 ? 0 : smooth(1.6, 0.2, end - way), q = at(way, o), legs = way / 1.9 + i * 0.3;
+          return { x: q[0], z: q[1], yaw: yaw - o * lerp(0.08, 0.5, stop), pose: P.mixPose(P.mixPose(P.move(5, legs, x), P.plane(5, legs, x), i === 1 ? 1 : 0.35), P.cheerJump(x, i * 0.4), stop), gaze: [-o * 0.4, 0] as [number, number] };
+        })];
+      };
+      const w5 = [1, 3, 4, 3, 1], near = w5.map((_, j) => party(u + (j - 2) * 0.05));
+      near[2].forEach((q, i) => {
+        const mean = (f: (o: (typeof near)[0][0]) => number) => near.reduce((a, l, j) => a + f(l[i]) * w5[j], 0) / 12;
+        this.put(i ? crew[i - 1].id : ka.player, mean((o) => o.x), 0, mean((o) => o.z), mean((o) => o.yaw), P.meanPose(near.map((l) => l[i].pose), w5), i === 0 ? roar : i === 3 ? FACES.roar : FACES.joy, u, q.gaze);
       });
-      const paper = this.papers[side];
-      paper.set(u + 0.7, [p[0] - d[0] * 2, 0, p[1] - d[1] * 2], 9);
       crowdU.uWild.value = home ? 1 : 0.05;
       crowdU.uWildAway.value = home ? 0.05 : 1;
       // the crowd behind him is his own end's
       const lead = V ? 4.7 : 4.6;
-      const cx = at(lerp(run(u), run(u + 0.25), 0.5) + lead - smooth(0.9, 2.6, u) * 1.5, lerp(-1.5, -0.4, smooth(0, 2.4, u)));
-      const cam = alive({ pos: [cx[0], lerp(0.55, 0.85, smooth(0, 2, u)), cx[1]], look: [f.headPos.x * 0.6 + p[0] * 0.4, lerp(f.headPos.y, 0.95, 0.45) + (V ? 0.1 : 0), f.headPos.z * 0.6 + p[1] * 0.4], fov: V ? 52 : 36, roll: lerp(-5, 2, smooth(0, 2.4, u)), up: V ? 0.34 : 0 }, T, 0.016, [[u - 0.72, kind === 1 ? 0 : 0.5]]);
+      const view = (x: number): Cam => {
+        const p = at(run(x)), c = at(run(x) + lead - smooth(0.6, 2.8, x) * 1.2, lerp(-1.4, -0.5, smooth(0, 2.8, x)));
+        return { pos: [c[0], lerp(0.7, 0.9, smooth(0, 2.4, x)), c[1]], look: [p[0], 1.2 + (V ? 0.1 : 0), p[1]], fov: V ? 52 : 36, up: V ? 0.34 : 0 };
+      };
+      const p = at(run(u));
       this.grass.at(p[0] + d[0] * 2, p[1] + d[1] * 2);
-      return { cam, lens: { focus: Math.hypot(cam.pos[0] - f.headPos.x, cam.pos[2] - f.headPos.z), blur: 11, bloom: 0.95 } };
+      return { cam: steady(view, u, 0, 9, 0.45), lens: {} };
     }
     // a miss or a save: one man alone with it
     const save = ka.kind === "save", chance = ka.kind === "chance" || ka.own_goal;
     const X = HL - (save ? 3.5 : 12), Z = clamp((pl?.S[2] ?? 0) * 0.4, -5, 5);
     const yaw = save ? -Math.PI / 2 + 0.35 : -Math.PI / 2 - 0.3;
-    const pose = save ? P.mixPose(P.pose({ py: 0.6, cX: 0.4, hX: -0.3 }), P.fists(u), smooth(0, 0.35, u)) : chance ? P.headInHands(u) : P.fists(u * 0.8);
+    const pose = save ? P.soft((x) => P.mixPose(P.pose({ py: 0.6, cX: 0.4, hX: -0.3 }), P.fists(x), smooth(0, 0.5, x)), u) : chance ? P.headInHands(u) : P.fists(u * 0.8);
     const face = save ? FACES.roar : chance ? mixFace(FACES.shock, FACES.pain, smooth(0.5, 0.8, u)) : FACES.focus;
-    const f = this.put(ka.player, X, 0, Z, yaw, pose, face, u);
+    this.put(ka.player, X, 0, Z, yaw, pose, face, u);
     const other = save ? pl?.fin.shooter : pl?.keeper;
     if (other && other !== ka.player) {
       const ps = save || ka.own_goal ? P.headInHands(u + 0.4) : P.fists(u + 0.3);
@@ -424,9 +406,9 @@ export class Show {
     if (save || ka.own_goal) (home ? crowdU.uWild : crowdU.uWildAway).value = 0.8;
     const a = lerp(-0.25, 0.12, smooth(0, 2, u));
     const R = V ? 4.7 : 4.4;
-    const cam = alive({ pos: [X - Math.cos(a) * R, 1.0, Z + 0.7 + Math.sin(a) * R], look: [f.headPos.x, V ? 1.12 : 1.0, f.headPos.z + (V ? 0.35 : -0.7)], fov: (V ? 46 : 32) - u * 1.2, roll: 2, up: V ? 0.32 : 0 }, T, 0.014);
+    const cam: Cam = { pos: [X - Math.cos(a) * R, 1.0, Z + 0.7 + Math.sin(a) * R], look: [X, V ? 1.12 : 1.0, Z + (V ? 0.35 : -0.7)], fov: (V ? 46 : 32) - u * 1.2, up: V ? 0.32 : 0 };
     this.grass.at(X - 2, Z);
-    return { cam, lens: { focus: R, blur: 10 } };
+    return { cam, lens: {} };
   }
 
   // ---------------------------------------------------------------- the board
@@ -490,14 +472,10 @@ export class Show {
     // one still view that holds all 22 for the whole move: nobody is ever cut off, so nobody comes or goes
     let cam = this.whole(ka, plan, seg.dur);
     cam = { ...cam, fov: cam.fov * (1 + 0.05 * (1 - smooth(0, 1.2, u))) };
-    // the fall: over the last third of a second the lens drops toward the player who will finish it
-    const fin = this.plays[ka.id];
-    let fall = 0;
-    if (fin) {
-      const e = clamp((u - (seg.dur - 0.36)) / 0.36), k = (fall = e * e * e);
-      const q = ballAt(plan, seg.dur), c = w2([q[0], q[1]]);
-      const to: V3 = [c[0], 1, c[1]];
-      cam = { pos: mixV(cam.pos, add(to, [this.vertical ? -9 : -3, 9, this.vertical ? 0 : 8]), k), look: mixV(cam.look, to, Math.min(1, e * 1.3)), fov: cam.fov + 16 * k, roll: 10 * k, up: (cam.up ?? 0) * (1 - k) };
+    // toward the end of the move the lens leans in on the man who will finish it
+    if (this.plays[ka.id]) {
+      const k = 0.3 * smooth(seg.dur - 1.1, seg.dur + 0.2, u), q = ballAt(plan, seg.dur), c = w2([q[0], q[1]]);
+      cam = { ...cam, pos: mixV(cam.pos, [c[0] + (cam.pos[0] - cam.look[0]), cam.pos[1], c[1] + (cam.pos[2] - cam.look[2])], k), look: mixV(cam.look, [c[0], 0, c[1]], k), fov: cam.fov * (1 - 0.6 * k) };
     }
     const men = boardAt(this.input, plan, u);
     // how close the ball is to a man of this move, 1 at his feet: he glows for as long as he has it, runs with the ball included
@@ -534,7 +512,7 @@ export class Show {
         }
       }
     }
-    return { cam: alive(cam, T, 0.004), lens: { focus: Math.hypot(cam.pos[0] - w[0], cam.pos[1], cam.pos[2] - w[1]), blur: 6, vig: 0.55, streak: fall * 0.35 }, tag };
+    return { cam, lens: { vig: 0.3 }, tag };
   }
   protected boardLine(pts: THREE.Vector3[], cam: V3) {
     // resample to the ribbon's own length so a long move is drawn whole
@@ -557,8 +535,8 @@ export class Show {
     this.board.ball.group.position.set(0, 1.0 + 12 * (1 - smooth(1.2, 1.5, u)), 0);
     this.board.line.mesh.visible = false;
     const o = this.overview(), k = smooth(0, 2.6, u);
-    const cam: Cam = { pos: mixV(add(o.pos, this.vertical ? [30, 20, 34] : [38, 14, 10]), mixV(o.pos, o.look, 0.08), k), look: o.look, fov: o.fov + 3 * (1 - k), roll: lerp(this.vertical ? 5 : 3, 0, k) };
-    return { cam: alive(cam, T, 0.003), lens: { focus: Math.hypot(...cam.pos), blur: 4, vig: 0.55 } };
+    const cam: Cam = { pos: mixV(add(o.pos, this.vertical ? [30, 20, 34] : [38, 14, 10]), mixV(o.pos, o.look, 0.08), k), look: o.look, fov: o.fov + 3 * (1 - k) };
+    return { cam, lens: { vig: 0.3 } };
   }
 
   protected potm(u: number, T: number): Shot {
@@ -567,7 +545,7 @@ export class Show {
     // he faces away from his own end, so his own people fill the picture behind him
     const h = p.side === "home" ? 1 : -1;
     setMood({ ...NIGHT, keyI: 1.9, dir: [-0.75 * h, 0.62, 0.35], groundI: 0.2 });
-    const f = this.put(id, -6 * h, 0, 0, (Math.PI / 2) * -h, P.lift(u), mixFace(FACES.smug, FACES.joy, smooth(0.4, 0.7, u)), u + 1);
+    const f = this.put(id, -6 * h, 0, 0, (Math.PI / 2) * -h, P.soft(P.lift, u), mixFace(FACES.smug, FACES.joy, smooth(0.4, 0.7, u)), u + 1);
     this.trophy.visible = true;
     const a = f.handPos[0];
     this.trophy.position.set(a.x, a.y + 0.03, a.z);
@@ -576,9 +554,9 @@ export class Show {
     crowdU.uWild.value = p.side === "home" ? 1 : 0.15;
     crowdU.uWildAway.value = p.side === "away" ? 1 : 0.15;
     const an = lerp(-0.75, 0.32, smooth(-0.6, 3.8, u)), R = lerp(V ? 5.6 : 5.0, V ? 4.7 : 4.1, smooth(0, 3.4, u));
-    const cam = alive({ pos: [(-6 - Math.cos(an) * R) * h, 0.75, Math.sin(an) * R], look: [-6 * h, V ? 1.12 : 1.22, V ? 0 : -0.95 * h], fov: V ? 50 : 36, roll: lerp(-4, 1, smooth(0, 3, u)), up: V ? 0.3 : 0 }, T, 0.01);
+    const cam: Cam = { pos: [(-6 - Math.cos(an) * R) * h, 0.75, Math.sin(an) * R], look: [-6 * h, V ? 1.12 : 1.22, V ? 0 : -0.95 * h], fov: V ? 50 : 36, up: V ? 0.3 : 0 };
     this.grass.at(-7.5 * h, 0);
-    return { cam, lens: { focus: R, blur: 9, bloom: 1 } };
+    return { cam, lens: {} };
   }
   protected end(u: number, T: number): Shot {
     const o = this.overview();
@@ -587,7 +565,7 @@ export class Show {
     this.board.ball.group.visible = false;
     this.board.line.mesh.visible = false;
     this.board.lines.value = 1;
-    return { cam: alive({ ...o, pos: mixV(mixV(o.pos, o.look, 0.12), o.pos, smooth(0, 2.6, u)) }, T, 0.003), lens: { focus: Math.hypot(...o.pos), blur: 14, exposure: 0.5, vig: 0.7 } };
+    return { cam: { ...o, pos: mixV(mixV(o.pos, o.look, 0.12), o.pos, smooth(0, 2.6, u)) }, lens: { exposure: 0.4, vig: 0.4 } };
   }
 
   segAt(T: number): { seg: Segment; u: number } {
@@ -605,7 +583,7 @@ export class Show {
     ids.forEach((id, i) => this.put(id, (i - (ids.length - 1) / 2) * 0.82, 0, 0, 0, P.lift(0), FACES.calm, 1));
     const cam: Cam = { pos: [0, 1.5, 5.2], look: [0, 1.05, 0], fov: 30 };
     aim(this.cam, cam);
-    this.r.render(this.stage, this.cam, { focus: 5.2, blur: 6, bloom: 0.6 }, new THREE.Vector3(), 6, frame);
+    this.r.render(this.stage, this.cam, {}, new THREE.Vector3(), 6);
   }
   draw(T: number, frame: number): Shot {
     const { seg, u } = this.segAt(T);
@@ -632,7 +610,7 @@ export class Show {
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
       for (const f of this.figs.values()) if (f.group.visible) f.group.visible = fr.intersectsSphere(new THREE.Sphere(new THREE.Vector3(f.headPos.x, 0.9, f.headPos.z), 2.4));
     }
-    this.r.render(onBoard ? this.desk : this.stage, this.cam, shot.lens, at, R, frame);
+    this.r.render(onBoard ? this.desk : this.stage, this.cam, shot.lens, at, R);
     return shot;
   }
 }
