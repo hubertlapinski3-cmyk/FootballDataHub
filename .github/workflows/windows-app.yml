@@ -52,7 +52,7 @@ jobs:
           7z x mesa.7z -omesa | Out-Null
           Copy-Item mesa\x64\*.dll target\release\examples\
           $env:GALLIUM_DRIVER = "llvmpipe"
-          .\target\release\examples\live.exe out\data out\shots 0:stand:0.2 0:goal:1.5 1:ball:-0.4
+          .\target\release\examples\live.exe out\data out\shots 0:stand:0.2 0:goal:1.5 1:ball:-0.4 0:face:0 0:body:1
           if ($LASTEXITCODE -ne 0) { throw "the window did not open" }
           # small copies in the log, for whoever reads the run without downloading the pictures
           Add-Type -AssemblyName System.Drawing
