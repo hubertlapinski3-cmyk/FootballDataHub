@@ -3,7 +3,10 @@
 
     python3 tools/mix.py out/recap.mp4 examples/demo-input.voiced.json --music public/music/bed.mp3 --out out/recap_final.mp4
 
-  * Effects come from the timeline, never typed by hand: a whoosh ending on every cut, a boom when a goal goes in,
+The recap already carries its own crowd, effects and music (src/recap/cues.mjs). This tool is for a version with a
+voiceover, or to bring a finished file to exact loudness and check it.
+
+  * Extra effects come from the timeline, never typed by hand: a whoosh ending on every cut, a boom when a goal goes in,
     ticks while each lower third types on, a pop when the score bug changes. Files are the user's own, in public/sfx/:
     whoosh.wav boom.wav tick.wav pop.wav (any that are missing are skipped). Do not ship licensed sounds in a shared project.
   * Effects sit about 8 dB under the voice peak; an optional music bed is ducked under the voice (sidechain).

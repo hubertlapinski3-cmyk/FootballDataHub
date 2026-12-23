@@ -1,6 +1,6 @@
 //! Recap video: renders a built match into a 9:16 short (or a 16:9 video) with the Remotion project in
-//! `video/` (the matchday-recap-toons skill): key actions replayed as pucks on a felt tactics board from
-//! the event data, the players as cut-out puppets. The input is the match's `recap_input.json`
+//! `video/` (the matchday-recap-toons skill): the build-up of each key action on a tactics board, then the
+//! last pass and the shot in 3D with cartoon players, from the event data. The input is the match's `recap_input.json`
 //! (`matchhub::recap`), written with every build.
 //!
 //! Desktop only. Needs Node.js 20+ on PATH and a Chrome (or Edge) install; nothing here assumes bash or a
@@ -184,6 +184,11 @@ pub fn parse_progress(line: &str) -> Option<(u32, u32)> {
     Some((n, m))
 }
 
+/// Whether a `recap_input.json` says how each shot was struck (foot, outcome, placement), which the 3D finishes use.
+pub fn has_shot_detail(json: &str) -> bool {
+    json.contains("\"outcome\"")
+}
+
 /// Starts the render unless a job is running. `packet` rebuilds the recap input when the match was built
 /// before recap videos existed.
 pub fn spawn(root: &Path, match_id: &str, match_dir: &Path, packet: Option<PathBuf>, format: Format, state: &Shared, ctx: &egui::Context) {
@@ -282,7 +287,9 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     }
     let video = video_dir().unwrap();
     let input = dir.join("recap_input.json");
-    if !input.exists() {
+    let old = std::fs::read_to_string(&input).ok().map(|s| !has_shot_detail(&s));
+    // an input from before the 3D finishes still renders, with the foot and the placement guessed: rebuild it when we can
+    if old != Some(false) && (old.is_none() || packet.is_some()) {
         let Some(p) = packet else {
             return Err("This match was built before recap videos: open it again from the league list to rebuild it.".into());
         };
@@ -290,6 +297,14 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
         let opts = matchhub::BuildOptions { cache_dir: root.join("cache"), online: false, ..Default::default() };
         let o = matchhub::build(&matchhub::Input::Packet(p), &opts, &matchhub::embedded_models(), &mut |_, _| {}).map_err(|e| format!("{e:#}"))?;
         matchhub::recap::write(&o.m, &o.a, &o.theme, None, dir).map_err(|e| e.to_string())?;
+    }
+    // the portraits come in at render time, so a photo fetched after the match was built is used too
+    let mut props = input.clone();
+    if let Some(mut v) = std::fs::read(&input).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+        if matchhub::recap::add_looks(&mut v) + matchhub::recap::add_portraits(&mut v, &root.join("portraits")) > 0 {
+            props = dir.join("recap_props.json");
+            std::fs::write(&props, v.to_string()).map_err(|e| e.to_string())?;
+        }
     }
     let os = std::env::consts::OS;
     if !video.join("node_modules").join("@remotion").is_dir() {
@@ -310,7 +325,7 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     let mut c = Command::new(node_tool("npx", os));
     c.args(["remotion", "render", "src/index.ts", format.composition()])
         .arg(&out)
-        .arg(format!("--props={}", input.display()))
+        .arg(format!("--props={}", props.display()))
         .args(["--gl=angle", "--timeout=240000", "--concurrency=50%"])
         .current_dir(&video);
     if let Some(ch) = chrome() {
@@ -354,6 +369,11 @@ mod tests {
         assert_eq!(parse_progress("Rendered 120/1574, time remaining: 4m 3s"), Some((120, 1574)));
         assert_eq!(parse_progress("Rendered 60/60"), Some((60, 60)));
         assert_eq!(parse_progress("Encoded 48/60"), None);
+    }
+    #[test]
+    fn old_inputs_are_noticed() {
+        assert!(has_shot_detail(r#"{"kind":"shot","outcome":"goal","goal_u":0.2}"#));
+        assert!(!has_shot_detail(r#"{"kind":"shot","goal":true}"#));
     }
     #[test]
     fn windows_paths() {

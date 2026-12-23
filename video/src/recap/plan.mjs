@@ -7,6 +7,8 @@
 // the other team are mirrored. `match.coords` says how actions.json is stored:
 //   "attacking" (default, WhoScored style): each row in its own team's attacking direction
 //   "home": one fixed frame, the home team attacking toward x = 105
+// y grows toward the attacker's LEFT (Opta and StatsBomb alike once in that frame): anything that draws a plan has to put
+// larger y on the left of a player running toward x = 105, or every move comes out mirrored.
 
 export const L = 105, W = 68;
 export const FPS = 30;
@@ -51,7 +53,7 @@ export const onPitch = (input, minute) => {
 const slotIn = (p, att) => (p.side === att ? p.slot : flip(p.slot));
 
 // ------------------------------------------------------------------ one key action -> a motion plan
-const LEAD = 0.9; // push-in before the first touch
+const LEAD = 0.65; // push-in before the first touch
 /**
  * Turn one key action (recap.key_actions[i]) into keyframes: ball segments, puck keys for the players in the chain,
  * the list of pucks on the board, and the clip length. Off-ball pucks are not keyed: offball() places them from
@@ -66,8 +68,10 @@ export const planAction = (input, ka) => {
   const ball = []; // { t0, t1, a, b, arc, kind }
   const keys = {}; // player id -> [{ t, p }]
   const key = (id, t, p) => { if (id == null) return; (keys[id] = keys[id] || []).push({ t, p }); };
+  const starts = []; // clip time at which each chain row begins
   let t = LEAD, prev = ev[0].p0, goalAt = null, shotEnd = null;
   ev.forEach((e, i) => {
+    starts.push(t);
     const r = e.row;
     const nxt = ev[i + 1];
     if (dist(prev, e.p0) > 1.5) {
@@ -117,7 +121,7 @@ export const planAction = (input, ka) => {
   for (const r of rows) if (r.player != null && !pucks.includes(r.player)) pucks.push(r.player);
   for (const id of Object.keys(keys)) keys[id].sort((a, b) => a.t - b.t);
   const scorer = goalAt != null ? rows.filter((r) => motionKind(r.kind) === "shot").pop()?.player ?? ka.player : null;
-  return { id: ka.id, att, dur, lead: LEAD, ball, keys, pucks, goalAt, shotEnd, scorer, minute };
+  return { id: ka.id, att, dur, lead: LEAD, ball, keys, pucks, goalAt, shotEnd, scorer, minute, starts };
 };
 
 // ------------------------------------------------------------------ sampling a plan
@@ -195,24 +199,99 @@ export const trailTo = (plan, t, step = 1 / 15) => {
   return out;
 };
 
-// ------------------------------------------------------------------ the video timeline
-export const SEG = { hook: 2.4, react: 2.2, potm: 3.6, end: 2.4 };
-const WPS = 2.5; // words per second the writer is told to aim for
+// ------------------------------------------------------------------ the 3D finish: what happens when, and where
+export const GOAL_HALF = 3.66, BAR = 2.44;
 /**
- * Segments of the whole short in order: hook, then for each key action (match order) its board clip and a puppet
- * reaction, then player of the match, then the end card. Voiceover lines start 0.25 s into their segment and must
- * end before the segment does (`max`); tools/tts.py fits the synthesized audio into these slots.
+ * The last pass and the shot of a key action, timed at believable speeds, in the attacking frame (x to 105, y grows to
+ * the attacker's left, z up, metres). Null when the action has no shot (a tackle or an interception stays on the board).
+ *   lead .. tPass     the passer runs up          tPass .. tRecv   the pass
+ *   tRecv .. tShot    the shooter carries it      tShot .. tEnd    the shot, tEnd = line, keeper, blocker or post
+ */
+export const finishOf = (input, ka) => {
+  const rows = ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean);
+  let si = -1;
+  rows.forEach((r, i) => { if (motionKind(r.kind) === "shot") si = i; });
+  if (si < 0) return null;
+  const shot = rows[si], att = shot.side;
+  const fr = (r) => frameRow(input, r, att);
+  const S = fr(shot).p0;
+  const outcome = shot.outcome && shot.outcome !== true ? shot.outcome : isGoalRow(shot) ? "goal" : ka.kind === "save" ? "saved" : "off_target";
+  const p1 = fr(shot).p1;
+  let u = shot.goal_u ?? (p1 ? (p1[1] - W / 2) / GOAL_HALF : 0.3), z = shot.goal_z ?? (outcome === "off_target" ? 0.5 : 0.25);
+  if (outcome === "goal" || outcome === "saved") { u = cl(u, -0.93, 0.93); z = cl(z, 0.05, 0.9); }
+  if (outcome === "off_target" && Math.abs(u) <= 1.12 && z <= 1.08) { if (z > 0.75) z = 1.3; else u = (u < 0 ? -1 : 1) * 1.32; }
+  if (outcome === "woodwork") { if (z > 0.8) z = 1.03; else u = (u < 0 ? -1 : 1) * 1.02; }
+  const T = [L, W / 2 + u * GOAL_HALF, Math.max(0.15, z * BAR)];
+  const penalty = !!shot.penalty || shot.restart === "penalty";
+  const setPiece = penalty || shot.restart === "free_kick";
+  const header = shot.body === "head";
+  // back to the pass that made the chance, over the shooter's own carries
+  let k = si - 1, from = si;
+  if (!setPiece) {
+    while (k >= 0 && rows[k].side === att && rows[k].player === shot.player && motionKind(rows[k].kind) !== "pass") from = k--;
+    if (k >= 0 && rows[k].side === att && motionKind(rows[k].kind) === "pass" && rows[k].player !== shot.player && rows[k].player != null) from = k;
+  }
+  let pass = from < si && motionKind(rows[from].kind) === "pass" ? rows[from] : null;
+  let recv = pass ? fr(pass).p1 ?? S : from < si ? fr(rows[from]).p0 : S;
+  let carry = dist(recv, S);
+  const MAXC = 9;
+  if (header || carry < 1.6) { recv = S; carry = 0; }
+  if (carry > MAXC) {
+    // a long run: pick it up on its last metres, the board has shown the rest
+    const f = MAXC / carry;
+    recv = [mix(S[0], recv[0], f), mix(S[1], recv[1], f)];
+    carry = MAXC;
+    pass = null;
+  }
+  const A = pass ? fr(pass).p0 : null;
+  const dp = A ? dist(A, recv) : 0;
+  if (dp < 2.5) pass = null;
+  const lofted = !!pass && (header || dp > 26 || pass.head);
+  const dPass = pass ? cl(dp / cl(11 + dp * 0.33, 12, 22), 0.45, lofted ? 1.7 : 1.5) : 0;
+  const dCarry = carry ? cl(carry / 6.2, 0.35, 1.45) : 0;
+  const lead = pass ? 0.5 : setPiece ? 1.25 : carry ? 0.15 : 0.7;
+  const tPass = lead, tRecv = lead + dPass, tShot = tRecv + dCarry;
+  const range = Math.hypot(T[0] - S[0], T[1] - S[1]);
+  const block = outcome === "blocked" ? Math.min(3.2, range * 0.35) / range : 1;
+  const save = outcome === "saved" ? 1 - Math.min(1.3, range * 0.2) / range : 1;
+  const dShot = cl(range / (header ? 14 : 21), 0.42, 1.15) * (outcome === "blocked" ? Math.max(block, 0.3) : save);
+  const tEnd = tShot + dShot;
+  return { att, from, shooter: shot.player, passer: pass ? pass.player : null, S, T, A: pass ? A : null, recv, outcome, header, foot: shot.body === "left" ? "left" : "right", penalty, setPiece, lofted, range, reach: outcome === "blocked" ? block : save, tPass, tRecv, tShot, tEnd, live: tEnd + (outcome === "goal" ? 1.3 : 0.9) };
+};
+
+// ------------------------------------------------------------------ the video timeline
+export const SEG = { hook: 2.6, party: 2.7, react: 2.0, potm: 3.8, end: 2.6 };
+const WPS = 2.5; // words per second the writer is told to aim for
+/** the slow-motion replay: [video seconds, play time] knots for its two angles */
+export const replayOf = (fin) => {
+  const a = [[0, fin.tShot - 0.34], [0.85, fin.tShot - 0.02], [1.15, fin.tShot + 0.06]];
+  // slow in, almost still for a moment as it is saved or goes in, then away
+  const b = [[1.15, Math.max(fin.tShot + 0.04, fin.tEnd - 0.32)], [1.95, fin.tEnd - 0.03], [2.2, fin.tEnd + 0.01], [2.95, fin.tEnd + 0.4]];
+  return { a, b, cut: 1.15, dur: 2.95 };
+};
+/**
+ * Segments of the whole video in order: hook, then for each key action (match order) the build-up on the board, the
+ * finish in 3D, a slow-motion replay (goals, saves and big chances) and the players' reaction, then player of the match
+ * and the end card. Voiceover lines start 0.25 s into their segment and must end before the segment does (`max`).
  */
 export const buildTimeline = (input) => {
   const kas = [...input.recap.key_actions].sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
   const segs = [];
   let t = 0;
   const add = (s) => { segs.push({ ...s, start: t }); t += s.dur; };
+  const busy = kas.filter((k) => k.kind === "goal").length > 4; // a goal feast drops the lesser replays to stay watchable
   add({ kind: "hook", dur: SEG.hook });
   kas.forEach((ka, i) => {
-    const plan = planAction(input, ka);
-    add({ kind: "action", dur: plan.dur, action: ka.id, index: i });
-    if (ka.react !== false) add({ kind: "react", dur: SEG.react, action: ka.id, index: i });
+    const plan = planAction(input, ka), fin = finishOf(input, ka);
+    const o = { action: ka.id, index: i };
+    if (!fin) {
+      add({ kind: "action", dur: plan.dur, ...o });
+    } else {
+      add({ kind: "action", dur: Math.max(1.5, plan.starts[fin.from] + 0.1), ...o });
+      add({ kind: "finish", dur: fin.live, ...o });
+      if (!busy || ka.kind === "goal") add({ kind: "replay", dur: replayOf(fin).dur, ...o });
+    }
+    if (ka.react !== false) add({ kind: "react", dur: ka.kind === "goal" ? SEG.party : SEG.react, ...o });
   });
   add({ kind: "potm", dur: SEG.potm });
   add({ kind: "end", dur: SEG.end });
@@ -224,12 +303,18 @@ export const buildTimeline = (input) => {
     if (s.kind === "hook") line("hook", copy.hook_vo, s, s.dur - 0.35);
     if (s.kind === "action") {
       const c = (copy.actions || []).find((a) => a.id === s.action);
-      const r = segs[i + 1] && segs[i + 1].kind === "react" ? segs[i + 1].dur : 0;
-      line(s.action, c && c.voiceover, s, s.dur + r - 0.45); // a line may run on over its reaction shot
+      const r = segs.filter((x) => x.action === s.action && x !== s).reduce((a, x) => a + x.dur, 0);
+      line(s.action, c && c.voiceover, s, s.dur + r - 0.45); // a line may run on over the finish and the reaction
     }
     if (s.kind === "potm") line("potm", copy.potm_line, s, s.dur + 1.0); // may run a second into the end card
   }
   return { fps: FPS, total: t, frames: Math.ceil(t * FPS), segments: segs, lines, wps: WPS };
+};
+/** when a goal lands, in video seconds */
+export const goalTime = (tl, input, ka) => {
+  const fin = finishOf(input, ka);
+  const s = tl.segments.find((x) => x.kind === (fin ? "finish" : "action") && x.action === ka.id);
+  return s ? s.start + (fin ? fin.tEnd : planAction(input, ka).goalAt ?? s.dur * 0.7) : 0;
 };
 /** word timings for captions when there is no aligned voiceover yet: each line read at WPS from its start */
 export const estimateWords = (tl) => {
@@ -246,13 +331,8 @@ export const scoreAt = (input, tl, T) => {
   const kas = input.recap.key_actions;
   let s = input.recap.score_before ? [...input.recap.score_before] : [0, 0];
   const goals = [];
-  for (const g of tl.segments) {
-    if (g.kind !== "action") continue;
-    const ka = kas.find((k) => k.id === g.action);
-    if (!ka || !ka.score_after) continue;
-    const plan = planAction(input, ka);
-    goals.push({ at: g.start + (plan.goalAt ?? plan.dur * 0.7), score: ka.score_after });
-  }
+  for (const ka of kas) if (ka.score_after) goals.push({ at: goalTime(tl, input, ka), score: ka.score_after });
+  goals.sort((a, b) => a.at - b.at);
   for (const g of goals) if (T >= g.at) s = g.score;
   if (T >= tl.segments.find((x) => x.kind === "potm").start) s = input.match.score;
   return s;
