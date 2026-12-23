@@ -2,10 +2,11 @@
 // as one browser with four tabs. The sound is rendered once, on its own, and the parts are joined without re-encoding.
 //   node tools/render.mjs <composition> <out.mp4> --props file.json [--frames 0-599] [--jobs 4] [--crf 18] [--browser /path/to/chrome]
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { selectComposition } from "@remotion/renderer";
 
 const [id, out, ...rest] = process.argv.slice(2);
 const opt = (k, d) => (rest.includes("--" + k) ? rest[rest.indexOf("--" + k) + 1] : d);
@@ -23,10 +24,8 @@ const must = (r) => { if (r.status) throw new Error(String(r.stderr)); return St
 await run(["bundle", "src/index.ts", `--out-dir=${bundle}`, "--log=error"]);
 let [from, to] = opt("frames", "").split("-").map(Number);
 if (!opt("frames")) {
-  const list = must(spawnSync(process.execPath, [cli, "compositions", bundle, `--props=${props}`, ...common.map((a) => (a === "--log=error" ? "--log=info" : a))]));
-  const n = list.match(new RegExp(`^${id}\\s+\\d+\\s+\\d+x\\d+\\s+(\\d+)`, "m"));
-  if (!n) throw new Error(`no composition ${id} in:\n${list}`);
-  [from, to] = [0, +n[1] - 1];
+  const c = await selectComposition({ serveUrl: bundle, id, inputProps: JSON.parse(readFileSync(props, "utf8")), browserExecutable: chrome, chromeMode: "chrome-for-testing", chromiumOptions: { gl: "angle" }, timeoutInMilliseconds: 240000, logLevel: "error" });
+  [from, to] = [0, c.durationInFrames - 1];
 }
 const n = to - from + 1, cut = (i) => from + Math.round((n * i) / jobs), t0 = Date.now();
 const part = (i) => path.join(dir, `part${i}.mp4`), sound = path.join(dir, "sound.wav");
