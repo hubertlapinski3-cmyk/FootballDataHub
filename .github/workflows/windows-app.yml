@@ -35,7 +35,7 @@ jobs:
           .\scripts\build_windows.ps1 -NoBuild -Install
           $app = Join-Path $env:LOCALAPPDATA "Programs\Data Hub"
           $link = Join-Path ([Environment]::GetFolderPath("Programs")) "Data Hub.lnk"
-          foreach ($f in "$app\datahub.exe", "$app\matchhub.exe", "$app\scripts\ingest_leagues.py", "$app\scripts\data\entity_clubs.tsv.gz", "$app\video\package.json", "$app\video\src\recap", $link) {
+          foreach ($f in "$app\datahub.exe", "$app\matchhub.exe", "$app\scripts\ingest_leagues.py", "$app\scripts\data\entity_clubs.tsv.gz", "$app\video\package.json", "$app\video\src\recap", "$app\video\examples\created-input.json", $link) {
             if (-not (Test-Path $f)) { throw "missing after the install: $f" }
           }
       - name: Screens

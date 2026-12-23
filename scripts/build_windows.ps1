@@ -28,7 +28,7 @@ foreach ($f in "entity_clubs.tsv.gz", "club_aliases.tsv") {
     Copy-Item (Join-Path "scripts\data" $f) (Join-Path $out "scripts\data")
 }
 # the recap video project, without the packages npm installs on first use
-Get-ChildItem "video" -Exclude "node_modules", "out", "examples" | Copy-Item -Destination (New-Item -ItemType Directory -Force -Path (Join-Path $out "video")).FullName -Recurse
+Get-ChildItem "video" -Exclude "node_modules", "out" | Copy-Item -Destination (New-Item -ItemType Directory -Force -Path (Join-Path $out "video")).FullName -Recurse
 Write-Output "packed $out"
 
 if ($Install) {
