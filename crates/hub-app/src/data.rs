@@ -83,9 +83,35 @@ pub struct DataState {
     /// league tables by season, competition and PPDA definition
     tables: std::cell::RefCell<std::collections::HashMap<(usize, String, String, usize), Arc<Vec<matchhub::tables::TableRow>>>>,
     seasons: std::cell::RefCell<Option<Arc<Vec<String>>>>,
+    /// the last two match lists asked for (Home shows all, Matches its filter)
+    days: std::cell::RefCell<Option<Vec<((usize, String), DayRows)>>>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
     team_scenes: std::collections::HashMap<(String, String, String, String), Arc<matchhub::render::svg::Scene>>,
 }
+
+/// The season files as read from disk, on whatever thread has the time.
+pub struct SeasonData {
+    catalog: Option<Arc<Catalog>>,
+    index: Option<Arc<ScoutIndex>>,
+    euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
+    team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
+    feeds: Option<Arc<matchhub::feeds::Feeds>>,
+}
+
+impl SeasonData {
+    pub fn read(store: &CatalogStore) -> SeasonData {
+        SeasonData {
+            catalog: store.load_catalog().map(Arc::new),
+            index: store.load_scout().map(Arc::new),
+            euro_index: [League::ChampionsLeague].iter().filter_map(|l| store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect(),
+            team_rows: store.load_team_matches_all().map(Arc::new),
+            feeds: store.load_feeds().map(Arc::new),
+        }
+    }
+}
+
+/// The matches of a filter, newest first, as (league, match) places in the catalog.
+pub type DayRows = Arc<Vec<(usize, usize)>>;
 
 pub const MINUTES: [f32; 3] = [270.0, 450.0, 900.0];
 /// A UEFA competition has far fewer matches: lower floors.
@@ -104,7 +130,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), scenes: Default::default(), team_scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), days: Default::default(), scenes: Default::default(), team_scenes: Default::default() };
         d.reload();
         d.catalog_stamp = d.catalog_mtime();
         d
@@ -117,28 +143,30 @@ impl DataState {
     /// True when the files on disk changed since they were last read: the nightly launchd run writes
     /// catalog.json and the scouting indexes without the app knowing. Cheap (one stat), so it can be
     /// polled every couple of seconds.
-    pub fn poll_catalog(&mut self) -> bool {
+    pub fn catalog_changed(&mut self) -> bool {
         let now = self.catalog_mtime();
         if now.is_none() || now == self.catalog_stamp {
             return false;
         }
         self.catalog_stamp = now;
-        self.reload();
         true
     }
 
     /// Reads the cached files again (after a refresh, a download or a local ingest).
     pub fn reload(&mut self) {
-        self.catalog = self.store.load_catalog().map(Arc::new);
-        self.index = self.store.load_scout().map(Arc::new);
-        self.euro_index = [League::ChampionsLeague].iter().filter_map(|l| self.store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
-        self.team_rows = self.store.load_team_matches_all().map(Arc::new);
-        self.feeds = self.store.load_feeds().map(Arc::new);
+        let d = SeasonData::read(&self.store);
+        self.take(d);
+    }
+
+    /// Puts freshly read files in place and forgets everything worked out from the old ones.
+    pub fn take(&mut self, d: SeasonData) {
+        (self.catalog, self.index, self.euro_index, self.team_rows, self.feeds) = (d.catalog, d.index, d.euro_index, d.team_rows, d.feeds);
         self.scenes.clear();
         self.team_scenes.clear();
         self.board.replace(None);
         self.tables.borrow_mut().clear();
         self.seasons.replace(None);
+        self.days.replace(None);
         crate::library::set_scout(self.index.clone());
     }
     pub fn switch_mode(&mut self, mode: &str) {
@@ -179,6 +207,29 @@ impl DataState {
         let sc = Arc::new(matchhub::render::team::team_boards(team, &log, &players, colour));
         self.team_scenes.insert(key, sc.clone());
         Some(sc)
+    }
+    /// The matches of league filter `league` (as `self.league`) that fit `query`, newest first; sorted once, not every frame.
+    pub fn match_list(&self, league: usize, query: &str) -> DayRows {
+        let key = (league, query.trim().to_lowercase());
+        let mut g = self.days.borrow_mut();
+        let v = g.get_or_insert_with(Vec::new);
+        if let Some(x) = v.iter().find(|x| x.0 == key) {
+            return x.1.clone();
+        }
+        let filter = if league <= 1 { LeagueFilter::All } else { League::TOP5.get(league - 2).map(|l| LeagueFilter::One(*l)).unwrap_or(LeagueFilter::All) };
+        let rows: DayRows = Arc::new(self.catalog.as_ref().map(|c| {
+            // the rows borrow from the catalog: keep their places instead
+            c.matches(filter, query).into_iter().filter_map(|(l, m)| {
+                let li = c.leagues.iter().position(|x| std::ptr::eq(x, l))?;
+                let mi = c.leagues[li].matches.iter().position(|x| std::ptr::eq(x, m))?;
+                Some((li, mi))
+            }).collect()
+        }).unwrap_or_default());
+        if v.len() > 1 {
+            v.remove(0);
+        }
+        v.push((key, rows.clone()));
+        rows
     }
     pub fn league_filter(&self) -> Option<LeagueFilter> {
         match self.league {
@@ -402,7 +453,7 @@ impl App {
             r
         };
         if reload {
-            self.data.reload();
+            self.load_fresh(ctx, false);
         }
         if weekly_done {
             self.prefs.last_weekly = self.data.today().format("%Y-%m-%d").to_string();

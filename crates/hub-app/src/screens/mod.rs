@@ -406,8 +406,8 @@ impl App {
     pub fn match_header(&mut self, ui: &mut Ui, m: usize, scope: &str) {
         let entry = self.lib.entries[m].clone();
         let s = &entry.s;
-        // series by position: A is the left (home) side, B the right (away) side
-        let (hc, ac) = (series_a(), series_b());
+        // the club colours of the boards under it
+        let (hc, ac) = (hex(&s.colours[0]), hex(&s.colours[1]));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;

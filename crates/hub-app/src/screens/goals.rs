@@ -135,7 +135,7 @@ impl App {
         }
     }
 
-    fn kits(&self, e: &library::Entry) -> [Kit; 2] {
+    pub(super) fn kits(&self, e: &library::Entry) -> [Kit; 2] {
         let c = [hex(&e.s.colours[0]), hex(&e.s.colours[1])];
         let far = |a: Color32, b: Color32| (a.r() as i32 - b.r() as i32).abs() + (a.g() as i32 - b.g() as i32).abs() + (a.b() as i32 - b.b() as i32).abs();
         // two sides in the same colour: the away side changes into white, or black against white

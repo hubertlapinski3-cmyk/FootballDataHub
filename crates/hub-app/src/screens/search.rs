@@ -12,7 +12,7 @@ pub struct Finder {
     pub open: bool,
     query: String,
     /// what `hits` was found for: the text and the loaded season files
-    asked: Option<(String, crate::data::Stamp, usize)>,
+    pub(crate) asked: Option<(String, crate::data::Stamp, usize)>,
     hits: Vec<Hit>,
     at: usize,
     since: f64,
@@ -116,7 +116,8 @@ impl App {
                         }
                     }
                 }
-                for m in &l.matches {
+                // the five leagues, and the Champions League nights of the BVB tab
+                for m in l.matches.iter().filter(|m| league.top5() || (league == League::ChampionsLeague && (super::bvb::is_dortmund(&m.home) || super::bvb::is_dortmund(&m.away)))) {
                     if let Some(k) = score(&plain(&format!("{} {} {}", m.home, m.away, m.date)), &q) {
                         // of two matches that fit alike the newer one comes first
                         let days = m.date.get(..10).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).map(|d| (self.data.today() - d).num_days() as i32).unwrap_or(999);

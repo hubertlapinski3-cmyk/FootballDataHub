@@ -39,7 +39,7 @@ fn a_catalog_rewritten_under_the_app_is_reloaded_once() {
 
     assert!(app.watch_data_now(&ctx), "the newer catalog is picked up");
     assert_eq!(app.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0), before + 1);
-    assert!(app.toast.as_ref().is_some_and(|(m, _)| m.contains("New data from the nightly run")), "the window says so once");
+    assert!(app.toast.as_ref().is_some_and(|(m, _)| m.contains("League data updated")), "the window says so once");
     assert!(!app.watch_data_now(&ctx), "and only once per write");
 }
 

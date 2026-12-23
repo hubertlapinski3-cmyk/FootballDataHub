@@ -198,7 +198,7 @@ pub fn goal_origins(c: &Ctx) -> Vec<Board> {
             }
             let shot = &ev[g.shot];
             let (tx, ty) = if rows == 1 { (p.x0, p.y0 + p.h + 50.0) } else { (p.x0 + p.w + 30.0, by + 70.0) };
-            s.h(tx, ty, &format!("{}'", shot.minute + 1), 48.0, &col, Anchor::Start);
+            s.h(tx, ty, &shot.label_minute(), 48.0, &col, Anchor::Start);
             s.h(tx + 80.0, ty - 14.0, &c.pname(g.side, shot.player), 30.0, theme::TEXT, Anchor::Start);
             s.t(tx + 80.0, ty + 6.0, &g.label, 12.0, 800, theme::MUTED, Anchor::Start);
             s.t(tx, ty + 44.0, &format!("{} passes · {:.0} s · {} players", g.passes, g.secs, g.players), 15.0, 500, theme::TEXT, Anchor::Start);

@@ -271,7 +271,7 @@ impl App {
         let st = self.history_job.lock().unwrap().clone();
         if st.finished {
             self.history_job.lock().unwrap().finished = false;
-            self.data.reload();
+            self.load_fresh(&ctx, false);
         }
         let seasons = self.data.all_seasons().len();
         ui.add_space(12.0);

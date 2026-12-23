@@ -34,6 +34,7 @@ pub struct HubData {
     entries: [Vec<(f64, f64)>; 2],
     /// share of the box entries through the left, the middle and the right
     lanes: [f32; 3],
+    clock: Clock,
     xg: Option<XgSteps>,
     /// the goals and the best chances as replays
     pub plays: Vec<Arc<Play>>,
@@ -70,7 +71,7 @@ impl HubData {
                 Some(ShotDot { side: e.side.idx(), x: e.x, y: e.y, xg: s.xg_headline(), goal: s.outcome == ShotOutcome::Goal && !s.own_goal, who: m.player_name(e.side, e.player), minute: e.label_minute() })
             })
             .collect();
-        HubData { has_packet: true, arrows: goal_arrows(&m, a), shots, entries: entry_points(&m, a), lanes, xg: cumulative_xg(&m), plays: crate::replay::plays(&m, a).into_iter().map(Arc::new).collect() }
+        HubData { has_packet: true, arrows: goal_arrows(&m, a), shots, entries: entry_points(&m, a), lanes, clock: Clock::of(&m), xg: cumulative_xg(&m), plays: crate::replay::plays(&m, a).into_iter().map(Arc::new).collect() }
     }
 }
 
@@ -84,6 +85,7 @@ impl App {
         }
         self.hub_load(ui.ctx(), m);
         let e = self.lib.entries[m].clone();
+        set_sides(self.kits(&e).map(|k| k.shirt));
         let top = format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, super::home::day_text(&e.s.date, self.data.today()));
         let compact = self.class == crate::layout::Class::Compact;
         let side_pad = if compact { 12 } else { 8 };
@@ -178,12 +180,18 @@ impl App {
                         ui.set_width(w);
                         pane_spacing(ui);
                         ui.set_max_width(w);
-                        if left { self.hub_left(ui, m, e) } else { self.hub_right(ui, e) }
+                        if left {
+                            self.hub_left(ui, m, e, false)
+                        } else {
+                            self.hub_right(ui, e);
+                            ui.add_space(12.0);
+                            self.hub_players(ui, m, e);
+                        }
                     });
                 }
             });
         } else {
-            self.hub_left(ui, m, e);
+            self.hub_left(ui, m, e, true);
             if right {
                 ui.add_space(12.0);
                 self.hub_right(ui, e);
@@ -251,15 +259,17 @@ impl App {
     }
 
     // ---------------------------------------------------------------- left column
-    fn hub_left(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>) {
+    fn hub_left(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>, players: bool) {
         let s = &e.s;
         self.hub_narrative(ui, s);
         ui.add_space(12.0);
         self.hub_metrics(ui, s);
         ui.add_space(12.0);
         self.hub_chart(ui, s);
-        ui.add_space(12.0);
-        self.hub_players(ui, m, e);
+        if players {
+            ui.add_space(12.0);
+            self.hub_players(ui, m, e);
+        }
         #[cfg(not(target_os = "android"))]
         {
             ui.add_space(12.0);
@@ -363,7 +373,7 @@ impl App {
         p.rect_filled(r, PANEL_RADIUS as f32, BG_SURFACE);
         // a breath of each side's chart colour from its edge
         for (side, x0, x1) in [(0usize, r.left(), r.left() + w * 0.34), (1, r.right(), r.right() - w * 0.34)] {
-            wash(&p, r, x0, x1, alpha(if side == 0 { series_a() } else { series_b() }, 44));
+            wash(&p, r, x0, x1, alpha(side_col(side), 44));
         }
         p.rect_stroke(r, PANEL_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
         let score = p.layout_no_wrap(format!("{}–{}", s.score[0], s.score[1]), score_font, TEXT_PRIMARY);
@@ -375,7 +385,7 @@ impl App {
             let out = if side == 0 { -1.0 } else { 1.0 };
             let inner = r.center().x + out * (sw / 2.0 + if narrow { 10.0 } else { 28.0 });
             let (full, short) = if side == 0 { (&s.home, &s.home_short) } else { (&s.away, &s.away_short) };
-            let series = if side == 0 { series_a() } else { series_b() };
+            let series = side_col(side);
             let fit = |ui: &Ui, max: f32| {
                 let g = one_line(ui, full, name_font.clone(), TEXT_PRIMARY, 4000.0);
                 if g.size().x <= max || short.is_empty() { one_line(ui, full, name_font.clone(), TEXT_PRIMARY, max) } else { one_line(ui, short, name_font.clone(), TEXT_PRIMARY, max) }
@@ -418,28 +428,26 @@ impl App {
             let w = ui.available_width();
             ui.set_width(w);
             ui.spacing_mut().item_spacing.x = 0.0;
-            let entries = s.teams[0].box_entries;
-            let shots = s.teams[0].box_entries_shot;
-            let show_funnel = entries > 0;
+            let show_funnel = s.teams.iter().any(|t| t.box_entries > 0);
             let headline = |ui: &mut Ui, width: f32| {
                 seg(ui, width, 0.0, Layout::top_down(Align::Min), |ui| {
                     ui.label(RichText::new(&s.headline).font(head(if width < 420.0 { 22.0 } else { 26.0 })).color(TEXT_PRIMARY));
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Box entry followed by a shot = shot later in the same possession").font(body(12.0)).color(TEXT_SECONDARY));
+                    ui.label(RichText::new("How often each side reached the box, and how often a shot followed in the same possession").font(body(12.0)).color(TEXT_SECONDARY));
                 });
             };
             if show_funnel && w >= 620.0 {
                 ui.horizontal_top(|ui| {
                     headline(ui, (w * 0.6).max(240.0));
                     let fw = (w - (w * 0.6).max(240.0)).max(200.0);
-                    seg(ui, fw, 96.0, Layout::top_down(Align::Min), |ui| funnel(ui, entries, shots));
+                    seg(ui, fw, 84.0, Layout::top_down(Align::Min), |ui| box_rows(ui, s));
                 });
             } else {
                 // narrow: the funnel gets its own full-width row under the headline
                 headline(ui, w);
                 if show_funnel {
                     ui.add_space(10.0);
-                    seg(ui, w, 96.0, Layout::top_down(Align::Min), |ui| funnel(ui, entries, shots));
+                    seg(ui, w, 84.0, Layout::top_down(Align::Min), |ui| box_rows(ui, s));
                 }
             }
         });
@@ -464,7 +472,12 @@ impl App {
         }
         let w = ui.available_width();
         let gap = 12.0;
-        let cols = crate::layout::columns(w, 150.0, gap).clamp(1, 4);
+        // four in a row or two by two, never three and one
+        let cols = match crate::layout::columns(w, 150.0, gap) {
+            0 | 1 => 1,
+            n if n >= items.len() => items.len(),
+            _ => 2,
+        };
         let cw = crate::layout::column_w(w, cols, gap);
         for (row_i, chunk) in items.chunks(cols).enumerate() {
             if row_i > 0 {
@@ -493,17 +506,17 @@ impl App {
                             };
                             if stacked {
                                 // home over away: two lines, each one value wide
-                                value(ui, vals[0], series_a(), 20.0);
-                                value(ui, vals[1], series_b(), 20.0);
+                                value(ui, vals[0], side_col(0), 20.0);
+                                value(ui, vals[1], side_col(1), 20.0);
                                 ui.add_space(6.0);
                             } else {
                                 let half = iw * 0.5;
                                 let row = ui.horizontal(|ui| {
                                     seg(ui, half, 26.0, Layout::left_to_right(Align::Center), |ui| {
-                                        value(ui, vals[0], series_a(), 22.0);
+                                        value(ui, vals[0], side_col(0), 22.0);
                                     });
                                     seg(ui, iw - half, 26.0, Layout::right_to_left(Align::Center), |ui| {
-                                        value(ui, vals[1], series_b(), 22.0);
+                                        value(ui, vals[1], side_col(1), 22.0);
                                     });
                                 });
                                 let y = row.response.rect.center().y;
@@ -539,7 +552,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(if two { "Momentum and chances" } else { "Momentum" }).font(semi(15.0)).color(TEXT_PRIMARY));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    for (name, col) in [(&s.away_short, series_b()), (&s.home_short, series_a())] {
+                    for (name, col) in [(&s.away_short, side_col(1)), (&s.home_short, side_col(0))] {
                         ui.label(RichText::new(name).font(body(12.0)).color(TEXT_SECONDARY));
                         dot8(ui, col);
                         ui.add_space(4.0);
@@ -552,7 +565,7 @@ impl App {
             let p = ui.painter().clone();
             let plot = Rect::from_min_max(r.min, egui::pos2(r.right(), r.bottom() - 22.0));
             let end = (s.momentum[0].len() as f32 - 1.0).max(xg.map(|x| x.home.len() as f32 - 1.0).unwrap_or(0.0)).max(90.0);
-            let c = Course { r: plot, split: if two { plot.top() + plot.height() * 0.6 } else { plot.bottom() }, end };
+            let c = Course { r: plot, split: if two { plot.top() + plot.height() * 0.6 } else { plot.bottom() }, end, clock: slot.get().map(|d| d.clock).unwrap_or_default() };
             c.draw(&p, s, xg);
             if let Some(q) = resp.hover_pos() {
                 c.cursor(&p, s, xg, q.x);
@@ -577,7 +590,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
                     for p in row {
-                        if player_block(ui, p, cw, if p.side == 0 { series_a() } else { series_b() }) {
+                        if player_block(ui, p, cw, side_col(p.side)) {
                             open = Some(p.id);
                         }
                     }
@@ -616,7 +629,7 @@ impl App {
         let slot = self.hub_side();
         let Some(d) = slot.get() else {
             // the shape of what is coming, so the page does not jump
-            for _ in 0..3 {
+            for _ in 0..if self.class == crate::layout::Class::Wide { 1 } else { 3 } {
                 let w = ui.available_width();
                 let (r, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.66 + 78.0), Sense::hover());
                 ui.painter().rect_filled(r, CARD_RADIUS as f32, alpha(BG_SURFACE, 120));
@@ -625,6 +638,29 @@ impl App {
             return;
         };
         let s = &e.s;
+        // a computer window shows one pitch at a time, so the overview stands on one screen; elsewhere all three follow
+        if self.class == crate::layout::Class::Wide {
+            let mut names = vec![(0u8, "Shots")];
+            if !d.arrows.is_empty() {
+                names.push((1, "Goals"));
+            }
+            if d.entries.iter().any(|e| !e.is_empty()) {
+                names.push((2, "Into the box"));
+            }
+            let at = names.iter().position(|n| n.0 == self.hub_pitch).unwrap_or(0);
+            if names.len() > 1 {
+                if let Some(i) = tab_row(ui, &names.iter().map(|n| n.1).collect::<Vec<_>>(), at) {
+                    self.hub_pitch = names[i].0;
+                }
+                ui.add_space(10.0);
+            }
+            match names[at].0 {
+                1 => self.goal_routes_card(ui, d),
+                2 => self.box_entries_card(ui, s, d),
+                _ => self.shot_card(ui, s, d),
+            }
+            return;
+        }
         self.shot_card(ui, s, d);
         ui.add_space(12.0);
         self.goal_routes_card(ui, d);
@@ -650,7 +686,7 @@ impl App {
             // goals last, so nothing covers a star
             for goal in [false, true] {
                 for (i, x) in d.shots.iter().enumerate().filter(|(_, x)| x.goal == goal) {
-                    let col = if x.side == 0 { series_a() } else { series_b() };
+                    let col = side_col(x.side);
                     let rad = 3.0 + 11.0 * (x.xg.max(0.0)).sqrt() as f32;
                     if goal {
                         star(&p, at(x), rad + 4.0, col);
@@ -685,7 +721,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.66), Sense::hover());
             pitch(ui, r);
             for (side, from, to) in &d.arrows {
-                let col = if *side == 0 { series_a() } else { series_b() };
+                let col = side_col(*side);
                 arrow(ui.painter(), to_px(r, *side, from.0, from.1), to_px(r, *side, to.0, to.1), col);
             }
             ui.add_space(8.0);
@@ -712,7 +748,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.66), Sense::hover());
             pitch(ui, r);
             let p = ui.painter().clone();
-            for (side, col) in [(0usize, series_a()), (1, series_b())] {
+            for (side, col) in [(0usize, side_col(0)), (1, side_col(1))] {
                 for (x, y) in &d.entries[side] {
                     let c = to_px(r, side, *x, *y);
                     for (rad, a) in [(18.0f32, 22u8), (10.0, 36), (4.0, 150)] {
@@ -808,7 +844,7 @@ fn note(p: &egui::Painter, within: Rect, at: Pos2, title: &str, line: &str) {
 fn legend(ui: &mut Ui, s: &library::Summary, figure: impl Fn(usize) -> String) {
     ui.horizontal(|ui| {
         let w = ui.available_width() / 2.0 - 4.0;
-        for (side, col) in [(0usize, series_a()), (1, series_b())] {
+        for (side, col) in [(0usize, side_col(0)), (1, side_col(1))] {
             seg(ui, w, 20.0, Layout::left_to_right(Align::Center), |ui| {
                 dot8(ui, col);
                 ui.add(egui::Label::new(RichText::new(format!("{} · {}", if side == 0 { &s.home_short } else { &s.away_short }, figure(side))).font(body(12.0)).color(TEXT_SECONDARY)).truncate());
@@ -827,57 +863,34 @@ fn split_bar(ui: &Ui, r: Rect, a: f64, b: f64) {
     let total = (a + b).max(1e-9);
     let mid = r.left() + (a / total) as f32 * r.width();
     ui.painter().rect_filled(r, 3.0, BG_BASE);
-    ui.painter().rect_filled(Rect::from_min_max(r.min, egui::pos2(mid, r.bottom())), 3.0, series_a());
-    ui.painter().rect_filled(Rect::from_min_max(egui::pos2(mid, r.top()), r.max), 3.0, series_b());
+    ui.painter().rect_filled(Rect::from_min_max(r.min, egui::pos2(mid, r.bottom())), 3.0, side_col(0));
+    ui.painter().rect_filled(Rect::from_min_max(egui::pos2(mid, r.top()), r.max), 3.0, side_col(1));
 }
 
-/// The box-entry funnel: entries in, shots out, the conversion between them.
-fn funnel(ui: &mut Ui, entries: usize, shots: usize) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 82.0), Sense::hover());
-    let p = ui.painter().clone();
-    // the wedge takes whatever width is left between the two labels, never squeezing below 90
-    let w = r.width();
-    // the left gutter holds "23 / Box entries" and the right one "17 shots / (55% conversion)": both labels
-    // are measured, so the wedge starts after the widest of them instead of under it
-    let entries_label = p.layout_no_wrap("Box entries".to_string(), body(11.0), TEXT_SECONDARY).size().x;
-    let shots_label = p.layout_no_wrap("(100% conversion)".to_string(), body(11.0), TEXT_SECONDARY).size().x;
-    let (gutter_l, gutter_r) = (entries_label.max(24.0) + 14.0, shots_label.max(56.0) + 14.0);
-    let band = Rect::from_min_size(egui::pos2(r.left() + gutter_l, r.top() + 6.0), Vec2::new((w - gutter_l - gutter_r).max(80.0), r.height() - 12.0));
-    let conv = if entries > 0 { shots as f64 / entries as f64 } else { 0.0 };
-    // two vertical bands, tall on the entry side and short on the shot side, joined by a mesh
-    let left_h = band.height() * 0.9;
-    let right_h = band.height() * 0.9 * (conv as f32).clamp(0.15, 1.0);
-    let (x0, x1) = (band.left(), band.right());
-    let (cy, half) = (band.center().y, band.height() / 2.0);
-    let quad = [
-        egui::pos2(x0, cy - left_h / 2.0),
-        egui::pos2(x1, cy - right_h / 2.0),
-        egui::pos2(x1, cy + right_h / 2.0),
-        egui::pos2(x0, cy + left_h / 2.0),
-    ];
-    let mut mesh = egui::Mesh::default();
-    let ca = alpha(series_a(), 190);
-    let cb = alpha(series_b(), 190);
-    for (i, q) in quad.iter().enumerate() {
-        let t = i as f32 / 3.0;
-        let col = Color32::from_rgb(
-            (ca.r() as f32 * (1.0 - t) + cb.r() as f32 * t) as u8,
-            (ca.g() as f32 * (1.0 - t) + cb.g() as f32 * t) as u8,
-            (ca.b() as f32 * (1.0 - t) + cb.b() as f32 * t) as u8,
-        );
-        mesh.colored_vertex(*q, col);
+/// Box entries of both sides as bars on one scale; the solid part is the entries a shot followed.
+fn box_rows(ui: &mut Ui, s: &library::Summary) {
+    let k = text_scale_pct() as f32 / 100.0;
+    let w = ui.available_width();
+    let most = s.teams.iter().map(|t| t.box_entries).max().unwrap_or(0).max(1) as f32;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    for side in [0usize, 1] {
+        let (all, shot) = (s.teams[side].box_entries, s.teams[side].box_entries_shot);
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0 * k), Sense::hover());
+        let p = ui.painter().clone();
+        let col = side_col(side);
+        let name = one_line(ui, if side == 0 { &s.home_short } else { &s.away_short }, semi(12.0), TEXT_PRIMARY, w * 0.4);
+        p.galley(r.min, name, TEXT_PRIMARY);
+        let pct = if all > 0 { shot as f64 / all as f64 * 100.0 } else { 0.0 };
+        p.text(r.right_top(), egui::Align2::RIGHT_TOP, format!("{all} entries, {shot} with a shot ({pct:.0}%)"), body(12.0), TEXT_SECONDARY);
+        let bar = Rect::from_min_size(egui::pos2(r.left(), r.bottom() - 11.0), Vec2::new(w, 9.0));
+        p.rect_filled(bar, 4.5, BG_BASE);
+        for (n, a) in [(all, 90u8), (shot, 255)] {
+            if n > 0 {
+                p.rect_filled(Rect::from_min_size(bar.min, Vec2::new((w * n as f32 / most).max(9.0), 9.0)), 4.5, alpha(col, a));
+            }
+        }
+        resp.on_hover_text("A completed pass or carry into the box, corners left out");
     }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    p.add(egui::Shape::mesh(mesh));
-    let label = |x: f32, y: f32, t: String, col: Color32, font: egui::FontId, align: egui::Align2| {
-        p.text(egui::pos2(x, y), align, t, font, col);
-    };
-    label(band.left() - 6.0, cy + 4.0, format!("{entries}"), TEXT_PRIMARY, fig(22.0), egui::Align2::RIGHT_CENTER);
-    label(band.left() - 6.0, cy + 18.0, "Box entries".to_string(), TEXT_SECONDARY, body(11.0), egui::Align2::RIGHT_CENTER);
-    label(band.right() + 8.0, cy - 6.0, format!("{shots} shots"), TEXT_PRIMARY, fig(22.0), egui::Align2::LEFT_CENTER);
-    label(band.right() + 8.0, cy + 14.0, format!("({:.0}% conversion)", conv * 100.0), TEXT_SECONDARY, body(11.0), egui::Align2::LEFT_CENTER);
-    let _ = half;
 }
 
 /// The pitch: outline, halfway line, centre circle, both boxes. Hairlines on black.
@@ -1071,11 +1084,61 @@ fn cumulative_xg(m: &Match) -> Option<XgSteps> {
     any.then_some(XgSteps { home, away })
 }
 
+/// The match clock on a time line that also counts added time: where each period starts on it, in minutes.
+#[derive(Clone, Copy)]
+struct Clock([Option<f32>; 4]);
+
+impl Default for Clock {
+    fn default() -> Self {
+        Clock([Some(0.0), Some(45.0), None, None])
+    }
+}
+
+impl Clock {
+    /// Minute on the clock when each period starts.
+    const FROM: [f32; 5] = [0.0, 45.0, 90.0, 105.0, 120.0];
+
+    fn of(m: &Match) -> Clock {
+        let mut c = Clock::default();
+        for p in m.periods.iter().filter(|p| (1..=4).contains(&p.period)) {
+            c.0[p.period as usize - 1] = Some(if p.period == 1 { 0.0 } else { (p.start_t / 60.0) as f32 });
+        }
+        c
+    }
+
+    /// Where a clock minute stands on the time line, with its name; None when that period was not played.
+    fn ticks(&self) -> Vec<(f32, String)> {
+        let mut v = vec![];
+        for (i, start) in self.0.iter().enumerate() {
+            let Some(s) = start else { continue };
+            v.push((*s, ["0", "HT", "90", "105"][i].to_string()));
+            let mut minute = Self::FROM[i] + 15.0;
+            while minute < Self::FROM[i + 1] {
+                v.push((s + minute - Self::FROM[i], format!("{minute:.0}")));
+                minute += 15.0;
+            }
+        }
+        if self.0[2].is_none() {
+            v.push((self.0[1].unwrap_or(45.0) + 45.0, "90".into()));
+        }
+        v
+    }
+
+    /// The clock at a point of the time line: 47 minutes in may be 45+2'.
+    fn name(&self, t: f32) -> String {
+        let i = (0..4).rev().find(|i| self.0[*i].is_some_and(|s| t >= s)).unwrap_or(0);
+        let minute = (Self::FROM[i] + t - self.0[i].unwrap_or(0.0)).max(1.0).round();
+        let last = Self::FROM[i + 1];
+        if minute > last { format!("{last:.0}+{:.0}'", minute - last) } else { format!("{minute:.0}'") }
+    }
+}
+
 /// The course chart: its plot, where momentum ends and the chances begin, and the last minute.
 struct Course {
     r: Rect,
     split: f32,
     end: f32,
+    clock: Clock,
 }
 
 impl Course {
@@ -1093,17 +1156,15 @@ impl Course {
     fn draw(&self, p: &egui::Painter, s: &library::Summary, xg: Option<&XgSteps>) {
         let r = self.r;
         let grid = Stroke::new(1.0, alpha(BORDER_SUBTLE, 150));
-        let mut minute = 0.0;
-        while minute <= self.end {
+        for (minute, label) in self.clock.ticks().into_iter().filter(|t| t.0 <= self.end) {
             let x = self.x(minute);
             p.line_segment([egui::pos2(x, r.top()), egui::pos2(x, r.bottom())], grid);
-            let (label, align) = if minute == 0.0 { ("0".to_string(), egui::Align2::LEFT_CENTER) } else if minute == 45.0 { ("HT".to_string(), egui::Align2::CENTER_CENTER) } else { (format!("{minute:.0}"), egui::Align2::CENTER_CENTER) };
+            let align = if minute == 0.0 { egui::Align2::LEFT_CENTER } else { egui::Align2::CENTER_CENTER };
             if minute == 0.0 || x < r.right() - 8.0 {
                 p.text(egui::pos2(x, r.bottom() + 12.0), align, label, body(11.0), TEXT_MUTED);
             }
-            minute += 15.0;
         }
-        let cols = [series_a(), series_b()];
+        let cols = [side_col(0), side_col(1)];
         if s.momentum[0].len() > 1 {
             let waves = [Self::wave(s, 0), Self::wave(s, 1)];
             let top = waves.iter().flatten().cloned().fold(0.01f32, f32::max);
@@ -1141,11 +1202,11 @@ impl Course {
             let x = self.x(*minute);
             let col = cols[*side];
             p.line_segment([egui::pos2(x, r.top() + 16.0), egui::pos2(x, r.bottom())], Stroke::new(1.0, alpha(col, 130)));
-            let label = p.layout_no_wrap(text.rsplit(' ').next().unwrap_or("").to_string(), semi(11.0), ON_PRIMARY);
+            let label = p.layout_no_wrap(text.rsplit(' ').next().unwrap_or("").to_string(), semi(11.0), on(col));
             let w = label.size().x + 12.0;
             let at = Rect::from_center_size(egui::pos2(x.clamp(r.left() + w / 2.0, r.right() - w / 2.0), r.top() + 8.0), Vec2::new(w, 17.0));
             p.rect_filled(at, 8.5, col);
-            p.galley(at.center() - label.size() / 2.0, label, ON_PRIMARY);
+            p.galley(at.center() - label.size() / 2.0, label, on(col));
         }
     }
 
@@ -1158,7 +1219,7 @@ impl Course {
         let (a, b) = (s.momentum[0].get(i).copied().unwrap_or(0.0), s.momentum[1].get(i).copied().unwrap_or(0.0));
         let who = if (a - b).abs() < 1e-3 { "Even".to_string() } else { format!("{} on top", if a > b { &s.home_short } else { &s.away_short }) };
         let goals = |side: usize| s.goals.iter().filter(|g| g.0 == side && g.1 <= minute).count();
-        let title = format!("{:.0}'  {}–{}", minute.max(1.0), goals(0), goals(1));
+        let title = format!("{}  {}–{}", self.clock.name(minute), goals(0), goals(1));
         let line = match xg {
             Some(xg) => format!("{who} · xG {:.2}–{:.2}", xg.home.get(i).or(xg.home.last()).unwrap_or(&0.0), xg.away.get(i).or(xg.away.last()).unwrap_or(&0.0)),
             None => who,

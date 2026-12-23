@@ -211,8 +211,25 @@ impl Library {
         self.root.join("matches")
     }
     pub fn reload(&mut self) {
+        self.entries = Self::read_dir(&self.matches_dir());
+    }
+    /// Takes in one match that was just built, without reading all the others again.
+    pub fn add(&mut self, id: &str) {
+        let dir = self.matches_dir().join(id.replace(['/', ':'], "_"));
+        let s = std::fs::read(dir.join("summary.json")).ok().and_then(|t| serde_json::from_slice::<Summary>(&t).ok());
+        match s {
+            Some(s) if s.id == id => {
+                self.entries.retain(|e| e.s.id != id);
+                let at = self.entries.partition_point(|e| e.s.built_at > s.built_at);
+                self.entries.insert(at, std::sync::Arc::new(Entry { dir, s }));
+            }
+            _ => self.reload(),
+        }
+    }
+    /// Every built match under `dir`, the newest build first.
+    pub fn read_dir(dir: &Path) -> Vec<std::sync::Arc<Entry>> {
         let mut v = vec![];
-        if let Ok(rd) = std::fs::read_dir(self.matches_dir()) {
+        if let Ok(rd) = std::fs::read_dir(dir) {
             for d in rd.flatten() {
                 let p = d.path().join("summary.json");
                 if let Ok(s) = std::fs::read_to_string(&p) {
@@ -223,7 +240,7 @@ impl Library {
             }
         }
         v.sort_by(|a, b| b.s.built_at.cmp(&a.s.built_at));
-        self.entries = v;
+        v
     }
     pub fn delete(&mut self, idx: usize) {
         if let Some(e) = self.entries.get(idx) {
@@ -313,6 +330,10 @@ pub struct PacketJob {
     pub store: PathBuf,
 }
 
+/// Counts up when a report says something new about the same match: older reports are then built again the next
+/// time they are opened. 2: added time as 45+2', own goals named, one colour per side.
+const REPORT_REV: u32 = 2;
+
 /// Stamp of a packet file: its size and modification time, enough to notice a re-ingested match.
 pub fn packet_stamp(path: &Path) -> String {
     match std::fs::metadata(path) {
@@ -323,7 +344,7 @@ pub fn packet_stamp(path: &Path) -> String {
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            format!("{}-{}", m.len(), secs)
+            format!("{}-{}-r{REPORT_REV}", m.len(), secs)
         }
         Err(_) => String::new(),
     }
@@ -514,7 +535,7 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
             }
         })
         .collect();
-    let goals = o.m.goals_timeline().iter().map(|(s, e)| (s.idx(), (e.t / 60.0) as f32, format!("{} {}", o.m.player_name(e.side, e.player), e.label_minute()))).collect();
+    let goals = o.m.goals_timeline().iter().map(|(s, e)| (s.idx(), (e.t / 60.0) as f32, format!("{}{} {}", o.m.player_name(e.side, e.player), if e.side != *s { " (own goal)" } else { "" }, e.label_minute()))).collect();
     let s = Summary {
         id: o.m.id.clone(),
         source: o.m.source.clone(),

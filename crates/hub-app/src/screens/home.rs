@@ -171,7 +171,7 @@ impl App {
             });
             return;
         };
-        let rows = cat.matches(LeagueFilter::All, "");
+        let rows = self.data.match_list(1, "");
         if rows.is_empty() {
             return;
         }
@@ -183,7 +183,7 @@ impl App {
             card_head(ui, "Latest results", "All matches", &mut all);
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut day = String::new();
-            for (l, m) in rows.iter().take(8) {
+            for (l, m) in rows.iter().take(8).map(|(l, m)| (&cat.leagues[*l], &cat.leagues[*l].matches[*m])) {
                 if m.date != day {
                     day = m.date.clone();
                     ui.add_space(6.0);
@@ -192,7 +192,7 @@ impl App {
                 }
                 let w = ui.available_width();
                 if self.match_row(ui, &l.slug, m, w) {
-                    open = Some((*m).clone());
+                    open = Some(m.clone());
                 }
             }
         });
@@ -268,8 +268,9 @@ impl App {
 
     /// Every match of the chosen leagues by day, newest first; only the lines in view are drawn.
     pub(super) fn match_days(&mut self, ui: &mut Ui) {
-        let (Some(f), Some(cat)) = (self.data.league_filter(), self.data.catalog.clone()) else { return self.remote_list(ui, None) };
-        let rows = cat.matches(f, &self.data.query);
+        let (Some(_), Some(cat)) = (self.data.league_filter(), self.data.catalog.clone()) else { return self.remote_list(ui, None) };
+        let list = self.data.match_list(self.data.league, &self.data.query);
+        let rows: Vec<_> = list.iter().map(|(l, m)| (&cat.leagues[*l], &cat.leagues[*l].matches[*m])).collect();
         let busy = self.data.task.lock().unwrap().running;
         ui.label(RichText::new(format!("{} {}, season {}{}", rows.len(), if rows.len() == 1 { "match" } else { "matches" }, cat.season, if busy { ", updating" } else { "" })).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(4.0);

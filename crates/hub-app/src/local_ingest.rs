@@ -100,9 +100,22 @@ pub fn status(root: &Path) -> Status {
 /// `status`, looked up at most every three seconds: it stats a dozen files, and the sidebar asks on every frame.
 pub fn status_soon(root: &Path) -> Status {
     static LAST: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Status)>> = std::sync::Mutex::new(None);
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::SeqCst;
     let mut g = LAST.lock().unwrap();
     match &*g {
-        Some((at, r, s)) if r == root && at.elapsed().as_secs_f32() < 3.0 => s.clone(),
+        Some((at, r, s)) if r == root => {
+            // older than three seconds: a worker looks again, the screen goes on with what it knows
+            if at.elapsed().as_secs_f32() >= 3.0 && !BUSY.swap(true, SeqCst) {
+                let root = root.to_path_buf();
+                std::thread::spawn(move || {
+                    let s = status(&root);
+                    *LAST.lock().unwrap() = Some((std::time::Instant::now(), root, s));
+                    BUSY.store(false, SeqCst);
+                });
+            }
+            s.clone()
+        }
         _ => {
             let s = status(root);
             *g = Some((std::time::Instant::now(), root.to_path_buf(), s.clone()));

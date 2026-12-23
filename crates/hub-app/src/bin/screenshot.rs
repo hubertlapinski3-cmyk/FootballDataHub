@@ -353,6 +353,11 @@ if pw.is_none() {
     h.app.data.league = 1;
     h.app.stack = vec![Screen::Home, Screen::Matches];
     h.shot(&o("15_matches_leagues.png"), 0.0);
+    h.app.open_search();
+    h.step(vec![]);
+    h.step(vec![egui::Event::Text("north".into())]);
+    h.shot(&o("30_search.png"), 0.0);
+    h.app.finder.open = false;
     h.app.data.league = 4; // Bundesliga (0 Saved, 1 All 5, then Top 5)
     h.app.stack = vec![Screen::Home, Screen::Matches];
     h.shot(&o("15b_matches_bundesliga.png"), 0.0);
@@ -559,6 +564,7 @@ if pw.is_none() {
     h.app.prefs.last_weekly = "2026-12-01".into();
     h.shot(&o("20c_home_weekly_done.png"), -5000.0);
     *h.app.data.task.lock().unwrap() = Default::default();
+    h.app.settings_tab = 1;
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("zz_top.png"), -9000.0);
     h.shot(&o("21_settings_league_data.png"), 1020.0);
@@ -602,6 +608,7 @@ if pw.is_none() {
     h.shot(&o("26_compare_season.png"), 0.0);
     h.shot(&o("26b_compare_season_boards.png"), 1100.0);
     h.app.compare.season_mode = false;
+    h.app.settings_tab = 1;
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("8_settings.png"), 0.0);
     h.app.stack = vec![Screen::Home, Screen::Matches];
@@ -613,6 +620,7 @@ if pw.is_none() {
     h.app.viewer.show_export = true;
     h.shot(&o("11_export_sheet.png"), 0.0);
     h.app.viewer.show_export = false;
+    h.app.settings_tab = 1;
     h.app.stack = vec![Screen::Home, Screen::Settings];
     h.shot(&o("12_settings_paste.png"), 0.0);
     // a running scrape job and a blocked-page error with Retry

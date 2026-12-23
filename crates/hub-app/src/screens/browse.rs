@@ -338,7 +338,7 @@ impl App {
                 self.open_saved(&ui.ctx().clone(), i);
             }
             if let Some(i) = del {
-                self.lib.delete(i);
+                self.relist(|lib| lib.delete(i));
                 self.raster.clear();
                 self.report_cache = None;
                 self.manifest_cache = None;
@@ -527,7 +527,7 @@ impl App {
         let e = self.lib.entries[m].clone();
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        dot8(ui, if side == 0 { series_a() } else { series_b() });
+                        dot8(ui, hex(&e.s.colours[side]));
                         ui.label(RichText::new(if side == 0 { e.s.home.clone() } else { e.s.away.clone() }).font(head(22.0)).color(TEXT_PRIMARY));
                     });
                     let mut ps: Vec<&library::PlayerMeta> = e.s.players.iter().filter(|p| p.side == side).collect();
@@ -1152,7 +1152,7 @@ impl App {
                             } else if wipe {
                                 self.confirm_delete = None;
                                 let _ = std::fs::remove_dir_all(&mdir);
-                                self.lib.reload();
+                                self.relist(|lib| lib.reload());
                                 self.raster.clear();
                                 self.report_cache = None;
                                 self.toast(ui.ctx(), "All built matches deleted");

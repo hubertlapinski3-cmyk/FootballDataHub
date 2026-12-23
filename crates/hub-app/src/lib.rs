@@ -180,7 +180,18 @@ pub struct CompareState {
     pub pl_right: Option<(usize, u64)>,
 }
 
+/// League data and match summaries read by a worker, ready to take over.
+struct Fresh {
+    dir: PathBuf,
+    data: data::SeasonData,
+    entries: Vec<std::sync::Arc<library::Entry>>,
+    say: bool,
+}
+
 pub struct App {
+    fresh: Option<std::sync::mpsc::Receiver<Fresh>>,
+    /// a text field had the keyboard in the last frame
+    typing: bool,
     pub root: PathBuf,
     pub lib: Library,
     pub prefs: Prefs,
@@ -225,6 +236,8 @@ pub struct App {
     pub hub_data: Option<(PathBuf, String, screens::HubSlot)>,
     pub hub_tab: screens::HubTab,
     hub_tab_t0: f64,
+    /// which pitch the overview of the hub shows on a computer: shots, goals, ways into the box
+    hub_pitch: u8,
     pub finder: screens::Finder,
     /// Settings: which of its three pages is open
     pub settings_tab: usize,
@@ -324,6 +337,9 @@ impl App {
             android: None,
             kb_shown: false,
             open_on_done: true,
+            fresh: None,
+            typing: false,
+            hub_pitch: 0,
             opening: None,
             build_error: None,
             report_cache: None,
@@ -410,52 +426,96 @@ impl App {
         crate::style::ease_out(t)
     }
 
-    /// Every couple of seconds, look for the catalog the nightly ingest rewrites: when it is newer than the
-    /// copy in memory, reload the data and the library so new matches appear without a restart.
+    /// Every couple of seconds, look for the catalog the nightly ingest rewrites: when it is newer than the copy
+    /// in memory, a worker reads the data and the library, and the screens change over when it is done.
     fn poll_nightly(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.fresh {
+            match rx.try_recv() {
+                Ok(f) => {
+                    self.fresh = None;
+                    self.take_fresh(ctx, f);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.fresh = None,
+                Err(_) => return,
+            }
+        }
         if self.now - self.last_data_poll < 2.0 {
             return;
         }
         self.last_data_poll = self.now;
-        self.watch_data_now(ctx);
+        if self.data.catalog_changed() {
+            self.load_fresh(ctx, true);
+        }
     }
 
-    /// Reload the data and the library when catalog.json changed on disk; false when nothing changed.
+    /// Reads the league data and the match library again on a worker thread.
+    pub(crate) fn load_fresh(&mut self, ctx: &egui::Context, say: bool) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (store, dir, ctx) = (self.data.store.clone(), self.lib.matches_dir(), ctx.clone());
+        self.fresh = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(Fresh { dir: store.dir.clone(), data: data::SeasonData::read(&store), entries: library::Library::read_dir(&dir), say });
+            ctx.request_repaint();
+        });
+    }
+
+    fn take_fresh(&mut self, ctx: &egui::Context, f: Fresh) {
+        // the source was switched while the worker read the other one
+        if f.dir != self.data.store.dir {
+            return;
+        }
+        self.data.take(f.data);
+        self.relist(|lib| lib.entries = f.entries);
+        if f.say {
+            let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
+            self.toast(ctx, &format!("League data updated: {total} matches"));
+        }
+        ctx.request_repaint();
+    }
+
+    /// Reload the data and the library at once when catalog.json changed on disk; false when nothing changed.
     pub fn watch_data_now(&mut self, ctx: &egui::Context) -> bool {
-        // the library is re-sorted on reload, so the open screen follows its match by id, not by index
-        let anchored = self.open_match_id();
-        if !self.data.poll_catalog() {
+        if !self.data.catalog_changed() {
             return false;
         }
-        self.lib.reload();
-        if let Some(id) = anchored {
-            if let Some(pos) = self.lib.entries.iter().position(|e| e.s.id == id) {
-                if let Some(top) = self.stack.last_mut() {
-                    match top {
-                        Screen::Hub(m) | Screen::Report(m) | Screen::Players(m) => *m = pos,
-                        Screen::Viewer { m, .. } | Screen::Player { m, .. } => *m = pos,
-                        _ => {}
-                    }
-                }
-            }
-        }
-        self.report_cache = None;
-        self.manifest_cache = None;
-        self.scenes.clear();
-        self.series_scenes.clear();
-        self.raster.clear();
-        let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
-        self.toast(ctx, &format!("New data from the nightly run: {total} league matches on the device"));
-        ctx.request_repaint();
+        let f = Fresh { dir: self.data.store.dir.clone(), data: data::SeasonData::read(&self.data.store), entries: library::Library::read_dir(&self.lib.matches_dir()), say: true };
+        self.take_fresh(ctx, f);
         true
     }
 
-    /// Match id of the screen on top, when it shows one library entry.
-    fn open_match_id(&self) -> Option<String> {
-        match self.stack.last() {
-            Some(Screen::Hub(m)) | Some(Screen::Report(m)) | Some(Screen::Players(m)) | Some(Screen::Viewer { m, .. }) | Some(Screen::Player { m, .. }) => self.lib.entries.get(*m).map(|e| e.s.id.clone()),
-            _ => None,
+    /// Changes the list of built matches and moves everything that points into it along: the open screens, the
+    /// comparison and the search hits name a match by its place in the list, and the list is sorted by build time.
+    pub(crate) fn relist(&mut self, change: impl FnOnce(&mut library::Library)) {
+        let ids: Vec<String> = self.lib.entries.iter().map(|e| e.s.id.clone()).collect();
+        change(&mut self.lib);
+        let place: std::collections::HashMap<&str, usize> = self.lib.entries.iter().enumerate().map(|(i, e)| (e.s.id.as_str(), i)).collect();
+        let to = |m: usize| ids.get(m).and_then(|id| place.get(id.as_str()).copied());
+        self.stack.retain_mut(|s| match s {
+            Screen::Hub(m) | Screen::Report(m) | Screen::Players(m) | Screen::Viewer { m, .. } | Screen::Player { m, .. } => match to(*m) {
+                Some(i) => {
+                    *m = i;
+                    true
+                }
+                None => false,
+            },
+            _ => true,
+        });
+        if self.stack.is_empty() {
+            self.stack.push(Screen::Home);
         }
+        let c = &mut self.compare;
+        for side in [&mut c.left, &mut c.right] {
+            *side = side.and_then(|(m, s)| to(m).map(|m| (m, s)));
+        }
+        for side in [&mut c.pl_left, &mut c.pl_right] {
+            *side = side.and_then(|(m, id)| if m == screens::SCOUT_KEY { Some((m, id)) } else { to(m).map(|m| (m, id)) });
+        }
+        if c.left.is_none() || c.right.is_none() {
+            c.ran = false;
+        }
+        self.finder.asked = None;
+        self.report_cache = None;
+        self.manifest_cache = None;
     }
 
     pub fn toast(&mut self, ctx: &egui::Context, msg: &str) {
@@ -540,19 +600,24 @@ impl App {
             self.tab(Screen::Fantasy);
         }
         // Ctrl or Cmd K finds anything; Ctrl or Cmd and a number opens that line of the menu
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) && self.prefs.onboarded {
+        // (AltGr counts as Ctrl and Alt on Windows, and types characters: anything with Alt is left alone)
+        let alt = ctx.input(|i| i.modifiers.alt);
+        if !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) && self.prefs.onboarded {
             if self.finder.open { self.finder.open = false } else { self.open_search() }
         }
         let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8];
         let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Settings];
-        if let Some(i) = keys.iter().position(|k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
+        if let Some(i) = keys.iter().position(|k| !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
             if self.prefs.onboarded && scr != menu[i] {
                 self.finder.open = false;
                 self.tab(menu[i].clone());
             }
         }
         // Android back button / desktop Escape
-        if !self.finder.open && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape) || i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft))) && self.stack.len() > 1 {
+        // Escape first leaves a text field or closes an open list; only then does it go back
+        let busy = self.typing || egui::Popup::is_any_open(&ctx);
+        self.typing = ctx.egui_wants_keyboard_input();
+        if !self.finder.open && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || (!busy && i.key_pressed(egui::Key::Escape)) || i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft))) && self.stack.len() > 1 {
             self.back();
         }
         // finished builds
@@ -561,18 +626,31 @@ impl App {
             (g.done.take(), g.error.take())
         };
         if let Some(id) = done {
-            self.lib.reload();
-            self.report_cache = None;
-            self.manifest_cache = None;
-            self.scenes.clear();
-            self.series_scenes.clear();
+            // pictures of an older build of the same match go
+            if self.lib.entries.iter().any(|e| e.s.id == id) {
+                self.raster.clear();
+                self.scenes.clear();
+                self.series_scenes.clear();
+            }
+            self.relist(|lib| lib.add(&id));
             self.build_error = None;
-            // indices changed after reload: rebuild the navigation stack
-            let base = if self.screen() == Screen::Onboarding { Screen::Onboarding } else { Screen::Home };
-            self.stack = vec![base];
-            if self.open_on_done {
-                if let Some(i) = self.lib.entries.iter().position(|e| e.s.id == id) {
+            // the match opens where its progress was being watched; anyone who went on to something else stays there
+            let waiting = match self.screen() {
+                Screen::Opening(x) => x == id,
+                Screen::Home | Screen::Matches | Screen::Onboarding => self.open_on_done && self.opening.is_none(),
+                _ => false,
+            };
+            self.stack.retain(|s| !matches!(s, Screen::Opening(_)));
+            if self.stack.is_empty() {
+                self.stack.push(Screen::Home);
+            }
+            if let Some(i) = self.lib.entries.iter().position(|e| e.s.id == id) {
+                if waiting {
                     self.push(Screen::Hub(i));
+                } else if self.open_on_done {
+                    let s = &self.lib.entries[i].s;
+                    let msg = format!("{} – {} is ready", s.home, s.away);
+                    self.toast(&ctx, &msg);
                 }
             }
             self.opening = None;

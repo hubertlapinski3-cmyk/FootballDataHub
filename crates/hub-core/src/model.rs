@@ -207,8 +207,17 @@ pub struct Event {
 }
 
 impl Event {
+    /// The minute as football counts it: the 47th of the first half is 45+2'.
     pub fn label_minute(&self) -> String {
-        format!("{}'", self.minute + 1)
+        let last = match self.period {
+            1 => 45,
+            2 => 90,
+            3 => 105,
+            4 => 120,
+            _ => u32::MAX,
+        };
+        let minute = self.minute + 1;
+        if minute > last { format!("{last}+{}'", minute - last) } else { format!("{minute}'") }
     }
     pub fn end(&self) -> (f64, f64) {
         (self.end_x.unwrap_or(self.x), self.end_y.unwrap_or(self.y))

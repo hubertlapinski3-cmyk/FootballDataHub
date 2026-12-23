@@ -191,6 +191,17 @@ pub fn series_a() -> Color32 {
 pub fn series_b() -> Color32 {
     if is_dark() { SERIES_B } else { LIGHT_SERIES_B }
 }
+thread_local! {
+    static SIDES: std::cell::Cell<[Color32; 2]> = const { std::cell::Cell::new([SERIES_A, SERIES_B]) };
+}
+/// The colours of the two sides of the match on screen: the shirts of the boards and of the 3D replay.
+/// Every match screen sets them before it draws, so a side has one colour from the header to the last chart.
+pub fn set_sides(c: [Color32; 2]) {
+    SIDES.with(|s| s.set(c));
+}
+pub fn side_col(side: usize) -> Color32 {
+    SIDES.with(|s| s.get()[side.min(1)])
+}
 /// Series by position: 0 = A (left), 1 = B (right), then C, D, E.
 pub fn series(i: usize) -> Color32 {
     match i {
