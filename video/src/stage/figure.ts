@@ -350,11 +350,11 @@ export class Figure {
     if (hs) {
       const tips = new THREE.Color(spec.hairTips ?? hairC);
       solid(this.head, sculpt(`hair${kind}${shape}${h}`, hs, H.min, H.max, H.fine ? h * 0.8 : h), {
-        key: `hair${spec.id}`,
+        key: `hair${spec.id}${kind}`,
         uniforms: { uC: { value: hairC }, uTips: { value: tips }, uSkin: { value: new THREE.Color(skin) } },
         pars: "uniform vec3 uC, uTips, uSkin;",
         // shaved sides let the skin through; dyed ends sit furthest from the scalp
-        surf: `alb = mix(uC, uTips, smoothstep(0.37, 0.39, length(vP - vec3(0.0, 0.02, 0.0)))); alb = mix(alb, uSkin, ${H.fade.toFixed(2)} * smoothstep(0.17, -0.02, vP.y)); alb *= 0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y); spec = 0.22; gloss = 16.0; rim = 1.0;`,
+        surf: `alb = mix(uC, uTips, smoothstep(0.355, 0.385, length(vP - vec3(0.0, 0.02, 0.0)))); alb = mix(alb, uSkin, ${H.fade.toFixed(2)} * smoothstep(0.17, -0.02, vP.y)); alb *= 0.82 + 0.3 * smoothstep(-0.1, 0.35, vP.y); spec = ${H.matt ? "0.045" : "0.2"}; gloss = ${H.matt ? "7.0" : "16.0"}; rim = ${H.matt ? "0.35" : "0.9"};`,
       }, { ink: true });
     }
     if (style === "full") solid(this.head, sculpt(`beard${shape}${h}`, beardSdf(shape), [-0.36, -0.42, -0.12], [0.36, 0.08, 0.34], h * 0.8), plain("#" + hairC.getHexString(), 0.14), { ink: true });

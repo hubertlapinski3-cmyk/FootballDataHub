@@ -27,14 +27,14 @@ export const headSdf = (face: string): SDF => {
   };
 };
 
-type Hair = { min: V; max: V; /** how much skin shows through at the sides, 0 to 1 */ fade: number; fine?: boolean };
+type Hair = { min: V; max: V; /** how much skin shows through at the sides, 0 to 1 */ fade: number; fine?: boolean; /** curls: every bump would catch the floodlights as a white dot */ matt?: boolean };
 const box = (r: number, down = -0.3): { min: V; max: V } => ({ min: [-r, down, -r], max: [r, r, r] });
 export const HAIRS: Record<string, Hair> = {
   none: { ...box(0.4), fade: 0 },
   short: { ...box(0.4), fade: 0 },
   side: { ...box(0.42), fade: 0 },
   sides: { ...box(0.4), fade: 0 },
-  curly: { ...box(0.42), fade: 0 },
+  curly: { ...box(0.42), fade: 0, matt: true },
   long: { ...box(0.42, -0.45), fade: 0 },
   bun: { ...box(0.42), fade: 0 },
   // cropped to the skin all round
@@ -44,13 +44,13 @@ export const HAIRS: Record<string, Hair> = {
   // fade with the front combed up
   quiff: { ...box(0.46), fade: 0.45 },
   // fade with a mop of curls that falls on the forehead
-  curltop: { ...box(0.48), fade: 0.7, fine: true },
-  afro: { ...box(0.56), fade: 0 },
+  curltop: { ...box(0.48), fade: 0.7, fine: true, matt: true },
+  afro: { ...box(0.56), fade: 0, matt: true },
   // big loose curls down to the shoulders
-  longcurly: { ...box(0.5, -0.5), fade: 0, fine: true },
+  longcurly: { ...box(0.5, -0.5), fade: 0, fine: true, matt: true },
   // short locs from the crown over a fade
-  locs: { ...box(0.52), fade: 0.7, fine: true },
-  cornrows: { ...box(0.38), fade: 0.25, fine: true },
+  locs: { ...box(0.52), fade: 0.7, fine: true, matt: true },
+  cornrows: { ...box(0.38), fade: 0.25, fine: true, matt: true },
   mohawk: { ...box(0.48), fade: 0.8 },
 };
 export const hairSdf = (kind: string, face: string): SDF | null => {
@@ -59,7 +59,8 @@ export const hairSdf = (kind: string, face: string): SDF | null => {
   // the hairline: above the brow in front, over the ears, down to the nape
   const line = (x: number, z: number, front: number, nape: number) => lerp(nape, front, smooth(-0.16, 0.17, z)) + (z > 0.05 ? Math.abs(x) * 0.12 : 0);
   const cap = (o: number, front: number, nape: number, k = 0.02): SDF => (x, y, z) => smax(skull(x, y, z) - o, line(x, z, front, nape) - y, k);
-  const curls = (x: number, y: number, z: number, f: number) => Math.sin(x * f) * Math.sin(y * f + 1) * Math.sin(z * f + 2);
+  const curls = (x: number, y: number, z: number, f: number) =>
+    Math.sin(x * f + Math.sin(y * 13 + z * 9) * 1.3) * Math.sin(y * f + 1 + Math.sin(z * 11 - x * 8) * 1.3) * Math.sin(z * f + 2 + Math.sin(x * 12) * 1.3);
   const grooves = (x: number, z: number) => Math.sin(x * 46 + z * 14) * 0.005;
   if (kind === "none") return null;
   if (kind === "curly") return (x, y, z) => smax(shell(0.062)(x, y - 0.02, z) - curls(x, y, z, 41) * 0.022, line(x, z, 0.135, -0.13) - y, 0.03);
