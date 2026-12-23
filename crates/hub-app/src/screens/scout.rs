@@ -596,7 +596,7 @@ impl App {
                         for (k, (head_label, _)) in COLUMNS.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, 40.0), Sense::click());
                             let on = self.data.s_sort == k;
-                            let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
+                            let arrow = if on { if self.data.s_desc { crate::icon::CARET_DOWN } else { crate::icon::CARET_UP } } else { "" };
                             ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{head_label}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
                             if on {
                                 // the signature tick marks what is current: here, the column the table is sorted by
@@ -745,7 +745,7 @@ impl App {
                 let cell = egui::Rect::from_min_size(egui::pos2(x, hr.top()), Vec2::new(w, head_h));
                 let resp = ui.interact(cell, ui.scope_id().with(("sort", j)), Sense::click());
                 let on = self.data.s_sort == j;
-                let arrow = if on { if self.data.s_desc { " ▼" } else { " ▲" } } else { "" };
+                let arrow = if on { if self.data.s_desc { crate::icon::CARET_DOWN } else { crate::icon::CARET_UP } } else { "" };
                 ui.painter().text(egui::pos2(x + w - 8.0, hr.center().y), egui::Align2::RIGHT_CENTER, format!("{label}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
                 if resp.clicked() {
                     sort_to = Some(j);

@@ -7,6 +7,7 @@ pub mod portrait_fetch;
 pub mod recap_video;
 pub mod data;
 pub mod history_fetch;
+pub mod icon;
 pub mod layout;
 pub mod library;
 pub mod local_ingest;

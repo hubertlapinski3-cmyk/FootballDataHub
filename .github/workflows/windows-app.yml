@@ -1,0 +1,56 @@
+name: windows-app
+# Tests Data Hub on Windows, opens the real window there, and packs DataHub-Windows.zip (datahub.exe with everything
+# it runs beside it). Download it from the run's page under Artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["app-polish", "datahub-*"]
+    paths-ignore: ["data/**", "**.md"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p hub-app --bin datahub --bin screenshot --example live -p hub-core --bin matchhub
+      - name: Pack
+        run: .\scripts\build_windows.ps1 -NoBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DataHub-Windows
+          path: dist\DataHub
+      - name: Screens
+        run: |
+          $env:SHOT_PRESET = "win1440"
+          New-Item -ItemType Directory -Force out\shots, out\data | Out-Null
+          .\target\release\screenshot.exe out\data out\shots
+      - name: The real window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # the machine has no graphics card: Mesa draws OpenGL on the processor
+        run: |
+          gh release download -R pal1000/mesa-dist-win -p "mesa3d-*-release-msvc.7z" -O mesa.7z
+          7z x mesa.7z -omesa | Out-Null
+          Copy-Item mesa\x64\*.dll target\release\examples\
+          $env:GALLIUM_DRIVER = "llvmpipe"
+          .\target\release\examples\live.exe out\data out\shots 0:stand:0.2 0:goal:1.5 1:ball:-0.4
+          if ($LASTEXITCODE -ne 0) { throw "the window did not open" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screens
+          path: out\shots
+      - name: Tests
+        if: always()
+        run: cargo test --release --workspace --locked --no-fail-fast

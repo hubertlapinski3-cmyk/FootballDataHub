@@ -521,7 +521,7 @@ impl App {
             for (name, cw, key) in &cols {
                 let cell = Rect::from_min_size(egui::pos2(x, hr.top()), Vec2::new(*cw, hr.height()));
                 let on = key.map(|k| k == self.fantasy.sort).unwrap_or(false);
-                let arrow = if on { if self.fantasy.desc { " ▼" } else { " ▲" } } else { "" };
+                let arrow = if on { if self.fantasy.desc { crate::icon::CARET_DOWN } else { crate::icon::CARET_UP } } else { "" };
                 let right = *name != "Player" && *name != "Next 3" && *name != "Start";
                 let (pos, al) = if right { (egui::pos2(cell.right() - 8.0, cell.center().y), egui::Align2::RIGHT_CENTER) } else { (egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER) };
                 ui.painter().text(pos, al, format!("{name}{arrow}"), semi(12.0), if on { TEXT_PRIMARY } else { TEXT_SECONDARY });
@@ -1090,7 +1090,7 @@ impl App {
                         }
                     }
                 });
-                ui.label(RichText::new("→").font(body(13.0)).color(sub()));
+                ui.label(RichText::new(crate::icon::ARROW_RIGHT).font(body(13.0)).color(sub()));
                 egui::ComboBox::from_id_salt("sandbox_in").selected_text(in_text).width(150.0).show_ui(ui, |ui| {
                     for p in &pool {
                         if ui.selectable_label(self.fantasy.swap_in == Some(p.id), format!("{} {} {:.1}M", p.pos.label(), name(p.id), p.price)).clicked() {

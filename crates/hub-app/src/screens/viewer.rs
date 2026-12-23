@@ -90,13 +90,13 @@ impl App {
                     let icon_btn = |ui: &mut Ui, kind: &str, on: bool| -> bool {
                         let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
                         let c = if resp.is_pointer_button_down_on() { TEXT_PRIMARY } else if on { accent() } else { TEXT_SECONDARY };
-                        crate::screens::browse::draw_icon_col(ui, Rect::from_center_size(r.center(), Vec2::splat(24.0)), kind, c);
+                        crate::icon::paint(ui.painter(), r.center(), kind, 24.0, on, c);
                         resp.clicked()
                     };
                     // the panel is off until asked for: on a computer Info docks the inspector, on a phone it
                     // opens the sheet over the board
                     let info_on = if docked { self.viewer.show_inspector } else { self.viewer.show_manifest };
-                    if icon_btn(ui, "info", info_on) {
+                    if icon_btn(ui, crate::icon::INFO, info_on) {
                         if docked {
                             self.viewer.show_inspector = !self.viewer.show_inspector;
                         } else {
@@ -104,7 +104,7 @@ impl App {
                         }
                     }
                     ui.add_space(8.0);
-                    if icon_btn(ui, "share", false) {
+                    if icon_btn(ui, crate::icon::EXPORT, false) {
                         self.viewer.show_export = true;
                     }
                 });

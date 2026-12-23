@@ -353,8 +353,14 @@ pub fn install_fonts(ctx: &egui::Context) {
     add(&mut fonts, "Text Medium", include_bytes!("../assets/fonts/DataHubText-Medium.ttf"));
     add(&mut fonts, "Text SemiBold", include_bytes!("../assets/fonts/DataHubText-SemiBold.ttf"));
     add(&mut fonts, "Text Bold", include_bytes!("../assets/fonts/DataHubText-Bold.ttf"));
+    add(&mut fonts, "Phosphor Bold", include_bytes!("../assets/fonts/PhosphorHub-Bold.ttf"));
+    add(&mut fonts, "Phosphor Fill", include_bytes!("../assets/fonts/PhosphorHub-Fill.ttf"));
+    fonts.families.insert(FontFamily::Name(crate::icon::BOLD.into()), vec!["Phosphor Bold".into()]);
+    fonts.families.insert(FontFamily::Name(crate::icon::FILL.into()), vec!["Phosphor Fill".into()]);
+    // an icon can also stand inside a line of text (sort arrows, trends); Phosphor comes before Inter, whose own
+    // private glyphs sit on the same code points
     let fb: Vec<String> = ["egui-icons", "NotoEmoji-Regular", "emoji-icon-font"].iter().filter(|k| fonts.font_data.contains_key(**k)).map(|s| s.to_string()).collect();
-    let fam = |v: &[&str]| v.iter().map(|s| s.to_string()).chain(fb.clone()).collect::<Vec<String>>();
+    let fam = |v: &[&str]| std::iter::once(v[0]).chain(["Phosphor Fill"]).chain(v[1..].iter().copied()).map(|s| s.to_string()).chain(fb.clone()).collect::<Vec<String>>();
     fonts.families.insert(FontFamily::Name(DISPLAY.into()), fam(&["Data Hub Display Bold", "Text SemiBold"]));
     fonts.families.insert(FontFamily::Name("figures".into()), fam(&["Text Bold"]));
     fonts.families.insert(FontFamily::Name("bold".into()), fam(&["Text SemiBold", "Inter SemiBold"]));
@@ -367,7 +373,8 @@ pub fn install_fonts(ctx: &egui::Context) {
     let prop = fonts.families.entry(FontFamily::Proportional).or_default();
     prop.insert(0, "Text Regular".into());
     // symbols the cut-down text face lacks (▲ ▼ ■) fall back to Inter before the emoji fonts
-    prop.insert(1, "Inter Regular".into());
+    prop.insert(1, "Phosphor Fill".into());
+    prop.insert(2, "Inter Regular".into());
     ctx.set_fonts(fonts);
 }
 
@@ -686,16 +693,13 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
 pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
     let k = r.center();
-    let st = Stroke::new(2.0, c);
     let p = ui.painter();
     let t = hover(ui, &resp);
     p.circle_filled(k, 22.0, quiet_fill(t, resp.is_pointer_button_down_on()));
     p.circle_stroke(k, 21.5, Stroke::new(1.0, blend(ACCENT, BORDER_SUBTLE, (t * 100.0) as u32)));
     // the arrow leans the way it goes
     let k = k - Vec2::new(2.0 * t, 0.0);
-    p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x + 9.0, k.y)], st);
-    p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
-    p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y + 7.0)], st);
+    crate::icon::paint(p, k, crate::icon::ARROW_LEFT, 22.0, false, c);
     if resp.has_focus() {
         p.circle_stroke(k, 22.0, Stroke::new(2.0, accent()));
     }

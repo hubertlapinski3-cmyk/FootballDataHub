@@ -219,7 +219,7 @@ impl App {
                                     let name = tables::COLUMNS[k];
                                     let (r, resp) = ui.allocate_exact_size(Vec2::new(col_w, 40.0), Sense::click());
                                     let on = self.data.t_sort == k;
-                                    let arrow = if on { if self.data.t_desc { " ▼" } else { " ▲" } } else { "" };
+                                    let arrow = if on { if self.data.t_desc { crate::icon::CARET_DOWN } else { crate::icon::CARET_UP } } else { "" };
                                     ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{name}{arrow}"), semi(12.0), if on { ACCENT } else { TEXT_SECONDARY });
                                     if on {
                                         ui.painter().rect_filled(Rect::from_min_size(egui::pos2(r.right() - 24.0, r.bottom() - 2.0), Vec2::new(16.0, 2.0)), 1.0, ACCENT);

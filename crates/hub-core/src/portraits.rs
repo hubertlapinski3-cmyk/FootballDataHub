@@ -511,7 +511,7 @@ fn cutout(dir: &Path, w: &Wanted, site: &mut Site, today: &str) -> Result<Option
             Err(stop) => return Err(stop),
         };
         let Ok(img) = image::load_from_memory(&bytes) else { continue };
-        let Some(cut) = head_and_shoulders(&on_grey(&img.to_rgba8())) else { continue };
+        let Some(cut) = head_and_shoulders(&img.to_rgba8()) else { continue };
         let mut p = Portrait { name: w.name.clone(), matched: Some(how.into()), confidence: sure, fetched: today.into(), ..Default::default() };
         p.tm = entities().player_by_whoscored(w.id).filter(|_| here).and_then(|p| p.transfermarkt.first().copied());
         if save(dir, w.id, &cut, &mut p) {
@@ -522,12 +522,15 @@ fn cutout(dir: &Path, w: &Wanted, site: &mut Site, today: &str) -> Result<Option
     Ok(None)
 }
 
+/// The pale grey behind a cut-out.
+const GROUND: [u8; 3] = [221, 225, 228];
+
 /// A cut-out on the pale grey portraits usually have behind them.
 fn on_grey(img: &image::RgbaImage) -> image::RgbImage {
     image::RgbImage::from_fn(img.width(), img.height(), |x, y| {
         let p = img.get_pixel(x, y).0;
         let a = p[3] as u32;
-        image::Rgb([(p[0], 221), (p[1], 225), (p[2], 228)].map(|(c, g)| ((c as u32 * a + g * (255 - a)) / 255) as u8))
+        image::Rgb([0, 1, 2].map(|i| (p[i], GROUND[i] as u32)).map(|(c, g)| ((c as u32 * a + g * (255 - a)) / 255) as u8))
     })
 }
 
@@ -622,7 +625,7 @@ fn free(dir: &Path, players: &mut [(&Wanted, Portrait)], site: &mut Site) -> Res
                 Err(Stop::Failed) => continue,
                 Err(stop) => return Err(stop),
             };
-            let Some(cut) = image::load_from_memory(&bytes).ok().and_then(|i| head_and_shoulders(&i.to_rgb8())) else { continue };
+            let Some(cut) = image::load_from_memory(&bytes).ok().and_then(|i| head_and_shoulders(&i.to_rgba8())) else { continue };
             if save(dir, w.id, &cut, p) {
                 p.image = Some(url.to_string());
                 p.source = info["descriptionurl"].as_str().map(String::from);
@@ -647,21 +650,68 @@ fn faces(img: &image::RgbImage) -> Vec<[f32; 4]> {
     v
 }
 
-/// Cuts a photograph to the frame of a portrait, 139 by 181, around its one clear face. None when there is no
-/// face, or a second one nearly as large: then nobody can say whose picture it is.
-fn head_and_shoulders(img: &image::RgbImage) -> Option<image::RgbImage> {
-    let v = faces(img);
+/// Cuts a photograph to the frame of a portrait, 139 by 181, around its one clear face, with the whole head in it:
+/// air above the hair and beside it, and the chin inside the square under the top edge, which is what the round marks
+/// show. None when there is no such face or the photograph itself ends in the hair.
+fn head_and_shoulders(img: &image::RgbaImage) -> Option<image::RgbImage> {
+    let flat = on_grey(img);
+    let v = faces(&flat);
     let f = v.first()?;
     if v.get(1).is_some_and(|s| s[2] > 0.7 * f[2]) {
         return None;
     }
     let (iw, ih) = (img.width() as f32, img.height() as f32);
-    let w = (f[2] * 2.15).min(iw).min(ih * 139.0 / 181.0);
-    let h = w * 181.0 / 139.0;
-    let x = (f[0] + f[2] / 2.0 - w / 2.0).clamp(0.0, iw - w);
-    let y = (f[1] + f[3] / 2.0 - h * 0.47).clamp(0.0, ih - h);
-    let cut = image::imageops::crop_imm(img, x as u32, y as u32, w as u32, h as u32).to_image();
+    let cx = f[0] + f[2] / 2.0;
+    let chin = f[1] + 1.1 * f[3];
+    // a cut-out says where its hair ends; in a photograph a usual head has to do
+    let clear = img.pixels().any(|p| p[3] < 32);
+    let (top, half) = if clear { hair_edges(img, f) } else { (f[1] - 0.42 * f[3], 0.78 * f[2]) };
+    if !clear && (top < 0.0 || cx - half < 0.0 || cx + half > iw) {
+        return None;
+    }
+    let mut w = (2.15 * f[2]).max((chin - top) / 0.78).max(2.0 * half / 0.9);
+    let tall = 181.0 / 139.0;
+    if !clear {
+        w = w.min(iw).min(ih / tall);
+    }
+    let h = w * tall;
+    let (mut x, mut y) = (cx - w / 2.0, top - 0.09 * w);
+    if !clear {
+        (x, y) = (x.clamp(0.0, iw - w), y.clamp(0.0, ih - h));
+    }
+    // round a cut-out there is as much ground as the frame needs
+    let ground = image::Rgb(GROUND);
+    let cut = image::RgbImage::from_fn(w as u32, h as u32, |i, j| {
+        let (u, v) = (x.round() as i64 + i as i64, y.round() as i64 + j as i64);
+        if u >= 0 && v >= 0 && (u as u32) < flat.width() && (v as u32) < flat.height() { *flat.get_pixel(u as u32, v as u32) } else { ground }
+    });
     Some(if cut.width() > 278 { image::imageops::resize(&cut, 278, 362, image::imageops::FilterType::Lanczos3) } else { cut })
+}
+
+/// The top of the hair in a cut-out, and how far the head reaches sideways from the middle of its face `f`.
+fn hair_edges(img: &image::RgbaImage, f: &[f32; 4]) -> (f32, f32) {
+    let there = |x: f32, y: f32| x >= 0.0 && y >= 0.0 && x < img.width() as f32 && y < img.height() as f32 && img.get_pixel(x as u32, y as u32)[3] > 96;
+    let cx = f[0] + f[2] / 2.0;
+    let (from, to) = (cx - 0.9 * f[2], cx + 0.9 * f[2]);
+    // upwards while the row still has some of the head in it: a raised hand above is not joined on
+    let mut top = f[1];
+    while top >= 1.0 && (from as i32..to as i32).filter(|x| there(*x as f32, top - 1.0)).count() as f32 > 0.02 * f[2] {
+        top -= 1.0;
+    }
+    // sideways from the middle to the first gap, above the shoulders
+    let mut half = 0.5 * f[2];
+    let mut y = top;
+    while y < f[1] + 0.75 * f[3] {
+        for way in [-1.0, 1.0] {
+            let mut d = 0.0;
+            while d < 1.6 * f[2] && there(cx + way * d, y) {
+                d += 1.0;
+            }
+            half = half.max(d);
+        }
+        y += 2.0;
+    }
+    (top, half)
 }
 
 fn one(dir: &Path, w: &Wanted, squad: &HashMap<u64, Member>, site: &mut Site, today: &str) -> Result<Portrait, Stop> {
@@ -797,14 +847,13 @@ fn read_look(img: &image::RgbImage, f: [f32; 4]) -> Option<Look> {
         Some(_) if volume > 0.42 || long => "full",
         _ => "short",
     };
-    // jaw and chin against the cheeks
-    let mut jaw: Vec<f32> = [([0.4, 0.6], [1.0, 1.08]), ([0.4, 0.6], [1.1, 1.18]), ([0.16, 0.28], [0.9, 1.0]), ([0.72, 0.84], [0.9, 1.0])].into_iter().filter_map(|(u, v)| patch(img, f, u, v)).map(lum).collect();
-    jaw.sort_by(f32::total_cmp);
-    // the middle of them: one side in shadow, or the shadow under the chin, is no beard
-    let shade = if jaw.len() == 4 { 1.0 - (jaw[1] + jaw[2]) / 2.0 / lum(skin) } else { 0.0 };
+    // the chin and the jaw on both sides of it against the cheeks, all three together: one of them in the light on a
+    // beard, or in the shadow without one, does not decide it
+    let jaw: Vec<f32> = [([0.4, 0.6], [1.0, 1.08]), ([0.25, 0.35], [0.98, 1.08]), ([0.65, 0.75], [0.98, 1.08])].into_iter().filter_map(|(u, v)| patch(img, f, u, v)).map(|c| lum(c) / lum(skin)).collect();
+    let beard = if jaw.len() == 3 { ((0.77 - jaw.iter().sum::<f32>() / 3.0) / 0.24).clamp(0.0, 1.0) } else { 0.0 };
     let hair = hair.unwrap_or([skin[0] * 0.4, skin[1] * 0.36, skin[2] * 0.33]);
     let hex = |c: [f32; 3]| format!("#{:02x}{:02x}{:02x}", c[0] as u8, c[1] as u8, c[2] as u8);
-    Some(Look { skin: hex(skin), hair: hex(hair), cut: cut.into(), beard: ((shade - 0.2) / 0.35).clamp(0.0, 1.0), long, volume })
+    Some(Look { skin: hex(skin), hair: hex(hair), cut: cut.into(), beard, long, volume })
 }
 
 #[cfg(test)]
@@ -988,7 +1037,33 @@ mod tests {
         assert!(read_look(&face(110, true), BOX).unwrap().beard > 0.9);
         assert!(read_look(&image::RgbImage::from_pixel(278, 362, image::Rgb([40, 90, 200])), BOX).is_none(), "a blue wall is no face");
         let photo = image::load_from_memory(PHOTO).unwrap().to_rgb8();
-        assert!(head_and_shoulders(&photo).is_some() && look(&photo).is_some());
-        assert!(head_and_shoulders(&image::RgbImage::from_pixel(400, 400, image::Rgb([90, 90, 90]))).is_none());
+        assert!(head_and_shoulders(&image::DynamicImage::ImageRgb8(photo.clone()).to_rgba8()).is_some() && look(&photo).is_some());
+        assert!(head_and_shoulders(&image::RgbaImage::from_pixel(400, 400, image::Rgba([90, 90, 90, 255]))).is_none());
+    }
+
+    #[test]
+    fn a_portrait_holds_the_whole_head() {
+        // a cut-out whose hair touches the top edge of its own file, as they come
+        let photo = image::load_from_memory(PHOTO).unwrap().to_rgba8();
+        let f = faces(&on_grey(&photo))[0];
+        let (cx, cy, rx, ry) = (f[0] + f[2] / 2.0, f[1] + 0.35 * f[3], 0.95 * f[2], 0.85 * f[3]);
+        let mut head = photo.clone();
+        for (x, y, p) in head.enumerate_pixels_mut() {
+            let (dx, dy) = ((x as f32 - cx) / rx, (y as f32 - cy) / ry);
+            if dx * dx + dy * dy > 1.0 && (y as f32) < cy + 0.75 * f[3] {
+                p[3] = 0;
+            }
+        }
+        let top = head.rows().position(|mut r| r.any(|p| p[3] > 0)).unwrap() as u32;
+        let head = image::imageops::crop_imm(&head, 0, top, head.width(), head.height() - top).to_image();
+        let cut = head_and_shoulders(&head).unwrap();
+        let ground = |x: u32, y: u32| cut.get_pixel(x, y).0 == GROUND;
+        assert!((0..cut.width()).all(|x| ground(x, 0) && ground(x, cut.height() / 20)), "air above the hair");
+        assert!((0..cut.height() / 3).all(|y| ground(0, y) && ground(cut.width() - 1, y)), "and beside it");
+        let g = faces(&cut)[0];
+        assert!(g[1] + 1.05 * g[3] < cut.width() as f32 * 0.95, "the chin is in the square the round marks show");
+        // a photograph that ends in the hair is not used
+        let low = image::imageops::crop_imm(&photo, 0, (f[1] + 0.1 * f[3]) as u32, photo.width(), photo.height() - (f[1] + 0.1 * f[3]) as u32).to_image();
+        assert!(head_and_shoulders(&low).is_none());
     }
 }

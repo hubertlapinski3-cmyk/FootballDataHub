@@ -479,9 +479,7 @@ pub(super) fn card_head(ui: &mut Ui, title: &str, link: &str, hit: &mut bool) {
             let t = hover(ui, &resp);
             let col = mix(ACCENT, TEXT_SECONDARY, (t * 100.0) as u32);
             ui.painter().galley_with_override_text_color(egui::pos2(r.left(), r.center().y - g.size().y / 2.0), g, col);
-            let c = egui::pos2(r.right() - 4.0 + 2.0 * t, r.center().y);
-            ui.painter().line_segment([c + Vec2::new(-4.0, -4.0), c], Stroke::new(1.5, col));
-            ui.painter().line_segment([c + Vec2::new(-4.0, 4.0), c], Stroke::new(1.5, col));
+            crate::icon::paint(ui.painter(), egui::pos2(r.right() - 5.0 + 2.0 * t, r.center().y), crate::icon::CARET_RIGHT, 12.0, false, col);
             if resp.clicked() {
                 *hit = true;
             }
@@ -491,8 +489,7 @@ pub(super) fn card_head(ui: &mut Ui, title: &str, link: &str, hit: &mut bool) {
 
 /// A magnifying glass.
 pub(super) fn lens(p: &egui::Painter, c: egui::Pos2, col: egui::Color32) {
-    p.circle_stroke(c - Vec2::new(1.5, 1.5), 5.5, Stroke::new(1.8, col));
-    p.line_segment([c + Vec2::new(2.6, 2.6), c + Vec2::new(6.5, 6.5)], Stroke::new(1.8, col));
+    crate::icon::paint(p, c, crate::icon::MAGNIFYING_GLASS, 18.0, false, col);
 }
 
 /// "Today", "Yesterday", else "Saturday 29 November"; the year only when it is not the current season's.

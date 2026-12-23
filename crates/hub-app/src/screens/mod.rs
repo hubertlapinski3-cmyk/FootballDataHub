@@ -23,6 +23,7 @@ pub use viewer::{reveal_command, reveal_in_file_manager, ExportKind};
 
 use std::sync::Arc;
 use crate::library::{self, Entry};
+use crate::icon;
 use crate::style::{self, *};
 use crate::{App, Screen};
 use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2};
@@ -181,7 +182,7 @@ impl App {
             Screen::Compare => 6,
             Screen::Settings => 7,
         };
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("BVB", "shield", Screen::Bvb), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Scout", icon::BINOCULARS, Screen::Scout), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Settings", icon::GEAR_SIX, Screen::Settings)];
         // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
         let mut y = rect.top() + 88.0;
         // the lime pill glides to the row that was chosen
@@ -200,7 +201,7 @@ impl App {
                 ui.painter().rect_filled(r, r.height() / 2.0, alpha(BG_CONTROL, (t * 255.0) as u8));
             }
             let c = if active { ON_PRIMARY } else { idle };
-            crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
+            icon::paint(ui.painter(), egui::pos2(r.left() + 25.0, r.center().y), icon, 20.0, active, c);
             let label_col = if active { ON_PRIMARY } else { ink };
             ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, label_col);
             if resp.clicked() && i != section {
@@ -247,7 +248,7 @@ impl App {
         let p = ui.painter();
         p.rect_filled(pill, pill.height() / 2.0, BG_CONTROL);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-        let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("BVB", "shield", Screen::Bvb), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
+        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Settings", icon::GEAR_SIX, Screen::Settings)];
         // the active destination is wider than the rest, so its lime segment is an elongated pill
         let units: f32 = items.iter().map(|(_, _, t)| if cur == t { 1.55 } else { 1.0 }).sum();
         let unit = pill.width() / units;
@@ -267,8 +268,7 @@ impl App {
             }
             let c = if active { ON_PRIMARY } else { TEXT_SECONDARY };
             let cy = r.center().y - 9.0;
-            let ir = egui::Rect::from_center_size(egui::pos2(r.center().x, cy), Vec2::splat(22.0));
-            crate::screens::browse::draw_icon_col(ui, ir, icon, c);
+            icon::paint(ui.painter(), egui::pos2(r.center().x, cy), icon, 23.0, active, c);
             ui.painter().text(egui::pos2(r.center().x, r.bottom() - 15.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 460.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
             if resp.clicked() && !active {
                 self.tab(target.clone());
@@ -879,11 +879,10 @@ pub fn avatar_disc(p: &egui::Painter, c: egui::Pos2, r: f32, name: &str, face: O
         p.text(c, egui::Align2::CENTER_CENTER, ini.to_uppercase(), semi(r * 0.67), col.gamma_multiply(1.0 - shown));
     }
     if let Some((t, a)) = face {
-        // portraits are upright: the square under the top edge holds the head
+        // portraits are upright, and the square under their top edge holds the whole head
         let [w, h] = t.size();
         let k = (w as f32 / h.max(1) as f32).min(1.0);
-        let top = (1.0 - k) * 0.25;
-        let uv = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + k));
+        let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, k));
         let sq = egui::Rect::from_center_size(c, Vec2::splat(r * 2.0));
         p.add(egui::epaint::RectShape::filled(sq, r, NO_TINT.gamma_multiply(*a)).with_texture(t.id(), uv));
     }

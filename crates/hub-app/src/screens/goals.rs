@@ -268,7 +268,7 @@ impl App {
         if !self.goal_play.playing && t <= 0.0 {
             let c = r.center();
             p.circle_filled(c, 34.0, alpha(BG_BASE, 190));
-            triangle(p, c + Vec2::new(3.0, 0.0), 14.0, TEXT_PRIMARY);
+            crate::icon::paint(p, c + Vec2::new(1.5, 0.0), crate::icon::PLAY, 30.0, true, TEXT_PRIMARY);
         }
     }
 
@@ -282,13 +282,7 @@ impl App {
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if g.playing { "Pause" } else { "Play" }));
             let t = hover(ui, &resp);
             ui.painter().circle_filled(r.center(), 21.0, mix(ACCENT_HOVER, ACCENT, (t * 100.0) as u32));
-            if g.playing {
-                for x in [-5.0, 5.0] {
-                    ui.painter().rect_filled(Rect::from_center_size(r.center() + Vec2::new(x, 0.0), Vec2::new(4.5, 15.0)), 1.5, ON_PRIMARY);
-                }
-            } else {
-                triangle(ui.painter(), r.center() + Vec2::new(2.0, 0.0), 9.0, ON_PRIMARY);
-            }
+            crate::icon::paint(ui.painter(), r.center(), if g.playing { crate::icon::PAUSE } else { crate::icon::PLAY }, 21.0, true, ON_PRIMARY);
             if resp.clicked() {
                 if ended {
                     g.t = 0.0;
@@ -401,10 +395,6 @@ fn sentence_case(s: &str) -> String {
     let l = s.to_lowercase();
     let mut c = l.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
-}
-
-fn triangle(p: &egui::Painter, c: Pos2, k: f32, col: Color32) {
-    p.add(egui::Shape::convex_polygon(vec![c + Vec2::new(-k * 0.7, -k), c + Vec2::new(k, 0.0), c + Vec2::new(-k * 0.7, k)], col, Stroke::NONE));
 }
 
 /// The attacking half (or the whole pitch when the move began deep) turned so the picture fills the card.
