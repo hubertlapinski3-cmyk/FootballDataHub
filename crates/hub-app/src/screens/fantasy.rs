@@ -483,7 +483,8 @@ impl App {
                     let nw = right - pw - 12.0 - x;
                     let tag = format!("Star pick {} · {}", rank + 1, p.pos.label());
                     q.galley(egui::pos2(x, r.top() + 20.0), one_line(ui, &tag, semi(12.0), quiet, nw), quiet);
-                    q.galley(egui::pos2(x, r.top() + 36.0), one_line(ui, &p.name, head(20.0), ink, nw), ink);
+                    let whole = q.layout_no_wrap(p.name.clone(), head(20.0), ink).size().x <= nw;
+                    q.galley(egui::pos2(x, r.top() + 36.0), one_line(ui, if whole { &p.name } else { &p.short }, head(20.0), ink, nw), ink);
                     q.galley(egui::pos2(x, r.top() + 66.0), one_line(ui, &p.team, body(12.5), quiet, nw), quiet);
                     let mut nx = r.left() + 20.0;
                     for n in next.iter().take(3) {
