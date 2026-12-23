@@ -12,6 +12,8 @@ export const Stage: React.FC<{ input: RecapInput; T: number; frame: number; onIn
   const show = React.useRef<Show | null>(null);
   const { width, height } = useVideoConfig();
   React.useLayoutEffect(() => {
+    // the sound of a video is rendered on its own, without drawing (tools/render.mjs)
+    if (process.env.REMOTION_SOUND_ONLY) return;
     const h = delayRender(`stage frame ${frame}`);
     if (!show.current) show.current = make ? make(ref.current!, width, height, input) : new Show(ref.current!, width, height, input);
     const s = show.current.draw(T, frame);

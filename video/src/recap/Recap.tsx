@@ -16,7 +16,7 @@ import type { Info } from "../stage/Stage";
 import { playerOf, shortName } from "./cast";
 import { cuesOf } from "./cues.mjs";
 import { useFmt } from "./format";
-import { EndCard, HookTitle, LIME, NameTag, Reconstructed, ReplayMark, Scorebug, Shout, Story, Wipe } from "./Overlays";
+import { EndCard, HookTitle, NameTag, Reconstructed, ReplayMark, Scorebug, Shout, Story } from "./Overlays";
 import { FPS, buildTimeline, estimateWords, finishOf, goalTime, scoreAt } from "./plan.mjs";
 import type { KeyAction, RecapInput } from "./types";
 
@@ -53,17 +53,6 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
     const d = T - goalTime(tl, input, k);
     return d >= 0 && d < 0.6 ? Math.sin((d / 0.6) * Math.PI) : 0;
   }));
-  // wipes sit on every cut except the fall from the board to the grass
-  let wx = 2, wc: [string, string] = [LIME, "#fff"];
-  tl.segments.forEach((s, i) => {
-    if (i === 0 || s.kind === "finish") return;
-    const x = (T - s.start) / 0.24;
-    if (Math.abs(x) < 1) {
-      wx = x;
-      const k = input.recap.key_actions.find((q) => q.id === (s.action ?? tl.segments[i - 1].action));
-      if (k) wc = [m[k.side].kit.shirt, "#fff"];
-    }
-  });
   if (!fonts) return <AbsoluteFill style={{ background: "#000" }} />;
   const tag = info && info.frame === f ? info.tag : null;
   const shotText = fin?.own ? "Into his own net" : fin?.penalty ? `Penalty, ${fin.foot} foot` : fin ? `${fin.header ? "Header" : fin.foot === "left" ? "Left foot" : "Right foot"}, ${Math.round(Math.hypot(105 - fin.S[0], 34 - fin.S[1]))} metres out` : "";
@@ -94,7 +83,6 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
       {seg.kind === "end" ? <EndCard fmt={fmt} u={u} home={m.home} away={m.away} score={m.score} scorers={scorers} credit={input.credit ?? "Data: WhoScored / Opta. Movement reconstructed from match data."} /> : null}
       {ka ? <Scorebug fmt={fmt} home={m.home} away={m.away} score={scoreAt(input, tl, T)} minute={`${ka.minute}'`} pulse={pulse} /> : null}
       {seg.kind === "action" || (seg.kind === "finish" && fin && u < fin.tEnd) ? <Reconstructed fmt={fmt} high={seg.kind === "action"} /> : null}
-      <Wipe fmt={fmt} x={wx} colors={wc} />
       {input.voice ? <Captions chunks={chunks} t={T} width={1080 * fmt.k} height={fmt.h} y={fmt.capY} until={tl.total - 0.2} /> : null}
       {cues.map((c, i) => (
         <Sequence key={i} from={Math.max(0, Math.round(c.at * FPS))} durationInFrames={Math.max(1, Math.round(c.dur * FPS))} layout="none">

@@ -2,6 +2,7 @@
 // them, stands full of small fans who jump when it matters, floodlights, LED boards and drifting haze.
 // World metres: x along the pitch (the replayed attack always runs toward +x), y up, z across. Centre spot = origin.
 import * as THREE from "three";
+import { drawMark } from "../recap/logo";
 import { canvasTexture, inkMat, mat, plain, solid } from "./light";
 import type { MatDef, Mood } from "./light";
 import { hash, lerp } from "./sdf";
@@ -192,6 +193,10 @@ const led = (a: string, b: string): MatDef => ({
     let x = 30;
     for (let i = 0; x < w - 200; i++) {
       const [t, c] = items[i % items.length];
+      if (t === "DATA HUB") {
+        drawMark(g, x, h / 2 - 25, 50);
+        x += 62;
+      }
       g.fillStyle = c;
       g.fillText(t, x, h / 2 + 3);
       x += g.measureText(t).width + 70;

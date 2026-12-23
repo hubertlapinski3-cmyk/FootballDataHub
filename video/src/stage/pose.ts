@@ -19,6 +19,18 @@ const BASE: Partial<Record<Name, number>> = { py: 0.745, lfx: 0.13, rfx: -0.13, 
 type P = Partial<Record<Name, number>>;
 export const pose = (p: P, from: P = BASE): Pose => NAMES.map((n) => p[n] ?? from[n] ?? 0);
 export const mixPose = (a: Pose, b: Pose, k: number): Pose => (k <= 0 ? a : k >= 1 ? b : a.map((v, i) => lerp(v, b[i], k)));
+export const meanPose = (ps: Pose[], w: number[]): Pose => {
+  const out: Pose = new Array(ps[0].length).fill(0);
+  let n = 0;
+  ps.forEach((p, j) => {
+    if (!w[j]) return;
+    n += w[j];
+    for (let i = 0; i < out.length; i++) out[i] += p[i] * w[j];
+  });
+  return out.map((v) => v / n);
+};
+/** a clip without its corners: the mean of the hundredths of a second around now */
+export const soft = (f: (t: number) => Pose, t: number, r = 0.035): Pose => meanPose([-2, -1, 0, 1, 2].map((k) => f(t + k * r)), [1, 3, 4, 3, 1]);
 /** the same pose with left and right swapped */
 export const mirror = (p: Pose): Pose => {
   const q = p.slice();

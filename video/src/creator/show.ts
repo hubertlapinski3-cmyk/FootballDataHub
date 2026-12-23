@@ -5,7 +5,7 @@ import type { RecapInput } from "../recap/types";
 import { LAMP } from "../stage/board";
 import { setMood, U } from "../stage/light";
 import { w2 } from "../stage/play";
-import { aim, alive, fit, project, Show } from "../stage/show";
+import { aim, fit, project, Show, steady } from "../stage/show";
 import type { Cam, Must, Shot } from "../stage/show";
 import type { V3 } from "../stage/play";
 import { clamp, smooth } from "../stage/sdf";
@@ -79,7 +79,9 @@ export class CreatedShow extends Show {
 
   private plan(u: number, T: number, dur: number): Shot {
     const c = this.input.created!, V = this.vertical, on = this.withBall(u)[0];
-    const i = Math.min(c.ball.length - 1, Math.round(u * c.fps)), b = c.ball[i];
+    const last = c.ball.length - 1;
+    const ballAt = (t: number): V3 => { const x = clamp(t * c.fps, 0, last), i = Math.floor(x), p = c.ball[i], q = c.ball[Math.min(last, i + 1)]; return [0, 1, 2].map((d) => p[d] + (q[d] - p[d]) * (x - i)) as V3; };
+    const b = ballAt(u);
     const hot = (id: string) => (id === on ? 1 : 0);
     this.boardAll(Object.keys(c.players).map((id) => ({ id, p: [this.track[id](u)[0] + 52.5, 34 - this.track[id](u)[1]] as [number, number], on: true })), () => 0, hot, 0, this.vertical ? 1 : 1.25);
     this.board.lines.value = 1;
@@ -94,7 +96,7 @@ export class CreatedShow extends Show {
     this.board.ball.group.rotation.set(u * 5, 0, -u * 7);
     const pts: THREE.Vector3[] = [];
     for (let j = 0; j < 60; j++) {
-      const q = c.ball[clamp(i - j, 0, c.ball.length - 1)], v = w2([q[0], q[1]]);
+      const q = ballAt(u - j / 30), v = w2([q[0], q[1]]);
       pts.push(new THREE.Vector3(v[0], 0.35 + q[2] * 2.2, v[1]));
     }
     this.boardLine(pts, cam.pos);
@@ -107,7 +109,7 @@ export class CreatedShow extends Show {
       r.set(way, new THREE.Vector3(...cam.pos), way[0].distanceTo(way[way.length - 1]) > 1 ? 0.45 : 0, 0.5);
     }
     const p = this.track[on](u);
-    return { cam: alive(cam, T, 0.003), lens: { focus: Math.hypot(cam.pos[0] - w[0], cam.pos[1], cam.pos[2] - w[1]), blur: 4, vig: 0.5 }, tag: u < dur - 0.4 ? { id: on, at: V ? [p[0] + 2.6, 1.5, p[1]] : [p[0], 1.5, p[1] - 2.6] } : null };
+    return { cam, lens: { vig: 0.3 }, tag: u < dur - 0.4 ? { id: on, at: V ? [p[0] + 2.6, 1.5, p[1]] : [p[0], 1.5, p[1] - 2.6] } : null };
   }
 
   // ---------------------------------------------------------------- the whole move, seen from the touchline
@@ -140,25 +142,16 @@ export class CreatedShow extends Show {
     return fit(pos, pts, this.w / this.h, this.vertical ? [0.8, -0.34, 0.6] : [0.74, -0.5, 0.62], this.vertical ? [44, 74] : [30, 58]);
   }
   private build(u: number, T: number): Shot {
-    const pos = this.stand(u), look: V3 = [0, 0, 0];
-    let fov = 0, up = 0, n = 0;
     // the operator turns and zooms smoothly: the average of where he should point over the second around now
-    for (let i = -5; i <= 5; i++) {
-      const c = this.frameAt(clamp(u + i * 0.11, 0, this.line.tShot)), k = Math.exp(-(i * i) / 9), l = Math.hypot(c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]) || 1;
-      for (const j of [0, 1, 2]) look[j] += ((c.look[j] - c.pos[j]) / l) * k;
-      fov += c.fov * k;
-      up += (c.up ?? 0) * k;
-      n += k;
-    }
-    const cam = alive({ pos, look: [pos[0] + (look[0] / n) * 8, pos[1] + (look[1] / n) * 8, pos[2] + (look[2] / n) * 8], fov: fov / n, up: up / n }, T, 0.005);
+    const cam = steady((t) => this.frameAt(t), u, 0, this.line.cut, 0.55), pos = cam.pos;
     const ka = { ...this.input.recap.key_actions[0], id: BUILD };
-    const { ball } = this.playAt(ka, u, pos);
+    const { ball } = this.playAt(ka, u);
     const steps = Math.ceil(this.line.cut / 0.35);
     this.clearView(BUILD, this.acts.full, [], Array.from({ length: steps + 1 }, (_, i) => ({ t: i * 0.35, pos: this.stand(i * 0.35), see: [] as V3[] })));
-    const id = this.withBall(u)[0], f = this.fig(id), d = Math.hypot(pos[0] - ball[0], pos[1] - ball[1], pos[2] - ball[2]);
+    const id = this.withBall(u)[0], f = this.fig(id);
     const l = new THREE.Vector3(ball[0] - pos[0], 0, ball[2] - pos[2]).normalize();
     this.grass.at(pos[0] + l.x * 6, pos[2] + l.z * 6);
-    return { cam, lens: { focus: d, blur: 3.5, vig: 0.4 }, tag: { id, at: [f.headPos.x, f.headPos.y + 0.62, f.headPos.z] } };
+    return { cam, lens: {}, tag: { id, at: [f.headPos.x, f.headPos.y + 0.62, f.headPos.z] } };
   }
 
   override draw(T: number, frame: number): Shot {
@@ -184,7 +177,7 @@ export class CreatedShow extends Show {
       const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
       for (const f of this.figs.values()) if (f.group.visible) f.group.visible = fr.intersectsSphere(new THREE.Sphere(new THREE.Vector3(f.headPos.x, 0.9, f.headPos.z), 2.4));
     }
-    this.r.render(board ? this.desk : this.stage, this.cam, shot.lens, at, R, frame);
+    this.r.render(board ? this.desk : this.stage, this.cam, shot.lens, at, R);
     return shot;
   }
 }
