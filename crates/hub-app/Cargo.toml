@@ -48,6 +48,7 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 [package.metadata.android]
 package = "com.datahub.app"
 apk_name = "DataHub"
+resources = "android/res"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 
 [package.metadata.android.sdk]
@@ -63,6 +64,7 @@ required = true
 
 [package.metadata.android.application]
 label = "Data Hub"
+icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.Black.NoTitleBar"
 
 [package.metadata.android.application.activity]

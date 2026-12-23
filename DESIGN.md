@@ -12,8 +12,9 @@ only inside the BVB tab, as the club accent; lime stays the app accent. Corners 
 
 Headlines are large serif lines in sentence case (Playfair Display through `head()`), usually with a small light
 eyebrow line above (`style::eyebrow`, `style::headline`). Body copy, controls and figures are Inter. The mark
-(`style::brand_mark`, a pitch arc and spot on a green to yellow square) stands with the name Data-Hub in the sidebar
-and is the app icon.
+(`style::brand_mark`, a pitch in a circle, in lines that run from green to yellow) stands with the name Data-Hub in the
+sidebar and, on a near-black tile, is the app icon. `assets/brand` holds it as vectors: the logo itself and heavier cuts
+for small sizes (`brand.rs` picks one); `cargo run -p hub-app --example brand` writes the icon files from them.
 
 Colour values live in two roots only: the `:root` block at the top of `crates/hub-app/src/style.rs` (app chrome)
 and the constants at the top of `crates/hub-core/src/theme.rs` (boards). Screens and board renderers hold no hex
