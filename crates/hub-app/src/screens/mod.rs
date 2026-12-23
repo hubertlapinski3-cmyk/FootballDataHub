@@ -172,9 +172,10 @@ impl App {
         ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data-Hub", head(30.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
-            Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Players(_) | Screen::Player { .. } => 1,
+            Screen::Matches | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Report(_) | Screen::Player { .. } => 1,
+            Screen::Players(_) if !self.data.scout_on => 1,
             Screen::Bvb => 2,
-            Screen::Scout | Screen::ScoutPlayer(_) => 3,
+            Screen::Scout | Screen::ScoutPlayer(_) | Screen::Players(_) => 3,
             Screen::Fantasy => 4,
             Screen::Table | Screen::Team { .. } => 5,
             Screen::Compare => 6,
@@ -310,10 +311,26 @@ impl App {
                     matchhub::render::svg::Prim::R { y, h, .. } if (*h - 3.0).abs() < 0.01 => Some(*y + 18.0),
                     _ => None,
                 }).unwrap_or(0.0);
-                let scale = inner.width() / sc.w;
-                let full = egui::Rect::from_min_size(egui::pos2(inner.left(), inner.top() - skip * scale), Vec2::new(inner.width(), sc.h * scale));
+                // a landscape board: its pitches fill the preview, a board without one starts under its header
+                let (scale, from, seen) = if sc.w > 1000.0 {
+                    let pitch = sc.regions.iter().map(|r| egui::Rect::from_min_size(egui::pos2(r[0], r[1]), Vec2::new(r[2], r[3]))).reduce(|a, b| a.union(b));
+                    match pitch.map(|p| p.expand(14.0)) {
+                        Some(p) => {
+                            // shots and box entries happen at the top end: come close to it; elsewhere the whole pitch shows
+                            let near = sc.regions.len() == 1 && (board.contains("shot_map") || board.contains("box_entries"));
+                            let k = if near { inner.width() / p.width() } else { (inner.width() / p.width()).min(inner.height() / p.height()) };
+                            let at = egui::pos2(inner.center().x - p.width() * k / 2.0, if near { inner.top() } else { inner.center().y - p.height() * k / 2.0 });
+                            (k, egui::pos2(at.x - p.left() * k, at.y - p.top() * k), egui::Rect::from_min_size(at, p.size() * k).intersect(inner))
+                        }
+                        None => (inner.width() / sc.w, inner.min - Vec2::new(0.0, 150.0 * inner.width() / sc.w), inner),
+                    }
+                } else {
+                    (inner.width() / sc.w, inner.min - Vec2::new(0.0, skip * inner.width() / sc.w), inner)
+                };
+                let full = egui::Rect::from_min_size(from, Vec2::new(sc.w, sc.h) * scale);
+                ui.painter().rect_filled(inner, 16.0, BG_BASE);
                 let mut tile = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-                tile.set_clip_rect(inner.intersect(ui.clip_rect()));
+                tile.set_clip_rect(seen.intersect(ui.clip_rect()));
                 // preview crop is rounded by painting a card-coloured frame over its corners
                 crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: true, crests });
                 ui.painter().rect_stroke(inner, 16.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
@@ -329,12 +346,11 @@ impl App {
         let title_g = one_line(ui, title, semi(13.0), TEXT_PRIMARY, maxw);
         // per-board provenance: which feeds the numbers on this board come from
         let srcs = self.lib.entries.get(m).and_then(|e| e.s.boards.iter().find(|b| b.id == board)).map(|b| b.sources.join(" + ")).unwrap_or_default();
-        let badge = if srcs.is_empty() { badge.to_string() } else { format!("{badge} · {srcs}") };
-        let badge_g = one_line(ui, &badge, body(12.0), accent(), maxw);
+        let badge_g = one_line(ui, badge, body(12.0), TEXT_SECONDARY, maxw);
         ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
-        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, accent());
+        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, TEXT_SECONDARY);
         press_overlay(ui, &resp, CARD_RADIUS as f32, true);
-        resp
+        if srcs.is_empty() { resp } else { resp.on_hover_text(format!("Figures from {srcs}")) }
     }
 
     /// The "Player cards" entry in the Players section: same card shape, halftone motif instead of a preview.

@@ -314,7 +314,7 @@ impl App {
             let Some(p) = self.data.profile(&season, league, team, pv.idx()) else {
                 return self.no_team_data(ui);
             };
-            let log: Vec<TeamMatchRow> = tables::match_log(&t.rows, &season, league, team).into_iter().cloned().collect();
+            let log = self.data.team_log(&t, &season, league, team);
             let table = self.data.table(&season, league, pv.idx());
             let place = table.iter().position(|r| r.team == team).map(|i| i + 1).unwrap_or(0);
             ScrollArea::vertical().id_salt(("team_season", team.to_string())).show(ui, |ui| {

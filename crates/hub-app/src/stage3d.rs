@@ -72,9 +72,9 @@ impl Camera {
             View::Broadcast => {
                 // a shot from far out: the shooter stays in the picture, and the camera a little further off
                 let far = ((goal[0] - b[0]).hypot(goal[1] - b[1]) - 16.0).max(0.0);
-                let look = mix3(b, mix3(b, goal, 0.55 * 16.0 / (16.0 + far * 0.9)), near);
+                let look = mix3(b, mix3(b, goal, 0.55 * 16.0 / (16.0 + far * 1.15)), near);
                 let look = [look[0], look[1] * 0.8 + 34.0 * 0.2, 0.9];
-                let back = 34.0 - (13.0 - (far * 0.7).min(13.0)) * near;
+                let back = 34.0 - (13.0 - (far * 1.0).min(17.0)) * near;
                 // always from the same stand, so the attack never changes direction on the way
                 ([look[0] - s * 7.0 * (1.0 - near) - s * 9.0 * near, look[1] - back, 15.0 - 7.5 * near], look, 0.62)
             }

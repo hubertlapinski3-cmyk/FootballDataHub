@@ -87,7 +87,12 @@ pub struct DataState {
     days: std::cell::RefCell<Option<Vec<((usize, String), DayRows)>>>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
     team_scenes: std::collections::HashMap<(String, String, String, String), Arc<matchhub::render::svg::Scene>>,
+    /// the match log of the club on screen
+    log: std::cell::RefCell<Option<(TeamKey, Arc<Vec<matchhub::catalog::TeamMatchRow>>)>>,
 }
+
+/// Season, competition slug, club.
+type TeamKey = (String, String, String);
 
 /// The season files as read from disk, on whatever thread has the time.
 pub struct SeasonData {
@@ -130,7 +135,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), days: Default::default(), scenes: Default::default(), team_scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), days: Default::default(), scenes: Default::default(), team_scenes: Default::default(), log: Default::default() };
         d.reload();
         d.catalog_stamp = d.catalog_mtime();
         d
@@ -163,6 +168,7 @@ impl DataState {
         (self.catalog, self.index, self.euro_index, self.team_rows, self.feeds) = (d.catalog, d.index, d.euro_index, d.team_rows, d.feeds);
         self.scenes.clear();
         self.team_scenes.clear();
+        self.log.replace(None);
         self.board.replace(None);
         self.tables.borrow_mut().clear();
         self.seasons.replace(None);
@@ -276,6 +282,18 @@ impl DataState {
         self.tables.borrow_mut().entry(key).or_insert_with(|| Arc::new(matchhub::tables::table(&t.rows, season, league, ppda))).clone()
     }
     /// One club's line of `table`.
+    /// A club's matches of a season, newest first; looked up once, not every frame.
+    pub fn team_log(&self, rows: &matchhub::catalog::TeamMatches, season: &str, league: &str, team: &str) -> Arc<Vec<matchhub::catalog::TeamMatchRow>> {
+        let key = (season.to_string(), league.to_string(), team.to_string());
+        if let Some((k, v)) = &*self.log.borrow() {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let v: Arc<Vec<_>> = Arc::new(matchhub::tables::match_log(&rows.rows, season, league, team).into_iter().cloned().collect());
+        self.log.replace(Some((key, v.clone())));
+        v
+    }
     pub fn profile(&self, season: &str, league: &str, team: &str, ppda: usize) -> Option<matchhub::tables::TableRow> {
         let hit = self.table(season, league, ppda).iter().find(|r| r.team == team).cloned();
         hit.or_else(|| matchhub::tables::profile(&self.team_rows.as_ref()?.rows, season, league, team, ppda))

@@ -205,7 +205,7 @@ impl App {
     /// Every board of the match as a picture, by section. The pictures are read a few per frame.
     fn hub_boards(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>) {
         let gap = 16.0;
-        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 300.0, gap) };
+        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 340.0, gap) };
         let w = crate::layout::column_w(ui.available_width(), cols, gap);
         let mut open = None;
         for (name, boards) in boards_by_section(e) {

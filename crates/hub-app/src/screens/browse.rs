@@ -446,6 +446,8 @@ impl App {
                 ui.label(RichText::new(&rep.headline).font(head(34.0)).color(fg()));
                 rich_paragraph(ui, &rep.standfirst, &e.s.home, &e.s.away, hc, ac, 16.0);
                 ui.add_space(8.0);
+                self.momentum_strip(ui, m, if wide { 120.0 } else { 84.0 });
+                ui.add_space(8.0);
                 if wide {
                     // the sections run down the left column, then the right; the guide closes the page the same way
                     let (guide, main): (Vec<&Section>, Vec<&Section>) = rep.sections.iter().partition(|s| s.title == GUIDE);

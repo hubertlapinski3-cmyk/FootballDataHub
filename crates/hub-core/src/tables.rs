@@ -144,7 +144,7 @@ fn fold(rows: &[&TeamMatchRow], season: &str, league: &str, team: String, club: 
 /// The profile of one club in one season and competition (`league` empty: every competition it played).
 pub fn profile(rows: &[TeamMatchRow], season: &str, league: &str, team: &str, variant: usize) -> Option<TableRow> {
     let key = key_of(rows, season, league, team)?;
-    let mine: Vec<&TeamMatchRow> = rows.iter().filter(|r| r.season == season && rkey(r) == key && (league.is_empty() || r.league == league)).collect();
+    let mine: Vec<&TeamMatchRow> = rows.iter().filter(|r| r.season == season && (league.is_empty() || r.league == league) && rkey(r) == key).collect();
     let name = mine.iter().max_by(|a, b| a.date.cmp(&b.date)).map(|r| r.team.clone()).unwrap_or_else(|| team.to_string());
     fold(&mine, season, league, name, key, variant)
 }
@@ -177,7 +177,7 @@ pub fn sort(rows: &mut [TableRow], col: usize, desc: bool) {
 /// A club's matches in one season and competition, newest first.
 pub fn match_log<'a>(rows: &'a [TeamMatchRow], season: &str, league: &str, team: &str) -> Vec<&'a TeamMatchRow> {
     let Some(key) = key_of(rows, season, league, team) else { return vec![] };
-    let mut v: Vec<&TeamMatchRow> = rows.iter().filter(|r| r.season == season && rkey(r) == key && (league.is_empty() || r.league == league)).collect();
+    let mut v: Vec<&TeamMatchRow> = rows.iter().filter(|r| r.season == season && (league.is_empty() || r.league == league) && rkey(r) == key).collect();
     v.sort_by(|a, b| b.date.cmp(&a.date).then(a.match_id.cmp(&b.match_id)));
     v
 }
