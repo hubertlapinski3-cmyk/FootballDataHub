@@ -124,7 +124,13 @@ Presets: mbp14, mbp16, mbp13, mbp15, win1440 (a maximised window on a 2560 x 144
 
 ## Windows
 
-Not packaged, built from source. The window opens maximised and the interface size follows it (`layout::auto_scale`: a 2560 x 1440 monitor is enlarged 1.5x; Settings > Interface size overrides it). Data lives in `%APPDATA%\Data Hub`.
+`scripts/build_windows.ps1` builds the app and puts it with everything it runs in `dist\DataHub`; with `-Install` it is copied to `%LOCALAPPDATA%\Programs\Data Hub` and added to the Start menu. The `windows-app` workflow does the same on GitHub, opens the real window there and runs the tests. The window opens maximised and the interface size follows it (`layout::auto_scale`: a 2560 x 1440 monitor is enlarged 1.5x; Settings > Interface size overrides it). Data lives in `%APPDATA%\Data Hub`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Install
+```
+
+Or without installing:
 
 ```powershell
 cargo build --release -p hub-app --bin datahub -p hub-core --bin matchhub
