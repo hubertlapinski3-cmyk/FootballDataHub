@@ -181,7 +181,23 @@ fn makes_the_video() {
     use hub_app::recap_video::{out_path, spawn_created, Format};
     let dir = std::env::temp_dir().join(format!("datahub_created_{}", std::process::id()));
     let state = Default::default();
-    let c = Creation::new("sample", Template::Example);
+    let mut c = Creation::new("sample", Template::Example);
+    // everyone wears a designed character, each with another haircut
+    let hair = ["afro", "boxbraids", "mohawkfan", "ponytail", "mullet", "hitop", "curtains", "pompadour"];
+    let beard = ["full", "none", "goatee", "stubble"];
+    let cast: Vec<_> = c
+        .players
+        .iter_mut()
+        .filter(|p| !p.keeper)
+        .enumerate()
+        .map(|(i, p)| {
+            let id = format!("c{i}");
+            p.character = Some(id.clone());
+            let look = serde_json::json!({ "hair": hair[i % hair.len()], "beardStyle": beard[i % beard.len()] });
+            matchhub::characters::Character { id, name: format!("Designed {i}"), look: look.as_object().unwrap().clone(), player: None }
+        })
+        .collect();
+    matchhub::characters::save(&dir, &cast).unwrap();
     let f = if std::env::var("CREATED_VERTICAL").is_ok() { Format::Vertical } else { Format::Wide };
     spawn_created(&dir, &c, f, &state, &egui::Context::default());
     while state.lock().unwrap().running {
