@@ -586,7 +586,11 @@ impl App {
     fn match_card_kind(&mut self, ui: &mut Ui, m: usize, width: f32, featured: bool) -> bool {
         let e = self.lib.entries[m].clone();
         let crests = self.crest_ids(&ui.ctx().clone(), m);
-        let over = format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, e.s.date);
+        // competition and date where both fit in the middle of the strip, else the date alone, whole
+        let day = chrono::NaiveDate::parse_from_str(&e.s.date, "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| e.s.date.clone());
+        let both = if e.s.competition.is_empty() { day.clone() } else { format!("{} · {day}", e.s.competition) };
+        let fits = ui.painter().layout_no_wrap(both.clone(), semi(10.5), TEXT_PRIMARY).size().x <= (width + 42.0) * 0.40 - 12.0;
+        let over = if fits { both } else { day };
         let t = Ticket {
             home: &e.s.home,
             away: &e.s.away,

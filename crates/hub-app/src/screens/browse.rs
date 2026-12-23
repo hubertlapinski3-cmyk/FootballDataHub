@@ -1,6 +1,6 @@
 //! Onboarding, home, match list, match hub, report, players, compare, settings.
 
-use super::avatar_disc;
+use super::{avatar_disc, one_line};
 use super::STEPS;
 use crate::library::{self, Source};
 use crate::screens::dot8;
@@ -293,12 +293,25 @@ impl App {
                 });
                 return;
             }
-            ScrollArea::vertical().id_salt("matches").show(ui, |ui| {
-                ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
+            ScrollArea::vertical().id_salt("matches").auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 10.0); // clear of the scrollbar; wrap to the viewport, never widen it
                 let n = self.lib.entries.len();
-                let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 300.0, 16.0) };
+                let wide = self.class != crate::layout::Class::Compact;
+                // a computer window opens with the newest match told in one card, the rest are tickets under it
+                let lead = wide && ui.available_width() > 860.0;
+                if lead {
+                    if self.saved_lead(ui, 0, &mut del) {
+                        open = Some(0);
+                    }
+                    ui.add_space(20.0);
+                    if n > 1 {
+                        section_title(ui, "Saved before", lt());
+                        ui.add_space(8.0);
+                    }
+                }
+                let cols = if wide { crate::layout::columns(ui.available_width(), 300.0, 16.0) } else { 1 };
                 let col_w = crate::layout::column_w(ui.available_width(), cols, 16.0);
-                let idx: Vec<usize> = (0..n).collect();
+                let idx: Vec<usize> = (lead as usize..n).collect();
                 for row in idx.chunks(cols) {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 16.0;
@@ -313,27 +326,16 @@ impl App {
                                     open = Some(i);
                                 }
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("{} boards · {}", self.lib.entries[i].s.boards.len(), self.lib.entries[i].s.source)).font(body(12.0)).color(sub()));
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        // destructive: a second tap confirms, Cancel backs out
-                                        if self.confirm_delete == Some(i) {
-                                            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(13.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked() {
-                                                del = Some(i);
-                                                self.confirm_delete = None;
-                                            }
-                                            if ghost(ui, "Cancel", lt()) {
-                                                self.confirm_delete = None;
-                                            }
-                                        } else if ui.add(egui::Button::new(RichText::new("Delete").font(semi(13.0)).color(if lt() { RATING_LOW } else { RATING_LOW })).fill(Color32::TRANSPARENT).min_size(Vec2::new(64.0, 48.0))).clicked() {
-                                            self.confirm_delete = Some(i);
-                                        }
-                                    });
+                                    let s = &self.lib.entries[i].s;
+                                    ui.label(RichText::new(if s.competition.is_empty() { format!("{} boards", s.boards.len()) } else { format!("{} · {} boards", s.competition, s.boards.len()) }).font(body(12.0)).color(sub()));
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.saved_delete(ui, i, &mut del));
                                 });
                             });
                         }
                     });
                     ui.add_space(8.0);
                 }
+                ui.add_space(20.0);
             });
             if let Some(i) = open {
                 self.open_saved(&ui.ctx().clone(), i);
@@ -345,6 +347,104 @@ impl App {
                 self.manifest_cache = None;
             }
         });
+    }
+
+    /// Taking a saved match away: a bin, and a second tap that confirms; Cancel backs out.
+    fn saved_delete(&mut self, ui: &mut Ui, i: usize, del: &mut Option<usize>) {
+        if self.confirm_delete == Some(i) {
+            if ui.add(egui::Button::new(RichText::new("Delete for good").font(semi(13.0)).color(ON_ACCENT)).fill(RATING_LOW).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(0.0, 40.0))).clicked() {
+                *del = Some(i);
+                self.confirm_delete = None;
+            }
+            if ghost(ui, "Cancel", lt()) {
+                self.confirm_delete = None;
+            }
+            return;
+        }
+        let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Delete this match");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Delete this match"));
+        let t = hover(ui, &resp);
+        ui.painter().circle_filled(r.center(), 18.0, alpha(BG_CONTROL, (t * 255.0) as u8));
+        crate::icon::paint(ui.painter(), r.center(), crate::icon::TRASH, 18.0, false, mix(RATING_LOW, TEXT_MUTED, (t * 100.0) as u32));
+        if resp.clicked() {
+            self.confirm_delete = Some(i);
+        }
+    }
+
+    /// The newest saved match across the page: its lime ticket, what it was about, who did most, and the ways in.
+    /// True when it was opened.
+    fn saved_lead(&mut self, ui: &mut Ui, i: usize, del: &mut Option<usize>) -> bool {
+        let e = self.lib.entries[i].clone();
+        let mut open = false;
+        let mut go: Option<Screen> = None;
+        egui::Frame::new().fill(BG_SURFACE).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(PANEL_RADIUS).inner_margin(20).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 32.0;
+                let tw = (ui.available_width() * 0.36).clamp(330.0, 440.0);
+                ui.vertical(|ui| {
+                    ui.set_width(tw);
+                    ui.add_space(6.0);
+                    open |= self.match_card_featured(ui, i, tw - 42.0);
+                });
+                ui.vertical(|ui| {
+                    pane_spacing(ui);
+                    let w = ui.available_width();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if e.s.competition.is_empty() { "Newest saved match" } else { &e.s.competition }).font(body(14.0)).color(TEXT_SECONDARY));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.saved_delete(ui, i, del));
+                    });
+                    ui.add_space(-6.0);
+                    ui.add(egui::Label::new(RichText::new(if e.s.headline.is_empty() { format!("{} v {}", e.s.home, e.s.away) } else { e.s.headline.clone() }).font(head(25.0)).color(TEXT_PRIMARY)).wrap());
+                    ui.add_space(10.0);
+                    // the players whose touches added most
+                    let mut best: Vec<&library::PlayerMeta> = e.s.players.iter().collect();
+                    best.sort_by(|a, b| b.vaep.total_cmp(&a.vaep));
+                    let k = if w > 700.0 { 4 } else { 3 };
+                    let cw = (w - 10.0 * (k - 1) as f32) / k as f32;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        for p in best.into_iter().take(k) {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(cw, 64.0), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
+                            let t = hover(ui, &resp);
+                            ui.painter().rect_filled(r, 16.0, mix(BG_HOVER, BG_CONTROL, (t * 100.0) as u32));
+                            let face = self.face_tex(p.id, &p.name);
+                            avatar_disc(ui.painter(), egui::pos2(r.left() + 34.0, r.center().y), 24.0, &p.name, face.as_ref(), Stroke::new(1.5, hex(&e.s.colours[p.side])), TEXT_SECONDARY);
+                            let nw = cw - 74.0;
+                            let short = if ui.painter().layout_no_wrap(p.name.clone(), semi(13.5), TEXT_PRIMARY).size().x > nw { &p.short } else { &p.name };
+                            let (a, b) = (one_line(ui, short, semi(13.5), TEXT_PRIMARY, nw), one_line(ui, &format!("VAEP {:.2}", p.vaep), body(12.0), TEXT_SECONDARY, nw));
+                            let y = r.center().y - (a.size().y + b.size().y) / 2.0;
+                            let h = a.size().y;
+                            ui.painter().galley(egui::pos2(r.left() + 66.0, y), a, TEXT_PRIMARY);
+                            ui.painter().galley(egui::pos2(r.left() + 66.0, y + h), b, TEXT_SECONDARY);
+                            if resp.clicked() {
+                                go = Some(Screen::Player { m: i, id: p.id });
+                            }
+                        }
+                    });
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if cta(ui, "Open match", true) {
+                            open = true;
+                        }
+                        if ghost(ui, "Match report", lt()) {
+                            go = Some(Screen::Report(i));
+                        }
+                        if ghost(ui, "Players", lt()) {
+                            go = Some(Screen::Players(i));
+                        }
+                        ui.label(RichText::new(format!("{} boards", e.s.boards.len())).font(body(12.0)).color(TEXT_MUTED));
+                    });
+                });
+            });
+        });
+        if let Some(s) = go {
+            self.push(s);
+        }
+        open
     }
 
     // ------------------------------------------------------------------ 2b opening a catalog match
@@ -500,8 +600,8 @@ impl App {
                 });
                 return;
             }
-            ScrollArea::vertical().id_salt("players").show(ui, |ui| {
-                ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
+            ScrollArea::vertical().id_salt("players").auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width() - 10.0); // clear of the scrollbar; wrap to the viewport, never widen it
                 if self.class == crate::layout::Class::Compact {
                     for side in 0..2 {
                         self.players_side(ui, m, side);
@@ -543,17 +643,12 @@ impl App {
                             ui.set_opacity(a);
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                let (rr, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+                                // the number stands beside the portrait, never on the face
+                                let (nr, _) = ui.allocate_exact_size(Vec2::new(22.0, 52.0), Sense::hover());
+                                let (rr, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
                                 let q = ui.painter();
-                                if face.is_some() {
-                                    avatar_disc(q, rr.center(), 22.0, &p.name, face.as_ref(), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
-                                    let c = rr.right_bottom() - Vec2::splat(6.0);
-                                    q.circle(c, 9.0, BG_CONTROL, Stroke::new(1.0, BORDER_SUBTLE));
-                                    q.text(c, egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(10.0), TEXT_PRIMARY);
-                                } else {
-                                    q.circle_filled(rr.center(), 17.0, BG_HOVER);
-                                    q.text(rr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), bold(13.0), TEXT_PRIMARY);
-                                }
+                                q.text(nr.center(), egui::Align2::CENTER_CENTER, p.shirt.to_string(), fig(14.0), TEXT_MUTED);
+                                avatar_disc(q, rr.center(), 26.0, &p.name, face.as_ref(), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
                                 // text column takes what is left after the value; on narrow screens the value moves under the text
                                 let v = p.vaep;
                                 let value = RichText::new(format!("{} {:+.2}", if v >= 0.0 { crate::icon::CARET_UP } else { crate::icon::CARET_DOWN }, v)).font(fig(19.0)).color(if v >= 0.0 { accent() } else { RATING_LOW });
@@ -562,6 +657,7 @@ impl App {
                                 let col_w = if narrow { ui.available_width() } else { ui.available_width() - reserve };
                                 ui.allocate_ui_with_layout(Vec2::new(col_w, 40.0), Layout::top_down(Align::Min), |ui| {
                                     ui.set_max_width(col_w);
+                                    ui.add_space(4.0);
                                     ui.label(RichText::new(&p.name).font(semi(15.0)).color(TEXT_PRIMARY));
                                     ui.label(RichText::new(format!("{} · {:.0} min · {} touches · {} {}", p.role, p.minutes, p.touches, p.shots, if p.shots == 1 { "shot" } else { "shots" })).font(body(12.0)).color(TEXT_SECONDARY));
                                     if narrow {

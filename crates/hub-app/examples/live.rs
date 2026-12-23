@@ -1,7 +1,8 @@
 //! The real window with real OpenGL, driven by itself: opens the goal replays of the first match and saves what
 //! the window shows. For checking the 3D stage, which the headless screenshots cannot draw.
 //!
-//! usage: live <data_dir> <out_dir> [play:view:seconds ...]   view: stand | goal | ball | above, seconds from the shot
+//! usage: live <data_dir> <out_dir> [play:view:seconds ...]   view: stand | goal | ball | above, seconds from the shot;
+//! or 0:overview:0 for the match page and 0:players:0 for its players
 
 use hub_app::screens::HubTab;
 use hub_app::{App, Screen};
@@ -29,9 +30,16 @@ impl eframe::App for Live {
         }
         if let Some(d) = self.app.hub_data.as_ref().and_then(|d| d.2.get()) {
             if let Some((play, view, dt)) = self.shots.get(self.at).cloned() {
+                if view == "overview" || view == "players" {
+                    self.app.hub_tab = HubTab::Overview;
+                    if view == "players" && self.app.stack.len() == 2 {
+                        self.app.push(Screen::Players(0));
+                    }
+                } else {
                 self.app.hub_tab = HubTab::Goals;
                 let p = d.plays[play.min(d.plays.len() - 1)].clone();
                 self.app.goal_play.show(play.min(d.plays.len() - 1), &view, (p.shot_t + dt).max(0.0));
+                }
             }
         }
         self.app.frame(ui);

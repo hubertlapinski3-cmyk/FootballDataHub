@@ -1036,14 +1036,14 @@ fn best_player(s: &library::Summary, side: usize) -> Option<&library::PlayerMeta
 
 /// One player as a row that opens their card; true when it was clicked.
 fn player_block(ui: &mut Ui, p: &library::PlayerMeta, width: f32, col: Color32, face: Option<&(egui::TextureHandle, f32)>) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(width, 60.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
     let t = hover(ui, &resp);
     let q = ui.painter();
     q.rect_filled(r, CONTROL_RADIUS as f32, mix(BG_LIFT, BG_CONTROL, (t * 100.0) as u32));
-    let c = egui::pos2(r.left() + 30.0, r.center().y);
-    avatar_disc(q, c, 20.0, &p.name, face, Stroke::new(1.5, col), col);
+    let c = egui::pos2(r.left() + 32.0, r.center().y);
+    avatar_disc(q, c, 24.0, &p.name, face, Stroke::new(1.5, col), col);
     let mut bits: Vec<String> = Vec::new();
     for (n, one, many) in [(p.goals, "goal", "goals"), (p.shots, "shot", "shots")] {
         if n > 0 {
@@ -1051,10 +1051,10 @@ fn player_block(ui: &mut Ui, p: &library::PlayerMeta, width: f32, col: Color32, 
         }
     }
     bits.push(format!("VAEP {:.2}", p.vaep));
-    let max = width - 70.0;
+    let max = width - 78.0;
     let name = one_line(ui, &p.name, semi(14.0), TEXT_PRIMARY, max);
     let line = one_line(ui, &bits.join(" · "), body(12.0), TEXT_SECONDARY, max);
-    let x = r.left() + 58.0;
+    let x = r.left() + 66.0;
     let y = r.center().y - (name.size().y + line.size().y) / 2.0;
     let nh = name.size().y;
     ui.painter().galley(egui::pos2(x, y), name, TEXT_PRIMARY);

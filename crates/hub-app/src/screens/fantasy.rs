@@ -309,6 +309,7 @@ impl App {
                 return;
             }
             let wide = self.class != Class::Compact && ui.available_width() >= 1000.0;
+            let scope = format!("Official Bundesliga Fantasy Manager 2026/27 · {matches} matches · a Star scores 1.5x");
             ScrollArea::vertical().id_salt("fantasy").show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.add_space(8.0);
@@ -318,6 +319,9 @@ impl App {
                             self.fantasy.tab = i;
                         }
                     }
+                    if wide {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(&scope).font(body(12.0)).color(TEXT_MUTED)));
+                    }
                 });
                 if self.fantasy.tab == 1 {
                     ui.add_space(8.0);
@@ -326,7 +330,9 @@ impl App {
                     return;
                 }
                 self.fantasy_filters(ui);
-                ui.label(RichText::new(format!("Official Bundesliga Fantasy Manager 2026/27 · {matches} matches · points follow the position-scaled matrix, a Star scores 1.5x")).font(body(12.0)).color(sub()));
+                if !wide {
+                    ui.label(RichText::new(&scope).font(body(12.0)).color(sub()));
+                }
                 self.fantasy_stars(ui);
                 ui.add_space(12.0);
                 let w = ui.available_width();
@@ -436,45 +442,57 @@ impl App {
         }
         ui.add_space(10.0);
         let w = ui.available_width();
-        let cols = crate::layout::columns(w, 250.0, 12.0).min(3);
-        let cw = crate::layout::column_w(w, cols, 12.0);
+        let cols = crate::layout::columns(w, 300.0, 16.0).min(3);
+        let cw = crate::layout::column_w(w, cols, 16.0);
         let mut rank = 0usize;
         for chunk in picks.chunks(cols) {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.spacing_mut().item_spacing.x = 16.0;
                 for p in chunk {
                     let lead = rank == 0;
                     let next = self.fantasy_next_of(&p.club);
-                    let (card_rect, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 150.0), Sense::click());
-                    ui.painter().rect_filled(card_rect, CornerRadius::same(CARD_RADIUS), BG_SURFACE);
-                    ui.painter().rect_stroke(card_rect, CornerRadius::same(CARD_RADIUS), Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-                    if lead {
-                        // the first pick carries the mark: the others are quieter, so the row reads as a ranking
-                        ui.painter().rect_filled(egui::Rect::from_min_size(card_rect.min + Vec2::new(12.0, 0.0), Vec2::new(24.0, 2.0)), 1.0, accent());
+                    let (r, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 132.0), Sense::click());
+                    let card_resp = card_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    card_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
+                    let hv = hover(ui, &card_resp);
+                    // the first pick is the lime card, the others stay charcoal: the row reads as a ranking
+                    let (ink, quiet, chip_bg) = if lead { (ON_PRIMARY, ON_PRIMARY.gamma_multiply(0.72), ON_PRIMARY.gamma_multiply(0.12)) } else { (TEXT_PRIMARY, TEXT_SECONDARY, BG_CONTROL) };
+                    let q = ui.painter().clone();
+                    q.rect_filled(r, CornerRadius::same(CARD_RADIUS), if lead { mix(ACCENT_HOVER, ACCENT, (hv * 100.0) as u32) } else { mix(BG_LIFT, BG_SURFACE, (hv * 100.0) as u32) });
+                    if !lead {
+                        q.rect_stroke(r, CornerRadius::same(CARD_RADIUS), Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
                     }
-                    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(card_rect.shrink(12.0)).layout(Layout::top_down(Align::Min)));
-                    let ui = &mut ui;
-                    ui.spacing_mut().interact_size.y = 20.0;
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    {
-                        ui.set_max_width(cw - 24.0);
-                        let tag = if lead { format!("Star pick 1 · 1.5x · {}", p.pos.label()) } else { format!("Star pick {} · {}", rank + 1, p.pos.label()) };
-                        ui.label(RichText::new(tag).font(bold(12.0)).color(if lead { accent() } else { TEXT_SECONDARY }));
-                        ui.horizontal(|ui| {
-                            self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 36.0);
-                            ui.vertical(|ui| {
-                                ui.add(egui::Label::new(RichText::new(&p.name).font(semi(15.0)).color(TEXT_PRIMARY)).truncate());
-                                ui.add(egui::Label::new(RichText::new(&p.team).font(body(12.0)).color(TEXT_SECONDARY)).truncate());
-                            });
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{:.0}", p.star_pts().unwrap_or(0.0))).font(fig(if lead { 26.0 } else { 19.0 })).color(if lead { TEXT_PRIMARY } else { TEXT_SECONDARY }));
-                            ui.add(egui::Label::new(RichText::new("projected points").font(body(12.0)).color(TEXT_SECONDARY)).truncate());
-                        });
-                        if let Some(n) = next.first() {
-                            let label = format!("{} {}", n.opponent, if n.home { "(H)" } else { "(A)" });
-                            ui.add(egui::Label::new(RichText::new(format!("Next: {label}")).font(body(12.0)).color(TEXT_SECONDARY)).truncate());
+                    let face = self.face_tex(p.id, &p.name);
+                    let c = egui::pos2(r.left() + 54.0, r.top() + 52.0);
+                    if face.is_some() {
+                        super::avatar_disc(&q, c, 34.0, &p.name, face.as_ref(), Stroke::NONE, quiet);
+                    } else {
+                        let cr = Rect::from_center_size(c, Vec2::splat(60.0));
+                        self.club_crest_in(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), &p.team, matchhub::crests::country_of_slug("bundesliga"), 60.0);
+                    }
+                    // the points at the right, the name in what is left
+                    let pts = q.layout_no_wrap(format!("{:.0}", p.star_pts().unwrap_or(0.0)), fig(38.0), ink);
+                    let unit = q.layout_no_wrap("projected".into(), body(11.5), quiet);
+                    let right = r.right() - 20.0;
+                    let pw = pts.size().x.max(unit.size().x);
+                    q.galley(egui::pos2(right - unit.size().x, r.top() + 64.0), unit, quiet);
+                    q.galley(egui::pos2(right - pts.size().x, r.top() + 18.0), pts, ink);
+                    let x = r.left() + 100.0;
+                    let nw = right - pw - 12.0 - x;
+                    let tag = format!("Star pick {} · {}", rank + 1, p.pos.label());
+                    q.galley(egui::pos2(x, r.top() + 20.0), one_line(ui, &tag, semi(12.0), quiet, nw), quiet);
+                    q.galley(egui::pos2(x, r.top() + 36.0), one_line(ui, &p.name, head(20.0), ink, nw), ink);
+                    q.galley(egui::pos2(x, r.top() + 66.0), one_line(ui, &p.team, body(12.5), quiet, nw), quiet);
+                    let mut nx = r.left() + 20.0;
+                    for n in next.iter().take(3) {
+                        let g = one_line(ui, &format!("{}{} ({})", if n.estimated { "~" } else { "" }, n.opponent, if n.home { "H" } else { "A" }), semi(11.0), ink, 130.0);
+                        let pill = Rect::from_min_size(egui::pos2(nx, r.bottom() - 34.0), Vec2::new(g.size().x + 16.0, 22.0));
+                        if pill.right() > right {
+                            break;
                         }
+                        q.rect_filled(pill, 11.0, chip_bg);
+                        q.galley(egui::pos2(pill.left() + 8.0, pill.center().y - g.size().y / 2.0), g, ink);
+                        nx = pill.right() + 6.0;
                     }
                     if card_resp.clicked() {
                         self.fantasy.selected = Some(p.id);
@@ -558,10 +576,13 @@ impl App {
                 } else {
                     let mut pill = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 8.0, r.center().y - 9.0), Vec2::new(38.0, 18.0))));
                     pos_pill(&mut pill, p.pos);
-                    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 52.0, r.center().y - 11.0), Vec2::splat(22.0))));
-                    self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 22.0);
-                    let g = one_line(ui, &p.name, semi(13.0), TEXT_PRIMARY, cols[0].1 - 84.0);
-                    pt.galley(egui::pos2(x + 80.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 55.0, r.center().y - 14.0), Vec2::splat(28.0))));
+                    match self.face_tex(p.id, &p.name) {
+                        Some(f) => super::avatar_disc(&pt, egui::pos2(x + 69.0, r.center().y), 19.0, &p.name, Some(&f), Stroke::NONE, TEXT_SECONDARY),
+                        None => self.club_crest_in(&mut cui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 28.0),
+                    }
+                    let g = one_line(ui, &p.name, semi(13.5), TEXT_PRIMARY, cols[0].1 - 100.0);
+                    pt.galley(egui::pos2(x + 96.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                 }
                 x += cols[0].1;
                 let mut ci = 1;
@@ -598,6 +619,7 @@ impl App {
                     let before = v;
                     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(cell));
                     c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
+                    c.spacing_mut().button_padding.y = 0.0;
                     c.add_sized(cell.size(), egui::DragValue::new(&mut v).speed(0.1).range(0.0..=30.0).fixed_decimals(1).custom_formatter(|n, _| if n == 0.0 { format!("{:.1} est.", fx::DEFAULT_PRICE_M) } else { format!("{n:.1}") }));
                     if (v - before).abs() > 1e-6 {
                         price = Some((p.id, v));
@@ -618,6 +640,7 @@ impl App {
                 let sc = if sp >= 100 { RATING_HIGH } else if sp >= 75 { RATING_MID } else { RATING_LOW };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(scell));
                 c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
+                c.spacing_mut().button_padding.y = 0.0;
                 let label = fx::START_CHOICES.iter().find(|x| x.0 == sp).map(|x| x.1).unwrap_or("");
                 let sresp = c.add_sized(scell.size(), egui::Button::new(RichText::new(format!("{sp}%")).font(semi(11.5)).color(sc)).wrap_mode(egui::TextWrapMode::Extend).fill(alpha(sc, 38)).stroke(Stroke::NONE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).on_hover_text(format!("Start chance: {label}. Click to change."));
                 if sresp.clicked() {
@@ -629,6 +652,7 @@ impl App {
                 let label = if compact { if on { "-" } else { "+" } } else if on { "Listed" } else { "+ Shortlist" };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(sb));
                 c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
+                c.spacing_mut().button_padding.y = 0.0;
                 let resp = c.add_sized(sb.size(), egui::Button::new(RichText::new(label).font(semi(11.5)).color(if on { accent() } else { TEXT_SECONDARY })).wrap_mode(egui::TextWrapMode::Extend).fill(if on { selected() } else { Color32::TRANSPARENT }).stroke(Stroke::new(1.0, if on { accent() } else { BORDER_SUBTLE })).corner_radius(CornerRadius::same(BUTTON_RADIUS)));
                 if resp.clicked() {
                     toggle = Some(p.id);
@@ -688,12 +712,19 @@ impl App {
             ui.spacing_mut().interact_size.y = 20.0;
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
-                self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 32.0);
+                match self.face_tex(p.id, &p.name) {
+                    Some(f) => {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
+                        super::avatar_disc(ui.painter(), r.center(), 28.0, &p.name, Some(&f), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
+                    }
+                    None => self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 44.0),
+                }
+                ui.add_space(4.0);
                 ui.vertical(|ui| {
-                    ui.add(egui::Label::new(RichText::new(&p.name).font(head(15.0)).color(fg())).truncate());
+                    ui.add(egui::Label::new(RichText::new(&p.name).font(head(20.0)).color(fg())).truncate());
                     ui.horizontal(|ui| {
                         pos_pill(ui, p.pos);
-                        ui.label(RichText::new(format!("{} · {} matches · {:.0} min", p.team, p.matches, p.minutes)).font(body(12.0)).color(sub()));
+                        ui.add(egui::Label::new(RichText::new(format!("{} · {} matches · {:.0} min", p.team, p.matches, p.minutes)).font(body(12.0)).color(sub())).truncate());
                     });
                 });
             });
@@ -810,10 +841,10 @@ impl App {
                 let chosen: Vec<u64> = if self.fantasy.keep.stars.len() == 3 && self.fantasy.keep.stars.iter().all(|i| l.eleven.ids.contains(i)) { self.fantasy.keep.stars.clone() } else { l.stars.to_vec() };
                 let total = fx::with_stars(&l.eleven, &members, &chosen);
                 ui.label(RichText::new(format!("Auto-11 · {}-{}-{} · {:.0} projected points", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, total)).font(bold(13.0)).color(fg()));
-                let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| by_id.get(i)).map(|p| (p.pos, p.short.clone(), score(p), chosen.contains(&p.id))).collect();
+                let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| by_id.get(i)).map(|p| (p.pos, p.short.clone(), score(p), chosen.contains(&p.id), self.face_tex(p.id, &p.name))).collect();
                 ui.add_space(6.0);
                 tactics_pitch(ui, &eleven);
-                ui.label(RichText::new("Shirts carry the projected points; lime marks the three Stars at 1.5x.").font(body(12.0)).color(sub()));
+                ui.label(RichText::new("The figures are projected points; lime marks the three Stars at 1.5x.").font(body(12.0)).color(sub()));
             }
             if squad.is_empty() {
                 ui.label(RichText::new("Shortlist players, select one and add it here. Three Stars score 1.5x.").font(body(12.0)).color(sub()));
@@ -861,13 +892,13 @@ impl App {
     }
 }
 
-/// Position, name, projected points, and whether the player is one of the three Stars.
-type PitchPlayer = (Pos, String, f64, bool);
+/// Position, name, projected points, whether the player is one of the three Stars, and the portrait.
+type PitchPlayer = (Pos, String, f64, bool, Option<(egui::TextureHandle, f32)>);
 
-/// The eleven as shirts on a dark pitch, attack at the top.
+/// The eleven on a dark pitch, attack at the top: portraits, or shirts for whom there is none.
 fn tactics_pitch(ui: &mut Ui, eleven: &[PitchPlayer]) {
     let w = ui.available_width();
-    let h = (w * 1.12).min(520.0);
+    let h = (w * 1.2).min(560.0);
     let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
     let p = ui.painter_at(r);
     let line = Stroke::new(1.0, BORDER_SUBTLE);
@@ -884,14 +915,23 @@ fn tactics_pitch(ui: &mut Ui, eleven: &[PitchPlayer]) {
     for (pos, y) in [(Pos::FOR, 0.14), (Pos::MID, 0.38), (Pos::DEF, 0.63), (Pos::GK, 0.86)] {
         let row: Vec<&PitchPlayer> = eleven.iter().filter(|x| x.0 == pos).collect();
         let cell = w / row.len().max(1) as f32;
-        for (i, (_, name, pts, star)) in row.iter().enumerate() {
+        for (i, (_, name, pts, star, face)) in row.iter().enumerate() {
             // the outer players of a line sit a little deeper, so a line reads as a shape and not as a row
             let off = if row.len() > 2 { ((i as f32 + 0.5) / row.len() as f32 - 0.5).abs() * 0.07 * h } else { 0.0 };
             let c = egui::pos2(r.left() + cell * (i as f32 + 0.5), r.top() + h * y + off - 6.0);
-            shirt(&p, c, 34.0, if *star { ACCENT } else { TEXT_PRIMARY });
-            p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, format!("{pts:.0}"), egui::FontId::new(9.5, fig(9.5).family), ON_SILVER);
+            let mut under = c.y + 19.0;
+            if face.is_some() {
+                let ring = if *star { ACCENT } else { BORDER_SUBTLE };
+                super::avatar_disc(&p, c, 21.0, name, face.as_ref(), Stroke::new(if *star { 2.5 } else { 1.0 }, ring), TEXT_SECONDARY);
+                under = c.y + 24.0;
+                let g = p.layout_no_wrap(format!("{pts:.0}"), fig(11.0), if *star { ACCENT } else { TEXT_SECONDARY });
+                p.galley(egui::pos2(c.x - g.size().x / 2.0, under + 13.0), g, TEXT_SECONDARY);
+            } else {
+                shirt(&p, c, 34.0, if *star { ACCENT } else { TEXT_PRIMARY });
+                p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, format!("{pts:.0}"), egui::FontId::new(9.5, fig(9.5).family), ON_SILVER);
+            }
             let g = super::one_line(ui, name, semi(10.5), TEXT_PRIMARY, cell - 4.0);
-            p.galley(egui::pos2(c.x - g.size().x / 2.0, c.y + 19.0), g, TEXT_PRIMARY);
+            p.galley(egui::pos2(c.x - g.size().x / 2.0, under), g, TEXT_PRIMARY);
         }
     }
 }
@@ -939,7 +979,7 @@ impl App {
         let Some(l) = fx::optimize_xi(&self.fantasy_members()) else { return };
         let stars = &self.fantasy.keep.stars;
         let chosen: Vec<u64> = if stars.len() == 3 && stars.iter().all(|i| l.eleven.ids.contains(i)) { stars.clone() } else { l.stars.to_vec() };
-        let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| self.fantasy.rated.iter().find(|p| p.id == *i)).map(|p| (p.pos, p.short.clone(), self.fantasy.proj.expected(p.id, 1), chosen.contains(&p.id))).collect();
+        let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| self.fantasy.rated.iter().find(|p| p.id == *i)).cloned().collect::<Vec<_>>().iter().map(|p| (p.pos, p.short.clone(), self.fantasy.proj.expected(p.id, 1), chosen.contains(&p.id), self.face_tex(p.id, &p.name))).collect();
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Explore").font(body(16.0)).color(TEXT_SECONDARY));
