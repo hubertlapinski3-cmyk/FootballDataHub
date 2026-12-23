@@ -7,6 +7,8 @@ pub mod portrait_fetch;
 pub mod recap_video;
 pub mod data;
 pub mod history_fetch;
+mod figure3d;
+pub use figure3d::ready as figure_ready;
 pub mod icon;
 pub mod layout;
 pub mod library;
@@ -47,6 +49,8 @@ pub enum Screen {
     /// A club's season in one competition: summary, match log, aggregate boards
     Team { league: String, team: String },
     Compare,
+    /// Character designer: the figures of the recap videos
+    Designer,
     /// The action creator: draw a move on a tactics board, then make it in 3D
     Creator,
     Settings,
@@ -54,7 +58,7 @@ pub enum Screen {
 
 impl Screen {
     pub fn dark(&self) -> bool {
-        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare | Screen::Creator)
+        matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare | Screen::Designer | Screen::Creator)
     }
 }
 
@@ -263,6 +267,7 @@ pub struct App {
     /// the goal replay on the hub
     pub goal_play: screens::GoalPlay,
     pub stage: stage3d::Stage,
+    pub designer: screens::Designer,
     /// a real window with OpenGL draws the replay in 3D; tests and screenshots get the view from above
     pub gl_stage: bool,
     pub manifest_cache: Option<(usize, serde_json::Value)>,
@@ -325,6 +330,7 @@ impl App {
             data.league = 1;
         }
         let faces = matchhub::portraits::Index::read(&portrait_fetch::dir(&root));
+        let designer = screens::Designer::open(&root);
         App {
             raster: raster::Raster::new(ctx, 3),
             root,
@@ -373,6 +379,7 @@ impl App {
             form: Default::default(),
             goal_play: Default::default(),
             stage: Default::default(),
+            designer,
             gl_stage: false,
             manifest_cache: None,
             scenes: Default::default(),
@@ -653,8 +660,8 @@ impl App {
         if !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) && self.prefs.onboarded {
             if self.finder.open { self.finder.open = false } else { self.open_search() }
         }
-        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9];
-        let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Creator, Screen::Settings];
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9, egui::Key::Num0];
+        let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Designer, Screen::Creator, Screen::Settings];
         if let Some(i) = keys.iter().position(|k| !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
             if self.prefs.onboarded && scr != menu[i] {
                 self.finder.open = false;
@@ -778,6 +785,7 @@ impl App {
                 Screen::Bvb => self.bvb_screen(&mut child),
                 Screen::Team { league, team } => self.team_screen(&mut child, &league, &team),
                 Screen::Compare => self.compare_screen(&mut child),
+                Screen::Designer => self.designer_screen(&mut child),
                 Screen::Creator => self.creator_screen(&mut child),
                 Screen::Settings => self.settings(&mut child),
             }

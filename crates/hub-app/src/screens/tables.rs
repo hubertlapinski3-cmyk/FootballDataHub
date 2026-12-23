@@ -12,7 +12,7 @@ const CLUB_W: f32 = 232.0;
 const COL_W: f32 = 56.0;
 const ROW_H: f32 = 44.0;
 
-fn hex_of(c: Color32) -> String {
+pub(super) fn hex_of(c: Color32) -> String {
     format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
 }
 

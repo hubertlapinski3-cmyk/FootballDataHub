@@ -23,7 +23,7 @@ npx remotion still src/index.ts Recap out/test.jpg --frame=120 --scale=0.5 --gl=
 npx remotion render src/index.ts Recap out/recap.mp4 --props=work/<match>/input.voiced.json --scale=1 --concurrency=3 --gl=angle --timeout=240000 --chrome-mode=chrome-for-testing --browser-executable="<path to chrome>"
 ```
 
-Compositions: `Recap` (1080 x 1920), `RecapWide` (1920 x 1080, same timeline), `Lineup` (every player in 3D, six to a frame, to check looks), `CastSheet` and `CastSheetAway` (the older flat puppets of one team in kit, for a look check). Without `--props` they render the demo. `--scale` must give whole-pixel sizes (0.25, 0.5 or 1). The duration comes from the data, never from a typed number.
+Compositions: `Recap` (1080 x 1920), `RecapWide` (1920 x 1080, same timeline), `Created` and `CreatedWide` (a move drawn in the app's action creator, played on the board and then whole in 3D from `input.created`; example `examples/created-input.json`), `Lineup` (every player in 3D, six to a frame, to check looks), `CastSheet` and `CastSheetAway` (the older flat puppets of one team in kit, for a look check). Without `--props` they render the demo. `--scale` must give whole-pixel sizes (0.25, 0.5 or 1). The duration comes from the data, never from a typed number.
 
 ## 1. Data contract
 

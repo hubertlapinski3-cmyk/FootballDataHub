@@ -179,3 +179,21 @@ fn example_input() {
     let c = Creation::new("example", Template::Example);
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../video/examples/created-input.json"), props(&c, None).to_string()).unwrap();
 }
+
+/// A character saved by the designer is worn in the video exactly as designed.
+#[test]
+fn a_designed_character_plays() {
+    use matchhub::characters::{save, Character};
+    let dir = std::env::temp_dir().join(format!("datahub_cast_{}", std::process::id()));
+    let look = serde_json::json!({ "hair": "mohawk", "beardStyle": "full" }).as_object().unwrap().clone();
+    save(&dir, &[Character { id: "c7".into(), name: "El Toro".into(), look: look.clone(), player: None }]).unwrap();
+    let mut c = Creation::new("cast", Template::Example);
+    let id = c.players[0].id.clone();
+    c.players[0].character = Some("c7".into());
+    let v = props(&c, characters(&dir).as_ref());
+    let p = v["input"]["players"].as_array().unwrap().iter().find(|p| p["id"] == id.as_str()).unwrap();
+    for (k, x) in &look {
+        assert_eq!(&p["look"][k], x);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

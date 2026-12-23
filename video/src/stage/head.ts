@@ -2,6 +2,7 @@
 // same skull so any of them can be combined. What a player gets comes from his `look` (recap/types.ts).
 import { cone, ellipsoid, lerp, smax, smin, smooth } from "./sdf";
 import type { SDF, V } from "./sdf";
+import { BEARDS, CUTS } from "./haircuts";
 
 const HR: V = [0.285, 0.295, 0.27];
 /** jaw centre height and radii; the eyes, nose and ears stay where the painted face expects them */
@@ -38,7 +39,7 @@ export const headSdf = (face: Shape): SDF => {
   };
 };
 
-type Hair = { min: V; max: V; /** how much skin shows through at the sides, 0 to 1 */ fade: number; fine?: boolean; /** curls: every bump would catch the floodlights as a white dot */ matt?: boolean };
+type Hair = { min: V; max: V; /** how much skin shows through at the sides, 0 to 1 */ fade: number; fine?: boolean; /** see Cut in haircuts.ts */ at?: [number, number]; thin?: number; bare?: string; /** curls: every bump would catch the floodlights as a white dot */ matt?: boolean };
 const box = (r: number, down = -0.3): { min: V; max: V } => ({ min: [-r, down, -r], max: [r, r, r] });
 export const HAIRS: Record<string, Hair> = {
   none: { ...box(0.4), fade: 0 },
@@ -65,6 +66,7 @@ export const HAIRS: Record<string, Hair> = {
   locs: { ...box(0.52), fade: 0.7, fine: true, matt: true },
   cornrows: { ...box(0.38), fade: 0.25, fine: true, matt: true },
   mohawk: { ...box(0.48), fade: 0.8 },
+  ...Object.fromEntries(Object.entries(CUTS).map(([k, c]) => [k, { ...box(c.r, c.down), fade: c.fade ?? 0, at: c.at, thin: c.thin, bare: c.bare, fine: c.fine, matt: c.matt }])),
 };
 export const hairSdf = (kind: string, face: Shape): SDF | null => {
   const skull = skullOf(face);
@@ -76,6 +78,7 @@ export const hairSdf = (kind: string, face: Shape): SDF | null => {
     Math.sin(x * f + Math.sin(y * 13 + z * 9) * 1.3) * Math.sin(y * f + 1 + Math.sin(z * 11 - x * 8) * 1.3) * Math.sin(z * f + 2 + Math.sin(x * 12) * 1.3);
   const grooves = (x: number, z: number) => Math.sin(x * 46 + z * 14) * 0.005;
   if (kind === "none") return null;
+  if (CUTS[kind]) return CUTS[kind].make({ skull, cap, curls });
   if (kind === "curly") return (x, y, z) => smax(shell(0.062)(x, y - 0.02, z) - curls(x, y, z, 41) * 0.022, line(x, z, 0.135, -0.13) - y, 0.03);
   if (kind === "sides") return (x, y, z) => smax(smax(shell(0.02)(x, y, z), line(x, z, 0.2, -0.13) - y, 0.015), y - 0.11 + Math.max(0, z) * 0.3, 0.02);
   if (kind === "buzz") return cap(0.015, 0.165, -0.12, 0.012);
@@ -156,8 +159,16 @@ export const beardSdf = (face: Shape): SDF => {
     return smax(d, -mouth(x, y, z), 0.015);
   };
 };
+/** a beard with a shape of its own (haircuts.ts), or null when the style is only painted on */
+export const beardOf = (style: string, face: Shape): { min: V; max: V; f: SDF } | null => {
+  if (style === "full") return { min: [-0.36, -0.42, -0.12], max: [0.36, 0.08, 0.34], f: beardSdf(face) };
+  const b = BEARDS[style];
+  return b ? { min: b.min, max: b.max, f: b.make(skullOf(face), beardSdf(face)) } : null;
+};
+/** big hair pushes a headband outwards */
+export const bandWide = (kind: string) => (HAIRS[kind] ?? HAIRS.short).min[0] < -0.45;
 /** worn over the hair, so it stands a little off the skull */
 export const bandSdf = (face: Shape, off: number): SDF => {
   const skull = skullOf(face);
-  return (x, y, z) => smax(skull(x, y, z) - off, Math.abs(y - 0.135 - z * 0.12) - 0.026, 0.012);
+  return (x, y, z) => smax(skull(x, y, z) - off, Math.abs(y - 0.135 - z * 0.12) - 0.034, 0.02);
 };

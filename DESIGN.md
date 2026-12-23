@@ -113,7 +113,7 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
   rest of the first row silver, all others charcoal (`Tone::at`). The beaten side's score is the quieter one.
 - Won, drawn and lost are one bar whose parts are as wide as their share (`style::outcome_tiles`).
 - A setting that is on or off is a switch (`style::switch`), never a bare checkbox.
-- The fantasy eleven stands on a dark pitch as shirts carrying projected points; lime shirts are the Stars.
+- The fantasy eleven stands on a dark pitch as portraits, or shirts for whom there is none, with projected points; a lime ring or shirt marks the Stars.
 - Inputs: charcoal pill, hairline, white text, TEXT_MUTED hint.
 - Tables: aligned columns with headers over tabular numbers, zebra rows, hover BG_HOVER, points in
   lime. On narrow screens the club/player column stays frozen while the stat columns scroll left–right
@@ -234,3 +234,4 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
 - Solver: `fantasy::solve_squad` is an exact mixed-integer search (microlp branch and bound) for the best 15-player squad within the budget, its eleven over every valid formation and the three 1.5x Stars; a provable dominance pruning keeps the optimum unchanged and a brute-force test checks it.
 - Planner tab: matrix of the next three matchdays, the Out to In transfer sandbox (Normal or Wildcard) with the 3-MD change in expected points, and the Model Accuracy card fed by `fantasy_predictions.json`, saved before each matchday's first kickoff and scored once its matches are on the device.
 - No feed pulled: the Next 3 column falls back to the unplayed fixtures of the season (marked ~, order estimated) and a short feed is filled up to three matchdays.
+- Character designer (`screens/designer.rs`): the figure left in a CARD_RADIUS stage, options right from Wide up, one column below that. Pictures of haircuts and beards are square tiles with CONTROL_RADIUS, the chosen one has a 3 px lime ring and a lime label; colours are 32 px circles in 48 px targets with a lime ring. Colours on offer are the tokens `CHAR_HAIRS`, `CHAR_DYES`, `CHAR_SKINS`, `CHAR_EYES`, `CHAR_BANDS`; `CHAR_HAIR`, `CHAR_IRIS` and `CHAR_INK` repeat the defaults of the video engine. They colour the figure only, never the interface.
