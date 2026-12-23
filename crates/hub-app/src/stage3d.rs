@@ -72,9 +72,9 @@ impl Camera {
             View::Broadcast => {
                 // a shot from far out: the shooter stays in the picture, and the camera a little further off
                 let far = ((goal[0] - b[0]).hypot(goal[1] - b[1]) - 16.0).max(0.0);
-                let look = mix3(b, mix3(b, goal, 0.55 * 16.0 / (16.0 + far * 1.15)), near);
+                let look = mix3(b, mix3(b, goal, 0.46 * 16.0 / (16.0 + far * 1.3)), near);
                 let look = [look[0], look[1] * 0.8 + 34.0 * 0.2, 0.9];
-                let back = 34.0 - (13.0 - (far * 1.0).min(17.0)) * near;
+                let back = 34.0 - (12.0 - (far * 1.2).min(17.0)) * near;
                 // always from the same stand, so the attack never changes direction on the way
                 ([look[0] - s * 7.0 * (1.0 - near) - s * 9.0 * near, look[1] - back, 15.0 - 7.5 * near], look, 0.62)
             }
@@ -282,12 +282,17 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &
         let sh = th - knee;
         let an = (kn.0 + 0.4 * sh.sin(), 0.12 * s, kn.2 - 0.4 * sh.cos());
         let (h, k, n) = (rig.p(hip.0, hip.1, hip.2), rig.p(kn.0, kn.1, kn.2), rig.p(an.0, an.1, an.2));
-        rig.cap(mix3(h, k, 0.5), 0.085, k, 0.07, skin);
-        rig.cap(h, 0.135, mix3(h, k, 0.62), 0.125, shorts);
-        rig.cap(k, 0.072, n, 0.055, shirt);
+        rig.cap(mix3(h, k, 0.4), 0.092, k, 0.062, skin);
+        // shorts hang a little wide at the hem
+        rig.cap(h, 0.118, mix3(h, k, 0.6), 0.122, shorts);
+        // the sock follows the calf: fullest a third of the way down, narrow at the ankle
+        let calf = add(mix3(k, n, 0.34), mul(rig.f, -0.02 * rig.k));
+        rig.cap(mix3(k, n, 0.1), 0.06, calf, 0.073, shirt);
+        rig.cap(calf, 0.073, n, 0.045, shirt);
+        rig.cap(mix3(k, n, 0.1), 0.064, mix3(k, n, 0.16), 0.066, shorts);
         let toe = rig.p(an.0 + 0.17 * sh.cos().max(0.3), an.1, an.2 - 0.03 + 0.17 * sh.sin());
         let heel = rig.p(an.0 - 0.03, an.1, an.2 - 0.02);
-        rig.cap(heel, 0.065, toe, 0.055, boot);
+        rig.cap(heel, 0.056, toe, 0.046, boot);
         // arms swing against the legs; up in the air after a goal, stretched out in a dive
         let shoulder = (lean * 0.9, 0.235 * s, 1.36);
         let up = if joy { 1.0 } else { dive };
@@ -295,53 +300,72 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit, face: &
         let el = (shoulder.0 + 0.27 * sw.sin() * (1.0 - up), shoulder.1 + s * (0.09 + 0.06 * up), shoulder.2 - 0.26 * (1.0 - up) + 0.25 * up);
         let ha = (el.0 + (0.1 + 0.2 * sw.sin().max(0.0) + 0.05 * amp) * (1.0 - up), el.1 + s * 0.03, el.2 - 0.2 * (1.0 - up) + 0.25 * up);
         let (a0, a1, a2) = (rig.p(shoulder.0, shoulder.1, shoulder.2), rig.p(el.0, el.1, el.2), rig.p(ha.0, ha.1, ha.2));
-        rig.cap(a0, 0.085, mix3(a0, a1, 0.75), 0.08, shirt);
-        rig.cap(a1, 0.055, a2, 0.05, if a.keeper { shirt } else { skin });
-        let glove = if a.keeper { (rgb(style::STAGE_LINE), 0.1) } else { (skin, 0.065) };
-        rig.cap(a2, glove.1, a2, glove.1, glove.0);
+        rig.cap(a0, 0.078, mix3(a0, a1, 0.8), 0.08, shirt);
+        rig.cap(mix3(a0, a1, 0.7), 0.05, a1, 0.046, if a.keeper { shirt } else { skin });
+        rig.cap(a1, 0.047, a2, 0.034, if a.keeper { shirt } else { skin });
+        let glove = if a.keeper { (rgb(style::STAGE_LINE), 0.1) } else { (skin, 0.043) };
+        // the hand goes on in the line of the forearm
+        let tip = add(a2, mul(sub(a2, a1), if a.keeper { 0.3 } else { 0.38 }));
+        rig.cap(a2, glove.1 * 0.85, tip, glove.1, glove.0);
     }
     let (pelvis, chest) = (rig.p(0.0, 0.0, 0.92), rig.p(lean, 0.0, 1.3));
     rig.wide(pelvis, 0.135, rig.p(0.0, 0.0, 0.95), 0.14, shorts, 1.35);
-    rig.wide(rig.p(0.01, 0.0, 1.02), 0.135, chest, 0.165, shirt, 1.4);
-    let head = rig.p(lean * 1.5 + 0.02, 0.0, 1.72);
-    rig.cap(chest, 0.07, head, 0.07, skin);
-    rig.cap(head, 0.17, head, 0.17, skin);
+    rig.wide(rig.p(0.005, 0.0, 1.0), 0.128, chest, 0.155, shirt, 1.38);
+    // the shoulders run across under the neck, so the shirt does not end in a dome
+    let (sl, sr) = (rig.p(lean, 0.17, 1.375), rig.p(lean, -0.17, 1.375));
+    rig.cap(sl, 0.088, sr, 0.088, shirt);
+    // the head: a skull that narrows to the chin, everything on it in the skull's own measure
+    const R: f32 = 0.148;
+    let q = R / 0.17;
+    let hx = lean * 1.5 + 0.02;
+    let on = |rig: &Rig, x: f32, y: f32, z: f32| rig.p(hx + x * q, y * q, 1.715 + z * q);
+    let head = on(&rig, 0.0, 0.0, 0.0);
+    rig.cap(rig.p(lean * 0.95, 0.0, 1.4), 0.075, on(&rig, -0.02, 0.0, -0.04), 0.062, skin);
+    rig.cap(rig.p(lean, 0.0, 1.45), 0.078, rig.p(lean, 0.0, 1.455), 0.076, shorts);
+    rig.wide(head, R, head, R, skin, 0.94);
+    let chin = on(&rig, 0.05, 0.0, -0.125);
+    rig.cap(on(&rig, 0.01, 0.0, -0.03), R * 0.9, chin, 0.079, skin);
     match face.cut {
         Cut::Bald => {}
         Cut::Short | Cut::Full => {
             // cropped hair hugs the skull, a lot of it stands off
             let up = face.volume - 0.3;
-            let r = 0.168 + 0.09 * up;
-            let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775 + 0.1 * up);
-            let nape = rig.p(lean * 1.5 - 0.07, 0.0, if face.cut == Cut::Full { 1.69 } else { 1.74 });
-            rig.cap(crown, r, nape, r.min(0.16), hair);
+            let r = (0.168 + 0.09 * up) * q;
+            let crown = on(&rig, -0.05, 0.0, 0.052 + 0.1 * up);
+            let nape = on(&rig, -0.088, 0.0, if face.cut == Cut::Full { -0.04 } else { 0.01 });
+            rig.cap(crown, r, nape, r.min(0.16 * q), hair);
         }
     }
     if face.long && face.cut != Cut::Bald {
         for s in [1.0, -1.0] {
-            let (a, b) = (rig.p(lean * 1.5 - 0.06, 0.12 * s, 1.74), rig.p(lean * 1.4 - 0.09, 0.14 * s, 1.52));
-            rig.cap(a, 0.09, b, 0.07, hair);
+            rig.cap(on(&rig, -0.08, 0.12 * s, 0.02), 0.078, rig.p(lean * 1.4 - 0.08, 0.125 * s, 1.5), 0.06, hair);
         }
-        let (a, b) = (rig.p(lean * 1.5 - 0.11, 0.0, 1.72), rig.p(lean * 1.4 - 0.13, 0.0, 1.5));
-        rig.cap(a, 0.11, b, 0.08, hair);
+        rig.cap(on(&rig, -0.13, 0.0, 0.0), 0.094, rig.p(lean * 1.4 - 0.12, 0.0, 1.48), 0.07, hair);
     } else {
         for s in [1.0, -1.0] {
-            let ear = rig.p(lean * 1.5 + 0.01, 0.165 * s, 1.705);
-            rig.cap(ear, 0.034, ear, 0.034, skin);
+            rig.cap(on(&rig, -0.005, 0.163 * s, 0.0), 0.026, on(&rig, -0.012, 0.165 * s, -0.035), 0.019, skin);
         }
     }
-    let nose = rig.p(lean * 1.5 + 0.18, 0.0, 1.695);
-    rig.cap(nose, 0.026, nose, 0.026, skin);
-    let on = if style::luminance(if a.keeper { kit.keeper } else { kit.shirt }) > 0.4 { style::STAGE_BOOT } else { style::STAGE_LINE };
-    number(&mut rig, a.shirt, lean, rgb(on));
+    rig.cap(on(&rig, 0.155, 0.0, 0.0), 0.014, on(&rig, 0.182, 0.0, -0.045), 0.021, skin);
+    let mark = if style::luminance(if a.keeper { kit.keeper } else { kit.shirt }) > 0.4 { style::STAGE_BOOT } else { style::STAGE_LINE };
+    number(&mut rig, a.shirt, lean, rgb(mark));
     if face.beard > 0.4 {
-        // stubble is halfway between skin and hair
-        let jaw = rig.p(lean * 1.5 + 0.062, 0.0, 1.632);
-        rig.cap(jaw, 0.118, jaw, 0.118, mix3(skin, hair, 0.35 + 0.6 * face.beard.min(1.0)));
+        // stubble is halfway between skin and hair; it runs along the jaw from ear to ear and round the chin
+        let col = mix3(skin, hair, 0.35 + 0.6 * face.beard.min(1.0));
+        let low = on(&rig, 0.062, 0.0, -0.137);
+        for s in [1.0, -1.0] {
+            rig.cap(on(&rig, 0.005, 0.105 * s, -0.075), 0.05, low, 0.078, col);
+        }
     }
+    // the mouth, brows and eyes
+    let lip = mix3(skin, [0.35, 0.08, 0.07], 0.55);
+    rig.cap(on(&rig, 0.142, 0.026, -0.098), 0.0085, on(&rig, 0.142, -0.026, -0.098), 0.0085, lip);
     for s in [1.0, -1.0] {
-        let e = rig.p(lean * 1.5 + 0.175, 0.065 * s, 1.735);
-        rig.cap(e, 0.024, e, 0.024, rgb(style::STAGE_HAIR));
+        let e = on(&rig, 0.14, 0.062 * s, 0.018);
+        rig.cap(e, 0.0175, e, 0.0175, mix3(rgb(style::STAGE_LINE), skin, 0.25));
+        let e = on(&rig, 0.15, 0.061 * s, 0.018);
+        rig.cap(e, 0.0135, e, 0.0135, rgb(style::STAGE_HAIR));
+        rig.cap(on(&rig, 0.155, 0.035 * s, 0.055), 0.0085, on(&rig, 0.14, 0.09 * s, 0.058), 0.007, mix3(hair, rgb(style::STAGE_HAIR), 0.4));
     }
 }
 
@@ -361,8 +385,8 @@ fn number(rig: &mut Rig, n: u32, lean: f32, col: V3) {
             let y = mid - right * w / 2.0;
             let z = 1.2 + z * h;
             let k = (z - 1.02) / 0.28;
-            let r = 0.135 + 0.03 * k;
-            let round = (1.0 - (y / (r * 1.4)).powi(2)).max(0.0).sqrt();
+            let r = 0.13 + 0.025 * k;
+            let round = (1.0 - (y / (r * 1.38)).powi(2)).max(0.0).sqrt();
             (0.01 + (lean - 0.01) * k - r * round - 0.004, y, z)
         };
         let ends = [((-1.0, 1.0), (1.0, 1.0)), ((1.0, 1.0), (1.0, 0.0)), ((1.0, 0.0), (1.0, -1.0)), ((-1.0, -1.0), (1.0, -1.0)), ((-1.0, 0.0), (-1.0, -1.0)), ((-1.0, 1.0), (-1.0, 0.0)), ((-1.0, 0.0), (1.0, 0.0))];
@@ -416,7 +440,7 @@ fn goal_frames(out: &mut Vec<Cap>) {
 
 /// The solid capsules and the glowing ones of a frame.
 fn frame_caps(play: &Play, t: f32, kits: &[Kit; 2], heads: &[Head]) -> (Vec<Cap>, Vec<Cap>) {
-    let mut solid = Vec::with_capacity(560);
+    let mut solid = Vec::with_capacity(1100);
     goal_frames(&mut solid);
     for (i, a) in play.actors.iter().enumerate() {
         player(&mut solid, a, play, t, &kits[a.side], heads.get(i).unwrap_or(&Head::default()));
@@ -548,7 +572,7 @@ void main(){
 }"#;
 
 const PANEL_FS: &str = r#"
-in vec3 q; in vec3 w; out vec4 o; uniform vec3 u_line; uniform vec3 u_lime; uniform vec3 u_far; uniform vec3 u_board; uniform float u_t; uniform vec3 u_home; uniform vec3 u_away; uniform float u_mid;
+in vec3 q; in vec3 w; out vec4 o; uniform vec3 u_line; uniform vec3 u_lime; uniform vec3 u_far; uniform vec3 u_board; uniform float u_t; uniform vec3 u_home; uniform vec3 u_away; uniform float u_mid; uniform vec3 u_eye;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*45758.5453); }
 void main(){
   if (q.z < .5) {
@@ -563,22 +587,36 @@ void main(){
     c = mix(c, u_lime*.55, b);
     o = vec4(c, 1.);
   } else {
-    // people in rows: shoulders and a head each, many in the colours of the two sides, jumping after a goal
-    vec2 g = vec2(q.x*1.25, q.y*17.); float row = floor(g.y); g.x += .5*mod(row, 2.);
-    float who = hash(vec2(floor(g.x), row));
-    float hop = u_t > 0. ? abs(sin(u_t*7. + who*6.28)) * .22 * exp(-u_t*.35) : .03*sin(u_t*1.5 + who*30.);
-    vec2 f = vec2(fract(g.x)-.5, fract(g.y) - hop);
-    float a = fwidth(g.y)*1.3;
-    float head = 1. - smoothstep(.13, .15 + a, length((f-vec2(0.,.66))*vec2(1.,.85)));
-    float body = (1. - smoothstep(.30, .33 + a, abs(f.x) + .22*max(f.y-.25, 0.))) * (1. - smoothstep(.46, .50 + a, f.y)) * smoothstep(-.02, .02 + a, f.y);
-    vec3 coat = mix(vec3(.13,.15,.14), vec3(.42,.44,.42), hash(vec2(who, 3.)));
-    vec3 fan = q.x < u_mid ? u_home : u_away;
-    if (who > .45) coat = fan * (.55 + .35*hash(vec2(who, 9.)));
-    vec3 step_ = mix(vec3(.035,.042,.038), vec3(.075,.085,.078), smoothstep(.0,.12,fract(g.y)));
-    vec3 col = step_;
-    if (hash(vec2(row, floor(g.x))+5.) > .10) { col = mix(col, coat, body); col = mix(col, vec3(.52,.42,.34), head); }
+    // people in rows: shoulders and a head each, many in the colours of the two sides, jumping after a goal. They stand
+    // upright on their step: the line of sight is met with the upright plane of the row, and of the two before it, so
+    // a stand seen from the side holds people and not streaks. Steps are 2 m deep and 0.91 m high.
+    bool side = max(-11. - w.y, w.y - 79.) > max(-12. - w.x, w.x - 117.);
+    vec2 nn = side ? vec2(0., w.y < 34. ? -1. : 1.) : vec2(w.x < 52. ? -1. : 1., 0.);
+    float foot = side ? (w.y < 34. ? 11. : 79.) : (w.x < 52. ? 12. : 117.);
+    vec2 tt = vec2(-nn.y, nn.x);
+    float de = dot(u_eye.xy, nn), dw = dot(w.xy, nn);
+    float a = fwidth(q.y*17.)*1.3, own = floor(q.y*17.);
+    vec3 step_ = mix(vec3(.035,.042,.038), vec3(.075,.085,.078), smoothstep(.0,.12,fract(q.y*17.)));
+    vec3 col = step_, coat = vec3(.2);
+    for (int i = 0; i < 3; i++) {
+      float row = own - float(i);
+      if (row < 0.) break;
+      vec3 hit = mix(u_eye, w, (foot + 2.*row - de)/(dw - de));
+      float along = q.x + dot(hit.xy - w.xy, tt);
+      float gx = along*1.25 + .5*mod(row, 2.);
+      float who = hash(vec2(floor(gx), row));
+      float hop = u_t > 0. ? abs(sin(u_t*7. + who*6.28)) * .22 * exp(-u_t*.35) : .03*sin(u_t*1.5 + who*30.);
+      vec2 f = vec2(fract(gx)-.5, (hit.z - 1.5 - .9118*row)/1.25 - hop);
+      float head = 1. - smoothstep(.13, .15 + a, length((f-vec2(0.,.66))*vec2(1.,1.3)));
+      float body = (1. - smoothstep(.30, .33 + a, abs(f.x) + .22*max(f.y-.25, 0.))) * (1. - smoothstep(.46, .50 + a, f.y)) * smoothstep(-.02, .02 + a, f.y);
+      vec3 c = mix(vec3(.13,.15,.14), vec3(.42,.44,.42), hash(vec2(who, 3.)));
+      if (who > .45) c = (along < u_mid ? u_home : u_away) * (.55 + .35*hash(vec2(who, 9.)));
+      if (i == 0) coat = c;
+      float here = step(.10, hash(vec2(row, floor(gx))+5.)) * smoothstep(.55, .6, abs(mod(along, 22.) - 11.));
+      col = mix(col, c, body*here); col = mix(col, vec3(.52,.42,.34), head*here);
+    }
     float aisle = 1. - smoothstep(.55, .6, abs(mod(q.x, 22.) - 11.));
-    col = mix(col, vec3(.10,.11,.10), aisle);
+    step_ = mix(step_, vec3(.10,.11,.10), aisle);
     float far_ = clamp(1. - a*1.1, 0., 1.);
     col = mix(mix(step_, coat, .42), col, far_);
     o = vec4(mix(u_far, col, .80 - .62*q.y), 1.);
@@ -673,15 +711,15 @@ fn panels() -> (Vec<f32>, [i32; 2]) {
         let len = ((b[0] - a[0] as f32).powi(2) + (b[1] - a[1] as f32).powi(2)).sqrt();
         quad(&mut v, [[a[0], a[1], 0.0], [b[0], b[1], 0.0], [b[0], b[1], 1.0], [a[0], a[1], 1.0]], [[0.0, 0.0], [len, 0.0], [len, 1.0], [0.0, 1.0]], 1.0);
     }
-    // stands: a slope on every side
+    // stands: a slope on every side, mitred where two meet
     let (o, d, h) = (6.0, 34.0, 17.0);
     let (sx0, sx1, sy0, sy1) = (x0 - o, x1 + o, y0 - o, y1 + o);
     for (a, b, n) in [([sx0, sy0], [sx1, sy0], [0.0, -1.0]), ([sx1, sy0], [sx1, sy1], [1.0, 0.0]), ([sx1, sy1], [sx0, sy1], [0.0, 1.0]), ([sx0, sy1], [sx0, sy0], [-1.0, 0.0])] {
         let len = ((b[0] - a[0] as f32).powi(2) + (b[1] - a[1] as f32).powi(2)).sqrt();
         quad(
             &mut v,
-            [[a[0], a[1], 1.5], [b[0], b[1], 1.5], [b[0] + n[0] * d, b[1] + n[1] * d, h], [a[0] + n[0] * d, a[1] + n[1] * d, h]],
-            [[0.0, 0.0], [len, 0.0], [len, 1.0], [0.0, 1.0]],
+            [[a[0], a[1], 1.5], [b[0], b[1], 1.5], [b[0] + (n[0] - n[1]) * d, b[1] + (n[1] + n[0]) * d, h], [a[0] + (n[0] + n[1]) * d, a[1] + (n[1] - n[0]) * d, h]],
+            [[0.0, 0.0], [len, 0.0], [len + d, 1.0], [-d, 1.0]],
             2.0,
         );
     }
@@ -892,6 +930,7 @@ impl Gpu {
             u3(self.panel, "u_home", rgb(s.kits[0].shirt));
             u3(self.panel, "u_away", rgb(s.kits[1].shirt));
             u1(self.panel, "u_mid", 58.5);
+            u3(self.panel, "u_eye", s.cam.eye);
             u1(self.panel, "u_t", if s.play.goal { s.t - s.play.hit_t } else { -s.t });
             gl.uniform_4_f32(gl.get_uniform_location(self.panel, "u_hit").as_ref(), s.net[0], s.net[1], s.net[2], s.net[3]);
             gl.bind_vertex_array(Some(self.panel_vao));
