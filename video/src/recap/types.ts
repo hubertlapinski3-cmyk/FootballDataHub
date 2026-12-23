@@ -57,7 +57,7 @@ export type Kit = {
 export type Team = { name: string; short: string; kit: Kit; keeper: Kit };
 
 /** puppet look: anything the 2D rig accepts (hair, hairColor, facial, glasses, hat) on top of the team kit */
-export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string; /** skin tone; without it every player gets the same toy tone */ skin?: string };
+export type Look = { hair?: string; hairColor?: string; facial?: string; glasses?: boolean; hat?: string; /** skin tone; without it every player gets the same toy tone */ skin?: string; /** 0 to 1, how full the beard is */ beard?: number };
 
 export type Player = {
   id: string;
@@ -72,6 +72,8 @@ export type Player = {
   /** minutes on the pitch [from, to); default [0, 999] for anyone with a slot */
   on?: [number, number];
   look?: Look;
+  /** the player's photo as a data URI, shown as it is on the name strips and never on the 3D figure */
+  portrait?: string;
 };
 
 export type KeyAction = {

@@ -53,7 +53,7 @@ Plain three.js in one canvas, one pure function of time: `Show.draw(T, frame)`. 
 
 - World metres: x along the pitch (the attack always runs to +x), y up, z across, centre spot at 0. `w2` in `play.ts` converts pitch metres; y grows to the attacker's left, so z = 34 - y.
 - `show.ts`: one method per segment. Cameras in the finish and the replays are not typed: `fit(pos, points, ...)` turns and zooms until the listed points (shooter, ball, goal, keeper) sit inside the clear part of the picture. `clearView` removes anyone who would block the lens during that shot.
-- `play.ts`: who runs where, the ball's path, the keeper's dive, the net. `pose.ts`: poses as numbers, blended over time. `figure.ts`: one sculpted, skinned body with a drawn face. Every player has the same toy skin tone and a haircut from the player id: they are toys in kit, not likenesses.
+- `play.ts`: who runs where, the ball's path, the keeper's dive, the net. `pose.ts`: poses as numbers, blended over time. `figure.ts`: one sculpted, skinned body with a drawn face. Hair, beard and skin tone come from the player's cached portrait when Data Hub has a safe match (`recap::add_portraits`, at render time); without one, a toy skin tone and a haircut from the player id. The photo itself is only shown flat, on the scorer and player of the match strips, never on the figure.
 - `world.ts`: pitch lines at true size, goals, a crowd that rises with the play, floodlights, grass blades near the lens. `board.ts`: the tactics board and its pucks.
 - `light.ts` and `post.ts`: one lighting model, soft shadows, lens blur, bloom on lamps only, film curve.
 

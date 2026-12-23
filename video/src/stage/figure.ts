@@ -174,7 +174,7 @@ const FACE_GLSL = /* glsl */ `
     if (p.z < 0.02) return;
     vec2 q = p.xy; float m = abs(q.x);
     // beard and shade under it
-    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + 0.055 - smoothstep(0.1, 0.24, m) * 0.16, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); alb = mix(alb, uHair, cov(d) * 0.94 * uBeard); }
+    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + 0.055 - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); alb = mix(alb, uHair, cov(d) * 0.94 * uBeard); }
     // cheeks
     alb = mix(alb, alb * vec3(1.12, 0.62, 0.55), (0.30 + uFlush * 0.35) * smoothstep(0.075, 0.0, length((vec2(m, q.y) - vec2(0.165, -0.075)) * vec2(1.0, 1.25))));
     // eyes: x open 0..1, yz gaze, w happy arc 0..1
@@ -221,7 +221,7 @@ const FACE_GLSL = /* glsl */ `
 
 /** toy skin: one warm tone for everybody unless the data gives one, so no player's looks are guessed from a name */
 export const TOY_SKIN = "#e3a878";
-export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; glasses?: boolean; skin?: string; hero?: boolean };
+export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; beard?: number; glasses?: boolean; skin?: string; hero?: boolean };
 export type Face = { eye: [number, number, number, number]; mouth: [number, number, number, number]; brow: [number, number, number, number]; flush?: number };
 export const FACES: Record<string, Face> = {
   calm: { eye: [0.92, 0, 0, 0], mouth: [0, 0.05, 0.35, 0], brow: [0, 0, 1, 0] },
@@ -382,7 +382,7 @@ export class Figure {
     const hairC = new THREE.Color(spec.hairColor ?? "#3a2a1c");
     const fd: MatDef = {
       key: "head" + spec.id,
-      uniforms: { ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uBeard: { value: spec.facial === "big" || spec.facial === "beard" ? 1 : 0 }, uTache: { value: spec.facial && spec.facial !== "beard" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 } },
+      uniforms: { ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uBeard: { value: spec.beard ?? (spec.facial === "big" || spec.facial === "beard" ? 1 : 0) }, uTache: { value: spec.facial && spec.facial !== "beard" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 } },
       pars: FACE_GLSL,
       surf: "alb = uSkin; spec = 0.16; gloss = 22.0; rim = 0.8; ao = mix(0.6, 1.0, smoothstep(-0.32, -0.12, vP.y)); face(alb, spec, gloss, vP);",
     };

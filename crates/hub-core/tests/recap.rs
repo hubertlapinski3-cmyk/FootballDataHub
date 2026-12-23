@@ -68,3 +68,25 @@ fn video_input_is_complete() {
         std::fs::write(p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn portraits_change_the_figure_only_when_the_match_is_safe() {
+    let dir = std::env::temp_dir().join(format!("datahub_recap_portraits_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("1.png"), b"\x89PNG placeholder").unwrap();
+    let look = serde_json::json!({ "skin": "#c99a7c", "hair": "#3a2a1e", "cut": "short", "beard": 0.6 });
+    let e = |name: &str, status: &str| serde_json::json!({ "name": name, "status": status, "file": "1.png", "look": look });
+    let index = serde_json::json!({ "version": 1, "players": { "1": e("Álvaro Example", "ok"), "2": e("Someone Else", "ok"), "3": e("Third Player", "unsure") } });
+    std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+    let p = |id: &str, name: &str| serde_json::json!({ "id": id, "name": name, "look": { "hair": "long", "facial": "moustache" } });
+    let mut v = serde_json::json!({ "input": { "players": [p("p1", "Alvaro Example"), p("p2", "Second Player"), p("p3", "Third Player"), p("p4", "Not Listed")] } });
+    assert_eq!(matchhub::recap::add_portraits(&mut v, &dir), 1);
+    let ps = &v["input"]["players"];
+    assert!(ps[0]["portrait"].as_str().unwrap().starts_with("data:image/png;base64,"));
+    assert_eq!(ps[0]["look"], serde_json::json!({ "hair": "short", "hairColor": "#3a2a1e", "skin": "#c99a7c", "beard": 0.6 }));
+    for i in 1..4 {
+        assert!(ps[i]["portrait"].is_null(), "player {i} keeps the default figure");
+        assert_eq!(ps[i]["look"]["hair"], "long");
+    }
+    assert_eq!(matchhub::recap::add_portraits(&mut v, &dir.join("missing")), 0);
+}

@@ -298,6 +298,14 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
         let o = matchhub::build(&matchhub::Input::Packet(p), &opts, &matchhub::embedded_models(), &mut |_, _| {}).map_err(|e| format!("{e:#}"))?;
         matchhub::recap::write(&o.m, &o.a, &o.theme, None, dir).map_err(|e| e.to_string())?;
     }
+    // the portraits come in at render time, so a photo fetched after the match was built is used too
+    let mut props = input.clone();
+    if let Some(mut v) = std::fs::read(&input).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+        if matchhub::recap::add_portraits(&mut v, &root.join("portraits")) > 0 {
+            props = dir.join("recap_props.json");
+            std::fs::write(&props, v.to_string()).map_err(|e| e.to_string())?;
+        }
+    }
     let os = std::env::consts::OS;
     if !video.join("node_modules").join("@remotion").is_dir() {
         if !say(state, ctx, "Installing the video tools (first time only, a few minutes)", 0.0) {
@@ -317,7 +325,7 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     let mut c = Command::new(node_tool("npx", os));
     c.args(["remotion", "render", "src/index.ts", format.composition()])
         .arg(&out)
-        .arg(format!("--props={}", input.display()))
+        .arg(format!("--props={}", props.display()))
         .args(["--gl=angle", "--timeout=240000", "--concurrency=50%"])
         .current_dir(&video);
     if let Some(ch) = chrome() {

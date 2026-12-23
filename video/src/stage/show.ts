@@ -124,7 +124,7 @@ export class Show {
     if (!f) {
       const p = playerOf(this.input, id), t = this.input.match[p.side], lk = p.look ?? {};
       const hero = this.input.recap.player_of_match.player === id || this.input.recap.key_actions.some((k) => k.player === id || k.assist === id || this.plays[k.id]?.keeper === id);
-      f = new Figure({ id, name: shortName(p), number: p.number, gk: p.pos === "GK", kit: p.pos === "GK" ? t.keeper : t.kit, hair: lk.hair, hairColor: lk.hairColor, facial: lk.facial, glasses: lk.glasses, skin: lk.skin, hero });
+      f = new Figure({ id, name: shortName(p), number: p.number, gk: p.pos === "GK", kit: p.pos === "GK" ? t.keeper : t.kit, hair: lk.hair, hairColor: lk.hairColor, facial: lk.facial, beard: lk.beard, glasses: lk.glasses, skin: lk.skin, hero });
       this.figs.set(id, f);
       this.figBox.add(f.group);
     }

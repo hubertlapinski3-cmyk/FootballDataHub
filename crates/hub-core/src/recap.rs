@@ -627,3 +627,48 @@ pub fn write(m: &Match, a: &Analysis, th: &MatchTheme, scout: Option<&ScoutIndex
     std::fs::write(dir.join("recap_input.json"), serde_json::to_string_pretty(&input(m, a, th, scout))?)?;
     Ok(())
 }
+
+// ---------------------------------------------------------------- portraits
+/// Adds what the portrait cache knows (`<data>/portraits/index.json`, one photo per WhoScored player id) to a recap
+/// input: hair, beard and skin tone for the cartoon figure, and the untouched photo for the flat name strips.
+/// Only a safe match with its file present counts, and the names must agree, because ids from another provider can
+/// collide. Returns how many players got a photo.
+pub fn add_portraits(v: &mut Value, dir: &Path) -> usize {
+    let Some(index) = std::fs::read(dir.join("index.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return 0 };
+    let Some(players) = v["input"]["players"].as_array_mut() else { return 0 };
+    let words = |s: &str| -> Vec<String> { crate::reep::norm(s).split_whitespace().map(str::to_string).collect() };
+    let mut n = 0;
+    for p in players {
+        let id = p["id"].as_str().unwrap_or("").trim_start_matches('p').to_string();
+        let e = &index["players"][&id];
+        let (Some(file), Some(name)) = (e["file"].as_str(), e["name"].as_str()) else { continue };
+        let theirs = words(name);
+        let same = words(p["name"].as_str().unwrap_or("")).last().is_some_and(|w| w.chars().count() >= 3 && theirs.contains(w));
+        // a bare file name: the index never points outside its own folder
+        if e["status"] != "ok" || !same || file.contains(['/', '\\']) {
+            continue;
+        }
+        let Some(uri) = crate::render::crest_data_uri(&dir.join(file)) else { continue };
+        p["portrait"] = json!(uri);
+        n += 1;
+        let l = &e["look"];
+        if !l.is_object() {
+            continue;
+        }
+        if !p["look"].is_object() {
+            p["look"] = json!({});
+        }
+        let look = &mut p["look"];
+        look.as_object_mut().unwrap().remove("facial");
+        for (from, to) in [("skin", "skin"), ("hair", "hairColor")] {
+            if let Some(c) = l[from].as_str().filter(|c| c.len() == 7 && c.starts_with('#')) {
+                look[to] = json!(c);
+            }
+        }
+        if let Some(cut) = l["cut"].as_str() {
+            look["hair"] = json!(match cut { "bald" => "none", "full" => "curly", _ => "short" });
+        }
+        look["beard"] = json!(l["beard"].as_f64().filter(|b| *b >= 0.25).unwrap_or(0.0).min(1.0));
+    }
+    n
+}

@@ -2,6 +2,7 @@
 // matters, Poppins for names and shouts, Inter for facts. Every element keeps to the frame's safe area (useFmt), and only
 // one text block stands in the lower frame at a time, so nothing ever overlaps. Numbers come from the data.
 import React from "react";
+import { Img } from "remotion";
 import type { Fmt } from "./format";
 import type { Team } from "./types";
 
@@ -50,7 +51,7 @@ export const Scorebug: React.FC<{ fmt: Fmt; home: Team; away: Team; score: [numb
 const lower = (fmt: Fmt): React.CSSProperties => (fmt.vertical ? { left: fmt.safe.left, right: fmt.safe.right, bottom: fmt.safe.bottom + 24 * fmt.k } : { left: fmt.safe.left, bottom: fmt.safe.bottom + 6 * fmt.k, width: fmt.w * 0.5 });
 
 /** the story in one line: a small lime label, a sentence, an optional quiet line, optional figures */
-export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; label?: string; title: string; sub?: string; chips?: Array<[string, string]>; color?: string }> = ({ fmt, u, at = 0.12, out, label, title, sub, chips, color = LIME }) => {
+export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; label?: string; title: string; sub?: string; chips?: Array<[string, string]>; color?: string; photo?: string }> = ({ fmt, u, at = 0.12, out, label, title, sub, chips, color = LIME, photo }) => {
   const a = u - at;
   if (a < 0 || u > out + 0.2) return null;
   const k = fmt.k * (fmt.vertical ? 1 : 1.1);
@@ -61,7 +62,9 @@ export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; la
       {label ? (
         <div style={{ display: "inline-block", background: LIME, color: INK, font: `700 ${30 * k}px ${TEXT}`, borderRadius: 26 * k, padding: `${9 * k}px ${22 * k}px`, marginBottom: 14 * k, transform: `scale(${spring(a * 1.4)})`, transformOrigin: "0 50%" }}>{label}</div>
       ) : null}
-      <div style={{ background: PLATE, borderRadius: 30 * k, padding: `${24 * k}px ${32 * k}px ${26 * k}px`, borderLeft: `${12 * k}px solid ${color}`, clipPath: `inset(0 ${(1 - inn) * 100}% 0 0 round ${30 * k}px)`, boxSizing: "border-box", width: "fit-content", maxWidth: "100%" }}>
+      <div style={{ background: PLATE, borderRadius: 30 * k, padding: `${24 * k}px ${32 * k}px ${26 * k}px`, borderLeft: `${12 * k}px solid ${color}`, clipPath: `inset(0 ${(1 - inn) * 100}% 0 0 round ${30 * k}px)`, boxSizing: "border-box", width: "fit-content", maxWidth: "100%", ...(photo ? { display: "flex", alignItems: "center", gap: 28 * k } : {}) }}>
+        {photo ? <Img src={photo} style={{ height: (chips?.length ? 230 : 150) * k, width: "auto", borderRadius: 18 * k, display: "block", flex: "none" }} /> : null}
+        <div>
         <div style={{ font: `800 ${(long ? 46 : title.length > 21 ? 52 : 62) * k}px ${SANS}`, lineHeight: 1.1, color: "#fff", letterSpacing: "-0.01em", textWrap: "balance" }}>{title}</div>
         {sub ? <div style={{ font: `600 ${32 * k}px ${TEXT}`, lineHeight: 1.3, color: SOFT, marginTop: 10 * k }}>{sub}</div> : null}
         {chips && chips.length ? (
@@ -74,6 +77,7 @@ export const Story: React.FC<{ fmt: Fmt; u: number; at?: number; out: number; la
             ))}
           </div>
         ) : null}
+        </div>
       </div>
     </div>
   );
