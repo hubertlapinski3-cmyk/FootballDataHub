@@ -340,6 +340,13 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
   // a defender throws himself at it: on a blocked shot he gets there, otherwise he is a stride late
   const foes = list.filter((q) => mates(q.id).side !== fin.att && mates(q.id).pos !== "GK").sort((a, b) => len(sub(a.p, S2)) - len(sub(b.p, S2)));
   const hero = foes[0]?.id;
+  // nobody runs through the man who shoots: the big heads need about a metre and a half between them
+  const clear = (f: (t: number) => XZ) => (t: number): XZ => {
+    const w = f(t), o = shooterPath(t), d = sub(w, o), l = len(d), R = 1.5;
+    if (l >= R * 1.6) return w;
+    const away = l > 0.05 ? unit(d) : side;
+    return along(o, away, R + (l * l) / (R * 1.6 * R * 1.6) * (R * 0.6));
+  };
   for (const q of list) {
     const p = mates(q.id), mine = p.side === fin.att, h = hash(p.number * 3.7 + (mine ? 0 : 50));
     const isHero = q.id === hero && !fin.penalty && !fin.setPiece;
@@ -366,7 +373,7 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
     const from: XZ = along(start, unit(sub(start, end)), 0.001);
     actors.push({
       id: q.id,
-      path: isHero ? through([[-1, along(start, unit(sub(end, start)), -4.4)], [0, start], [tShot, end], [tShot + 0.55, glide], [tShot + 2, glide]]) : through([[-1, along(from, run, -v)], [0, from], [tShot, end], [tShot + 0.9, along(end, run, v * 0.45)], [tShot + 9, along(end, run, v * 0.45)]]),
+      path: clear(isHero ? through([[-1, along(start, unit(sub(end, start)), -4.4)], [0, start], [tShot, end], [tShot + 0.55, glide], [tShot + 2, glide]]) : through([[-1, along(from, run, -v)], [0, from], [tShot, end], [tShot + 0.9, along(end, run, v * 0.45)], [tShot + 9, along(end, run, v * 0.45)]])),
       look: b2,
       clips,
       ready: mine ? 0.15 : 0.45,

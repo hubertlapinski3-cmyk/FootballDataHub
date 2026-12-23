@@ -5,6 +5,8 @@
 // lends its players' movement, man for man by position. A small network, fitted on the same matches, says where a man
 // with this position stands for a given ball, and moves the borrowed runs to where our ball is. Then the known
 // positions are pinned: a player passes through every place where the data saw him, and the correction fades with time.
+// A move that starts with a corner or a free kick into the box starts from a recorded one of those: there the men stand
+// where the set piece puts them, not where their position does.
 // Last, nobody moves faster or turns harder than a footballer can. No randomness, no clock: same input, same movement.
 import { MOVES } from "./movement.mjs";
 
@@ -22,7 +24,7 @@ const clips = () => {
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const v = new Int16Array(u.buffer), n = MOVES.steps, per = 44 + n * 46;
   CLIPS = [];
-  for (let c = 0; c < MOVES.n; c++) CLIPS.push(v.subarray(c * per, (c + 1) * per));
+  for (let c = 0; c < MOVES.n + MOVES.sets; c++) CLIPS.push(v.subarray(c * per, (c + 1) * per));
   return CLIPS;
 };
 /** who: 0 the ball, 1 to 11 the attackers (1 their keeper), 12 to 22 the defenders (12 the keeper); s seconds into the clip */
@@ -102,14 +104,14 @@ const human = (tr, held, rate) => {
  * how much faster than the match the clip runs.
  * Returns { at(id, t) }.
  */
-export const crew = ({ men, pins, ball, t0, t1, rate = 1 }) => {
+export const crew = ({ men, pins, ball, t0, t1, rate = 1, kick = null }) => {
   const span = t1 - t0, n = Math.ceil(span * HZ) + 1, len = (MOVES.steps - 1) / MOVES.hz, T = (i) => t0 + i / HZ;
   const inOwn = (p, att) => (att ? p : [L - p[0], W - p[1]]);
   // ---- the recorded attack whose ball did most the same
   const probe = [];
   for (let t = t0; t <= t1 + 1e-6; t += 0.5) probe.push([t - t0, ball(t)]);
   let best = null;
-  clips().forEach((c) => {
+  clips().slice(0, MOVES.n).forEach((c) => {
     for (const my of [false, true])
       for (let s = 0; s <= Math.max(0, len - span * rate); s += 0.5) {
         let e = 0;
@@ -119,10 +121,41 @@ export const crew = ({ men, pins, ball, t0, t1, rate = 1 }) => {
   });
   const { c, my, s } = best, bc = (t) => clipAt(c, 0, s + (t - t0) * rate, my);
   const model = (slot, gk, att, b, t) => inOwn(usual(slot, gk, AHEAD.map((d) => inOwn(b(cl(t + d / rate, t0, t1)), att)), att), att);
+  // ---- a set piece: the recorded one struck from the most similar place, to the most similar place
+  let set = null;
+  if (kick != null)
+    clips().slice(MOVES.n).forEach((c) => {
+      for (const my of [false, true]) {
+        const far = (u) => { const q = clipAt(c, 0, MOVES.kick + u * rate, my), b = ball(cl(kick + u, t0, t1)); return Math.hypot(q[0] - b[0], q[1] - b[1]); };
+        const e = far(-0.1) + 0.5 * far(1.3);
+        if (!set || e < set.e) set = { e, c, my, s: MOVES.kick - (kick - t0) * rate };
+      }
+    });
+  /** how much of the set piece still holds at t: the teams are back in their usual shape some 10 s after the kick */
+  const still = (t) => { const k = cl(((t - kick) * rate - 4) / 6); return 1 - k * k * (3 - 2 * k); };
+  /** until the kick the other team keeps the 9.15 m the laws ask for */
+  const clearOf = (p, t, att) => {
+    const b = ball(cl(Math.min(t, kick), t0, t1)), d = Math.hypot(p[0] - b[0], p[1] - b[1]), k = 1 - cl((t - kick) * rate - 0.2);
+    if (att || k <= 0 || d >= 9.6) return p;
+    // away from the ball, and never over the goal line
+    const u = d > 0.5 ? [(p[0] - b[0]) / d, (p[1] - b[1]) / d] : [0, b[1] < W / 2 ? 1 : -1], q = [b[0] + u[0] * 9.6, b[1] + u[1] * 9.6];
+    return [mix(p[0], cl(q[0], 1.2, L - 1.2), k), mix(p[1], cl(q[1], 1.2, W - 1.2), k)];
+  };
   // ---- who plays whom: same line and side of the team, and near where we know him to be
   const tr = {}, byId = Object.fromEntries(men.map((m) => [m.id, m])), mine = (id) => pins.filter((p) => p.id === id).sort((a, b) => a.t - b.t);
   for (const att of [true, false]) {
     const team = men.filter((m) => m.att === att), first = att ? 1 : 12, keeper = team.find((m) => m.gk), out = team.filter((m) => m !== keeper);
+    const first11 = Array.from({ length: 10 }, (_, j) => first + 1 + j);
+    /** the best share-out of the ten recorded men among ours: cost[i][j] for our man i as recorded man j */
+    const share = (cost) => {
+      const who = out.map((_, i) => i % 10);
+      for (let go = true, k = 0; go && k < 60; k++) {
+        go = false;
+        for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) if (cost[i][who[j]] + cost[j][who[i]] < cost[i][who[i]] + cost[j][who[j]] - 1e-6) { [who[i], who[j]] = [who[j], who[i]]; go = true; }
+      }
+      return who;
+    };
+    const miss = (ps, f) => ps.reduce((e, p) => { const q = f(p.t); return e + (Math.hypot(q[0] - p.p[0], q[1] - p.p[1]) * 0.7) / ps.length; }, 0);
     const base = (m, who) => {
       const cs = clipSlot(c, who, my), g = who === first;
       return (t) => {
@@ -135,14 +168,14 @@ export const crew = ({ men, pins, ball, t0, t1, rate = 1 }) => {
       const f = base(m, who), all = Array.from({ length: n }, (_, i) => f(T(i))), g = gauss(all.map((q) => q[0]), 5 / rate);
       return (t) => { const i = cl(Math.round((t - t0) * HZ), 0, n - 1); return [g[i][0] + LIFE * all[i][1][0], g[i][1] + LIFE * all[i][1][1]]; };
     };
-    const cost = out.map((m) => { const ps = mine(m.id); return Array.from({ length: 10 }, (_, j) => { const cs = clipSlot(c, first + 1 + j, my), f = carried(m, first + 1 + j); let e = Math.hypot(cs[0] - m.slot[0], cs[1] - m.slot[1]); for (const p of ps) { const q = f(p.t); e += (Math.hypot(q[0] - p.p[0], q[1] - p.p[1]) * 0.7) / ps.length; } return e; }); });
-    const who = out.map((_, i) => i % 10);
-    for (let go = true, k = 0; go && k < 60; k++) {
-      go = false;
-      for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) if (cost[i][who[j]] + cost[j][who[i]] < cost[i][who[i]] + cost[j][who[j]] - 1e-6) { [who[i], who[j]] = [who[j], who[i]]; go = true; }
-    }
+    const near = (c, my, m, w) => { const cs = clipSlot(c, w, my); return Math.hypot(cs[0] - m.slot[0], cs[1] - m.slot[1]); };
+    const who = share(out.map((m) => first11.map((w) => near(c, my, m, w) + miss(mine(m.id), carried(m, w)))));
+    const spot = (w) => (t) => clipAt(set.c, w, set.s + (t - t0) * rate, set.my);
+    const role = set && share(out.map((m) => first11.map((w) => 0.6 * near(set.c, set.my, m, w) + 2 * miss(mine(m.id).filter((p) => p.t < kick + 4), spot(w)))));
     for (const m of team) {
-      const f = carried(m, m === keeper ? first : first + 1 + who[out.indexOf(m)]), ps = mine(m.id), fix = pull(ps, f);
+      const i = out.indexOf(m), run = carried(m, m === keeper ? first : first11[who[i]]), from = set && spot(m === keeper ? first : first11[role[i]]);
+      const f = from ? (t) => { const a = run(t), b = from(t), k = still(t); return clearOf([mix(a[0], b[0], k), mix(a[1], b[1], k)], t, att); } : run;
+      const ps = mine(m.id), fix = pull(ps, f);
       tr[m.id] = gauss(Array.from({ length: n }, (_, i) => { const q = f(T(i)), d = fix(T(i)); return [q[0] + d[0], q[1] + d[1]]; }), 2);
     }
   }
