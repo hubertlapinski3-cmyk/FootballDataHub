@@ -255,7 +255,7 @@ fn fetch_on_this_mac_reports_what_is_missing_and_builds_the_fetch_command() {
     for want in ["--league", "all", "--channel", "chrome", "--backfill", "--out"] {
         assert!(args.iter().any(|a| a == want), "{want} in {args:?}");
     }
-    assert!(args[0].ends_with("ingest_leagues.py") && args.iter().any(|a| a.ends_with("ingest/raw")));
+    assert!(args[0].ends_with("ingest_leagues.py") && args.iter().any(|a| std::path::Path::new(a).ends_with("ingest/raw")));
 }
 
 fn run_size(app: &mut App, ctx: &egui::Context, w: f32, h: f32, frames: usize) {

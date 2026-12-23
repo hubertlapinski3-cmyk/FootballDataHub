@@ -694,8 +694,9 @@ impl App {
         let mut sort_to: Option<usize> = None;
         // filters in two rows above the table: search, role and minutes, then the league strip
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            ui.allocate_ui_with_layout(Vec2::new(300.0, 48.0), Layout::top_down(egui::Align::Min), |ui| {
+            let tight = ui.available_width() < 1040.0;
+            ui.spacing_mut().item_spacing.x = if tight { 8.0 } else { 16.0 };
+            ui.allocate_ui_with_layout(Vec2::new(if tight { 200.0 } else { 300.0 }, 48.0), Layout::top_down(egui::Align::Min), |ui| {
                 Self::search_box(ui, &mut self.data.s_query, "Player or club", true);
             });
             ScrollArea::horizontal().id_salt("scout_role_row").auto_shrink([true, true]).show(ui, |ui| {
@@ -705,7 +706,7 @@ impl App {
                             self.data.s_role = i;
                         }
                     }
-                    ui.add_space(16.0);
+                    ui.add_space(if tight { 4.0 } else { 16.0 });
                     ui.label(RichText::new("Minutes").font(bold(12.0)).color(TEXT_SECONDARY));
                     for (i, l) in min_refs.iter().enumerate() {
                         if chip(ui, l, self.data.s_min == i, true) {
@@ -807,7 +808,7 @@ impl App {
                             pt.text(egui::pos2(x + w - 8.0, r.center().y + 7.0), egui::Align2::RIGHT_CENTER, format!("{pc:.0}"), semi(11.0), TEXT_MUTED);
                             x + w - 8.0
                         };
-                        pt.text(egui::pos2(right, r.center().y - 6.0), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), fig(15.0), TEXT_PRIMARY);
+                        pt.text(egui::pos2(right, r.center().y - if j == 0 { 0.0 } else { 6.0 }), egui::Align2::RIGHT_CENTER, format_metric(metric, p.value(metric)), fig(15.0), TEXT_PRIMARY);
                         x += w;
                     }
                     if resp.clicked() {
@@ -846,15 +847,15 @@ impl App {
             return;
         };
         egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
-            if top_bar(ui, "Player", &row.short) {
+            if top_bar(ui, "Player", &row.name) {
                 self.back();
             }
             ScrollArea::vertical().id_salt("scout_player").show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
-                if ghost(ui, "Compare player", true) {
+                let narrow = ui.available_width() < 560.0;
+                if narrow && ghost(ui, "Compare player", true) {
                     self.compare_scout_player(&ix, &row);
                 }
-                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
                     self.avatar(ui, r.center(), 72.0, row.id, &row.name);
@@ -867,6 +868,13 @@ impl App {
                             ui.label(RichText::new(format!("Photo: {who}, {lic}, Wikimedia Commons, cropped")).font(body(11.0)).color(TEXT_MUTED));
                         }
                     });
+                    if !narrow {
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ghost(ui, "Compare player", true) {
+                                self.compare_scout_player(&ix, &row);
+                            }
+                        });
+                    }
                 });
                 if let Some((st, ch)) = self.availability_of(&row) {
                     ui.add_space(6.0);

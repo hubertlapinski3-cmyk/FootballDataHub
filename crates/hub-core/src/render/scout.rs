@@ -130,11 +130,11 @@ pub fn scout_scene(row: &ScoutPlayerRow, idx: &ScoutIndex, colour: &str) -> Scen
         let x = 20.0 + (k % 2) as f64 * (cw + gap);
         let yy = y + (k / 2) as f64 * (ch + gap);
         s.rrect(x, yy, cw, ch, 16.0, CARD, "none", 0.0);
-        s.h(x + 18.0, yy + 56.0, v, 54.0, if k < 3 { SAGE } else { PAPER }, Anchor::Start);
-        s.t(x + 18.0, yy + 92.0, l, 16.0, 600, PAPER, Anchor::Start);
+        s.h(x + 18.0, yy + 52.0, v, 50.0, if k < 3 { SAGE } else { PAPER }, Anchor::Start);
+        s.t(x + 18.0, yy + 80.0, l, 16.0, 600, PAPER, Anchor::Start);
         if !r.is_empty() {
-            s.rrect(x + 18.0, yy + 102.0, 124.0, 22.0, 11.0, CARD_HI, "none", 0.0);
-            s.t(x + 80.0, yy + 118.0, r, 13.0, 500, SOFT, Anchor::Middle);
+            s.rrect(x + 18.0, yy + 91.0, 124.0, 22.0, 11.0, CARD_HI, "none", 0.0);
+            s.t(x + 80.0, yy + 107.0, r, 13.0, 600, if pcts[order[k]] >= 80.0 { SAGE } else { SOFT }, Anchor::Middle);
         }
     }
     y += 2.0 * ch + gap + 34.0;

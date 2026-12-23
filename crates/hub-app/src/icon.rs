@@ -22,6 +22,10 @@ pub const CARET_DOWN: &str = "\u{e136}";
 pub const CARET_RIGHT: &str = "\u{e13a}";
 pub const PLAY: &str = "\u{e3d0}";
 pub const PAUSE: &str = "\u{e39e}";
+pub const FILE_TEXT: &str = "\u{e23a}";
+pub const X: &str = "\u{e4f6}";
+pub const DOWNLOAD_SIMPLE: &str = "\u{e20c}";
+pub const FOLDER_OPEN: &str = "\u{e256}";
 pub const TRASH: &str = "\u{e4a6}";
 pub const MAGNIFYING_GLASS: &str = "\u{e30c}";
 
@@ -46,7 +50,7 @@ mod tests {
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
             for fam in [BOLD, FILL] {
                 let id = FontId::new(20.0, FontFamily::Name(fam.into()));
-                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, TRASH, MAGNIFYING_GLASS] {
+                for i in [HOUSE, SOCCER_BALL, SHIELD_STAR, BINOCULARS, T_SHIRT, RANKING, SCALES, GEAR_SIX, SQUARES_FOUR, EXPORT, INFO, ARROW_LEFT, ARROW_RIGHT, CARET_UP, CARET_DOWN, CARET_RIGHT, PLAY, PAUSE, FILE_TEXT, X, DOWNLOAD_SIMPLE, FOLDER_OPEN, TRASH, MAGNIFYING_GLASS] {
                     assert!(ui.fonts_mut(|f| f.has_glyphs(&id, i)), "{fam} lacks {i:?}");
                 }
             }

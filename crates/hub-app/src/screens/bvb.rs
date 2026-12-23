@@ -195,6 +195,8 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let narrow = ui.available_width() < 560.0;
+                let mut stats = false;
+                let top = ui.max_rect();
                 ui.horizontal(|ui| {
                     self.club_crest_in(ui, &d.team, Some("Germany"), if narrow { 56.0 } else { 72.0 });
                     ui.add_space(6.0);
@@ -216,10 +218,6 @@ impl App {
                         }
                     });
                 });
-                // yellow club tick under the hero line; lime stays the app accent
-                ui.add_space(14.0);
-                let (tick, _) = ui.allocate_exact_size(Vec2::new(56.0, 5.0), Sense::hover());
-                ui.painter().rect_filled(tick, 2.5, BVB_YELLOW);
                 if let Some(r) = &d.row {
                     ui.add_space(14.0);
                     outcome_tiles(ui, r.w as u32, r.d as u32, r.l as u32);
@@ -227,7 +225,7 @@ impl App {
                     let xpts = d.xpts.iter().find(|(t, _)| is_dortmund(t)).map(|(_, v)| *v);
                     let xplace = d.xpts.iter().position(|(t, _)| is_dortmund(t)).map(|i| i + 1);
                     // frame rows are chunked by width, never horizontal_wrapped (it widens the screen)
-                    let mut chips: Vec<(&str, String)> = vec![("Record", format!("{}-{}-{}", r.w, r.d, r.l)), ("Goals", format!("{}-{}", r.gf, r.ga))];
+                    let mut chips: Vec<(&str, String)> = vec![("Goals", format!("{}-{}", r.gf, r.ga))];
                     if r.has_events() {
                         chips.push(("xG", format!("{:.1}", r.xg)));
                         chips.push(("xGA", format!("{:.1}", r.xga)));
@@ -249,10 +247,19 @@ impl App {
                         ui.add_space(8.0);
                         ui.label(RichText::new("xPts: expected points from each match's xG for and against (Poisson scorelines), event matches only.").font(body(11.5)).color(TEXT_MUTED));
                     }
-                    ui.add_space(12.0);
-                    if ghost(ui, "Team season stats", true) {
-                        self.push(Screen::Team { league: "bundesliga".into(), team: d.team.clone() });
+                    if narrow {
+                        ui.add_space(12.0);
+                        stats |= ghost(ui, "Team season stats", true);
                     }
+                }
+                if !narrow && d.row.is_some() {
+                    // the way on stands in the corner, beside the name
+                    let r = egui::Rect::from_min_size(egui::pos2(top.right() - 170.0, top.top()), Vec2::new(170.0, 44.0));
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::right_to_left(Align::Min)));
+                    stats |= ghost(&mut c, "Team season stats", true);
+                }
+                if stats {
+                    self.push(Screen::Team { league: "bundesliga".into(), team: d.team.clone() });
                 }
             });
     }

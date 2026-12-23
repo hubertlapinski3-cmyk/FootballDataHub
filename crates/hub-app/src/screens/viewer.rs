@@ -431,28 +431,65 @@ impl App {
         }
     }
 
-    /// Bottom sheet: save as PNG or PDF (and show in Finder), Android gallery and share, cancel.
+    /// Menu under the share icon, on a phone a bottom sheet: save as PNG or PDF (and show in Finder), Android gallery and share, cancel.
     fn export_sheet(&mut self, ui: &mut Ui, m: usize, board: &str, full: Rect) {
         let android = cfg!(target_os = "android");
         let reveal_label = reveal_label();
         let rows = if android { 4.0 } else { 3.0 + reveal_label.is_some() as u32 as f32 };
-        let sheet_h = rows * 56.0 + 64.0;
-        let sheet = Rect::from_min_max(egui::pos2(full.left(), (full.bottom() - sheet_h).max(full.top())), full.max);
-        // scrim: tapping outside closes the sheet
-        let scrim = Rect::from_min_max(full.min, egui::pos2(full.right(), sheet.top()));
-        ui.painter().rect_filled(scrim, 0.0, crate::style::alpha(crate::style::BG_BASE, 140));
-        if ui.interact(scrim, ui.scope_id().with("export_scrim"), Sense::click()).clicked() {
+        // a phone: a sheet from the bottom edge; a computer: a small menu under the share icon that opened it
+        let menu = self.class != crate::layout::Class::Compact;
+        let k = text_scale_pct() as f32 / 100.0;
+        let row_h = 60.0 * k;
+        let sheet = if menu {
+            Rect::from_min_size(egui::pos2(full.right() - 16.0 - 340.0 * k, full.top() + 54.0), Vec2::new(340.0 * k, (rows - 1.0) * row_h + 16.0))
+        } else {
+            Rect::from_min_max(egui::pos2(full.left(), (full.bottom() - rows * row_h - 40.0).max(full.top())), full.max)
+        };
+        // pressing outside closes it
+        if ui.interact(full, ui.scope_id().with("export_scrim"), Sense::click()).clicked() {
             self.viewer.show_export = false;
         }
-        ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_SIDEBAR);
-        ui.painter().line_segment([sheet.left_top() + Vec2::new(sheet.width() / 2.0 - 24.0, 10.0), sheet.left_top() + Vec2::new(sheet.width() / 2.0 + 24.0, 10.0)], Stroke::new(4.0, BORDER_SUBTLE));
-        let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(Vec2::new(16.0, 0.0))));
-        su.add_space(24.0);
+        ui.interact(sheet, ui.scope_id().with("export_sheet"), Sense::click());
+        if menu {
+            ui.painter().rect_filled(full, 0.0, crate::style::alpha(crate::style::BG_BASE, 90));
+            ui.painter().rect_filled(sheet, 20.0, BG_CONTROL);
+            ui.painter().rect_stroke(sheet, 20.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+        } else {
+            ui.painter().rect_filled(full, 0.0, crate::style::alpha(crate::style::BG_BASE, 140));
+            ui.painter().rect_filled(sheet, egui::CornerRadius { nw: 22, ne: 22, sw: 0, se: 0 }, BG_SIDEBAR);
+            ui.painter().line_segment([sheet.left_top() + Vec2::new(sheet.width() / 2.0 - 24.0, 10.0), sheet.left_top() + Vec2::new(sheet.width() / 2.0 + 24.0, 10.0)], Stroke::new(4.0, BORDER_SUBTLE));
+        }
+        let mut su = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink(8.0)));
+        su.spacing_mut().item_spacing.y = 0.0;
+        if !menu {
+            su.add_space(16.0);
+        }
         let w = su.available_width();
         let row = |ui: &mut Ui, label: &str, hint: &str| -> bool {
-            let r = ui.add(egui::Button::new(RichText::new(label).font(semi(16.0)).color(TEXT_PRIMARY)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(w, 48.0)));
-            ui.label(RichText::new(hint).font(body(12.0)).color(TEXT_SECONDARY));
-            r.clicked()
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(w, row_h), Sense::click());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+            let t = hover(ui, &resp);
+            let p = ui.painter();
+            p.rect_filled(r, 14.0, alpha(BG_HOVER, (t * 255.0) as u8));
+            let icon = match label {
+                "Save as PDF" => crate::icon::FILE_TEXT,
+                "Cancel" => crate::icon::X,
+                l if l.starts_with("Save") && !l.contains("show") => crate::icon::DOWNLOAD_SIMPLE,
+                l if l.starts_with("Share") => crate::icon::EXPORT,
+                _ => crate::icon::FOLDER_OPEN,
+            };
+            crate::icon::paint(p, egui::pos2(r.left() + 26.0, r.center().y), icon, 21.0, false, mix(ACCENT, TEXT_SECONDARY, (t * 100.0) as u32));
+            let x = r.left() + 52.0;
+            let y = r.center().y;
+            if hint.is_empty() {
+                p.text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, label, semi(14.5), TEXT_PRIMARY);
+            } else {
+                p.text(egui::pos2(x, y - 9.0 * k), egui::Align2::LEFT_CENTER, label, semi(14.5), TEXT_PRIMARY);
+                let g = super::one_line(ui, hint, body(11.5), TEXT_SECONDARY, r.right() - x - 8.0);
+                p.galley(egui::pos2(x, y + 10.0 * k - g.size().y / 2.0), g, TEXT_SECONDARY);
+            }
+            resp.clicked()
         };
         let ctx = ui.ctx().clone();
         if row(&mut su, if android { "Save to Pictures" } else { "Save as PNG" }, if android { "Pictures/DataHub, shows up in your gallery" } else { "PNG at 2x, in the exports folder" }) {
@@ -490,7 +527,7 @@ impl App {
                 }
             }
         }
-        if row(&mut su, "Cancel", "") {
+        if !menu && row(&mut su, "Cancel", "") {
             self.viewer.show_export = false;
         }
     }
