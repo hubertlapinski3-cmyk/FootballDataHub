@@ -138,9 +138,11 @@ const makePlan = (input, ka) => {
     t = t0 + d;
     if (!nxt) return;
     const on = nxt.row.player;
-    if (e.kind === "pass" && nxt.row.side === r.side && on !== r.player && next - t > 0.15) key(on, t, end);
+    // a loose ball he only got to later: he was not where the pass ended
+    const loose = dist(end, nxt.p0) > 7 * rate * (next - t) + 1;
+    if (e.kind === "pass" && nxt.row.side === r.side && on !== r.player && next - t > 0.15 && !loose) key(on, t, end);
     // the ball at the next man's feet until his own touch
-    if (e.kind !== "shot") dribble(e.kind === "pass" ? on : r.player === on ? on : null, t, next, end, nxt.p0);
+    if (e.kind !== "shot") dribble(loose ? null : e.kind === "pass" ? on : r.player === on ? on : null, t, next, end, nxt.p0);
   });
   const dur = t + (goalAt != null ? 2.2 : 1.3);
   const minute = ka.minute ?? rows[0].minute ?? 0;
@@ -165,10 +167,13 @@ const makePlan = (input, ka) => {
     }
   const scorer = goalAt != null ? rows.filter((r) => motionKind(r.kind) === "shot").pop()?.player ?? ka.player : null;
   const plan = { id: ka.id, att, dur, lead: LEAD, rate, ball, keys, pucks: men.map((m) => m.id), goalAt, shotEnd, scorer, minute, starts };
+  // the move starts with a corner, or a free kick close enough to be sent into the box
+  const k0 = ev.findIndex((e) => e.row.side === att && (e.row.restart === "corner" || (e.row.restart === "free_kick" && e.kind === "pass" && e.p0[0] > 62 && (e.p1 ?? e.p0)[0] > 84)));
+  const kicked = k0 >= 0 ? starts[k0] : null;
   let tracks = null;
   Object.defineProperty(plan, "crew", { enumerable: false, value: () => (tracks ??= crew({
     men: men.map((m) => ({ id: m.id, att: m.side === att, gk: m.pos === "GK", slot: m.slot ?? [50, 34] })),
-    pins, t0: -0.5, t1: dur + 0.5, rate,
+    kick: kicked, pins, t0: -0.5, t1: dur + 0.5, rate,
     ball: (x) => { const q = ballAt(plan, x); return [cl(q[0], 0, L), q[1]]; },
   })) });
   return plan;
