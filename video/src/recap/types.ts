@@ -70,6 +70,8 @@ export type Look = {
   beardStyle?: string;
   /** eyebrow thickness, 1 is normal */
   brows?: number;
+  /** eye colour, brown when not given */
+  eyes?: string;
   /** round, square, slim or long */
   face?: string;
   /** colour of a headband */

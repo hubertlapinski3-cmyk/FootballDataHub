@@ -119,14 +119,14 @@ const bootSdf: SDF = (() => {
 })();
 
 const FACE_GLSL = /* glsl */ `
-  uniform vec3 uSkin, uHair; uniform vec4 uEye, uMouth, uBrow; uniform float uBeard, uChin, uTache, uFlush, uGlasses, uBrowW;
+  uniform vec3 uSkin, uHair, uIris; uniform vec4 uEye, uMouth, uBrow; uniform float uBeard, uChin, uTache, uFlush, uGlasses, uBrowW;
   float seg(vec2 p, vec2 a, vec2 b, float r0, float r1) { vec2 d = b - a; float h = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0); return length(p - a - d * h) - mix(r0, r1, h); }
   float cov(float d) { float w = max(fwidth(d), 1e-5); return clamp(0.5 - d / w, 0.0, 1.0); }
   void face(inout vec3 alb, inout float spec, inout float gloss, vec3 p) {
     if (p.z < 0.02) return;
     vec2 q = p.xy; float m = abs(q.x);
     // beard and shade under it
-    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + mix(0.085, 0.055, step(0.9, uBeard)) - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); if (uChin > 0.5) d = max(d, length((q - vec2(0.0, -0.215)) * vec2(1.0, 0.72)) - 0.078); alb = mix(alb, uHair, mix(smoothstep(0.018, -0.03, d), cov(d), step(0.8, uBeard)) * 0.94 * uBeard); }
+    if (uBeard > 0.0) { float b = max(-(q.y + 0.045 - m * m * 1.6) , -0.2) ; float d = max(q.y + mix(0.085, 0.055, step(0.9, uBeard)) - smoothstep(0.13, 0.25, m) * 0.085, 0.0 - 1.0); d = max(d, -(length((q - vec2(0.0, -0.125)) * vec2(1.0, 1.35)) - 0.062)); if (uChin > 0.5) d = max(d, length((q - vec2(0.0, -0.215)) * vec2(1.0, 0.72)) - 0.078); alb = mix(alb, uHair * 0.6, mix(smoothstep(0.018, -0.03, d), cov(d), step(0.83, uBeard)) * 0.94 * uBeard); }
     // cheeks
     alb = mix(alb, alb * vec3(1.12, 0.62, 0.55), (0.30 + uFlush * 0.35) * smoothstep(0.075, 0.0, length((vec2(m, q.y) - vec2(0.165, -0.075)) * vec2(1.0, 1.25))));
     // eyes: x open 0..1, yz gaze, w happy arc 0..1
@@ -140,8 +140,9 @@ const FACE_GLSL = /* glsl */ `
       vec2 g = vec2(e.x * sx, e.y) - uEye.yz * vec2(0.02, 0.022);
       vec3 ec = vec3(0.95);
       ec *= 0.78 + 0.22 * smoothstep(0.07, 0.02, e.y);
-      ec = mix(ec, vec3(0.16, 0.09, 0.05), cov(length(g * vec2(1.0, 0.92)) - 0.036));
-      ec = mix(ec, vec3(0.012), cov(length(g) - 0.024));
+      ec = mix(ec, uIris * 0.45, cov(length(g * vec2(1.0, 0.92)) - 0.037));
+      ec = mix(ec, uIris, cov(length(g * vec2(1.0, 0.92)) - 0.032));
+      ec = mix(ec, vec3(0.012), cov(length(g) - 0.0205));
       ec = mix(ec, vec3(1.7), cov(length(g - vec2(0.012, 0.016)) - 0.0105));
       ec = mix(ec, vec3(0.9), cov(length(g - vec2(-0.012, -0.013)) - 0.005));
       alb = mix(alb, ec, white); spec = mix(spec, 0.6, white); gloss = mix(gloss, 90.0, white);
@@ -173,7 +174,12 @@ const FACE_GLSL = /* glsl */ `
 
 /** toy skin: one warm tone for everybody unless the data gives one, so no player's looks are guessed from a name */
 export const TOY_SKIN = "#e3a878";
-export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; hairTips?: string; beard?: number; beardStyle?: string; brows?: number; face?: string; headband?: string; glasses?: boolean; skin?: string; hero?: boolean };
+/** a skin tone measured in a photo, made ready for the floodlights: they brighten it and push it towards orange */
+const litSkin = (hex: string) => {
+  const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, k = lerp(0.62, 0.92, smooth(0.05, 0.45, l));
+  return "#" + new THREE.Color(lerp(c.r, l, 0.24) * k, lerp(c.g, l, 0.24) * k, lerp(c.b, l, 0.24) * k).getHexString();
+};
+export type FigureSpec = { id: string; name: string; number: number; kit: Kit; gk: boolean; hair?: string; hairColor?: string; facial?: string; hairTips?: string; beard?: number; beardStyle?: string; brows?: number; eyes?: string; face?: string; headband?: string; glasses?: boolean; skin?: string; hero?: boolean };
 export type Face = { eye: [number, number, number, number]; mouth: [number, number, number, number]; brow: [number, number, number, number]; flush?: number };
 export const FACES: Record<string, Face> = {
   calm: { eye: [0.92, 0, 0, 0], mouth: [0, 0.05, 0.35, 0], brow: [0, 0, 1, 0] },
@@ -299,7 +305,9 @@ export class Figure {
   root = new V3();
   chestPos = new V3();
   handPos = [new V3(), new V3()];
-  constructor(public spec: FigureSpec) {
+  spec: FigureSpec;
+  constructor(given: FigureSpec) {
+    const spec = (this.spec = { ...given, skin: given.skin && litSkin(given.skin) });
     this.seed = [...spec.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7);
     const h = spec.hero ? 0.0165 : 0.024;
     const skin = spec.skin ?? TOY_SKIN;
@@ -334,12 +342,12 @@ export class Figure {
     const hairC = new THREE.Color(spec.hairColor ?? "#3a2a1c");
     // the beard is painted on the skin; a full one is sculpted as well
     const style = spec.beardStyle ?? (spec.facial === "moustache" ? "moustache" : (spec.beard ?? (spec.facial ? 1 : 0)) > 0.8 ? "full" : (spec.beard ?? 0) > 0 ? "short" : "none");
-    const paint = { none: 0, moustache: 0, stubble: 0.3, short: 0.68, goatee: 0.85, full: 1 }[style] ?? 0;
+    const paint = { none: 0, moustache: 0, stubble: 0.32, short: 0.8, goatee: 0.85, full: 1 }[style] ?? 0;
     const shape = FACES3D[spec.face ?? "round"] ? spec.face ?? "round" : "round";
     const fd: MatDef = {
       key: "head" + spec.id,
       uniforms: {
-        ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uBeard: { value: paint }, uChin: { value: style === "goatee" ? 1 : 0 },
+        ...this.faceU, uSkin: { value: new THREE.Color(skin) }, uHair: { value: hairC }, uIris: { value: new THREE.Color(spec.eyes ?? "#70503a") }, uBeard: { value: paint }, uChin: { value: style === "goatee" ? 1 : 0 },
         uTache: { value: style === "moustache" || style === "goatee" || style === "full" ? 1 : 0 }, uGlasses: { value: spec.glasses ? 1 : 0 }, uBrowW: { value: clamp(spec.brows ?? 1, 0.6, 1.7) },
       },
       pars: FACE_GLSL,
