@@ -223,6 +223,14 @@ export class Show {
     return s;
   }
 
+  /** the man nearest the ball when the shot is stopped, keeper and shooter aside */
+  private blocker(pl: Play): string {
+    const c = pl.ball(pl.fin.tEnd), far = (id: string) => {
+      const q = sampleActor(pl.actors[id], pl.fin.tEnd, 0);
+      return Math.hypot(q.x - c[0], q.z - c[2]);
+    };
+    return pl.ids.filter((id) => id !== pl.fin.shooter && id !== pl.keeper).sort((a, b) => far(a) - far(b))[0] ?? "";
+  }
   private finishPos(pl: Play, u: number): V3 {
     const { fin, S, goalDir: g } = pl, V = this.vertical;
     const side: [number, number] = [-g[1], g[0]];
@@ -264,7 +272,7 @@ export class Show {
       const t = x <= 1 ? x * fin.tShot : x <= 2 ? lerp(fin.tShot, fin.tEnd, x - 1) : fin.tEnd + 0.5, q = sampleActor(pl.actors[fin.shooter], t, 0), b = pl.ball(Math.min(t, fin.tEnd));
       return { t, pos: this.finishPos(pl, t), see: (t > fin.tShot + 0.1 ? [b] : [[q.x, 1, q.z], b]) as V3[] };
     });
-    this.clearView("f" + ka.id, pl, [fin.shooter, fin.passer ?? "", pl.keeper ?? ""], at);
+    this.clearView("f" + ka.id, pl, [fin.shooter, fin.passer ?? "", pl.keeper ?? "", fin.outcome === "blocked" ? this.blocker(pl) : ""], at);
     if (pl.keeper && u > fin.tShot) {
       // no one the lens flies past fills the picture
       for (const id of [pl.keeper, fin.shooter]) {
@@ -336,7 +344,7 @@ export class Show {
         // in front of the post he dives to (or beside the man who blocks it), the whole reach coming at the lens
         const s = z > 0 ? 1 : -1, zz = clamp(z, -3.4, 3.4);
         const c = pl.ball(fin.tEnd), blocked = fin.outcome === "blocked";
-        const ke = blocked ? pl.ids.filter((i) => i !== fin.shooter && i !== pl.keeper).sort((a, b) => { const d = (i: string) => { const q = sampleActor(pl.actors[i], fin.tEnd, 0); return Math.hypot(q.x - c[0], q.z - c[2]); }; return d(a) - d(b); })[0] : pl.keeper ?? "";
+        const ke = blocked ? this.blocker(pl) : pl.keeper ?? "";
         const at = (q: number): V3 => (blocked ? [c[0] - g[0] * 0.6 + side[0] * s * lerp(4.6, 4.0, q), 0.8, c[2] - g[1] * 0.6 + side[1] * s * lerp(4.6, 4.0, q)] : [HL - lerp(5.8, 5.0, q), 0.8, zz + s * lerp(3.0, 2.4, q)]);
         const pos = at(k);
         this.playAt(ka, t, pos);
@@ -539,7 +547,7 @@ export class Show {
     crowdU.uWild.value = p.side === "home" ? 1 : 0.15;
     crowdU.uWildAway.value = p.side === "away" ? 1 : 0.15;
     const an = lerp(-0.75, 0.32, smooth(-0.6, 3.8, u)), R = lerp(V ? 5.6 : 5.0, V ? 4.7 : 4.1, smooth(0, 3.4, u));
-    const cam = alive({ pos: [(-6 - Math.cos(an) * R) * h, 0.75, Math.sin(an) * R], look: [-6 * h, V ? 1.12 : 1.22, V ? 0 : 0.95 * h], fov: V ? 50 : 36, roll: lerp(-4, 1, smooth(0, 3, u)), up: V ? 0.3 : 0 }, T, 0.01);
+    const cam = alive({ pos: [(-6 - Math.cos(an) * R) * h, 0.75, Math.sin(an) * R], look: [-6 * h, V ? 1.12 : 1.22, V ? 0 : -0.95 * h], fov: V ? 50 : 36, roll: lerp(-4, 1, smooth(0, 3, u)), up: V ? 0.3 : 0 }, T, 0.01);
     this.grass.at(-7.5 * h, 0);
     return { cam, lens: { focus: R, blur: 9, bloom: 1 } };
   }
