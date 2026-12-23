@@ -872,6 +872,7 @@ impl App {
     }
 
     fn compare_team_pickers(&mut self, ui: &mut Ui, teams: &[(usize, usize, String)]) {
+                set_pair(self.one_match_pair());
                 for (k, label) in [(0, "Left team"), (1, "Right team")] {
                     let cur = if k == 0 { self.compare.left } else { self.compare.right };
                     let cur_label = teams.iter().find(|t| Some((t.0, t.1)) == cur).map(|t| t.2.clone()).unwrap_or_default();
@@ -894,18 +895,30 @@ impl App {
                     });
                     });
                 }
-                ui.horizontal_wrapped(|ui| {
-                    for (i, g) in ["Attack", "Passing", "Pressing", "Defence"].iter().enumerate() {
-                        if chip(ui, g, self.compare.groups[i], true) {
-                            self.compare.groups[i] = !self.compare.groups[i];
+                for pair in [[(0, "Attack"), (1, "Passing")], [(2, "Pressing"), (3, "Defence")]] {
+                    ui.horizontal(|ui| {
+                        for (i, g) in pair {
+                            if chip(ui, g, self.compare.groups[i], true) {
+                                self.compare.groups[i] = !self.compare.groups[i];
+                            }
                         }
-                    }
-                });
+                    });
+                }
+                set_pair(None);
+    }
+
+    /// The colours of the match page when both picks are the two sides of one match.
+    fn one_match_pair(&self) -> Option<[Color32; 2]> {
+        let (l, r) = (self.compare.left?, self.compare.right?);
+        let s = &self.lib.entries.get(l.0)?.s;
+        (l.0 == r.0 && l.1 != r.1).then(|| [hex(&s.colours[l.1]), hex(&s.colours[r.1])])
     }
 
     /// Teams compare: the head-to-head rows, bands and shot maps of the picked teams.
     fn compare_team_results(&mut self, ui: &mut Ui) {
                 let (Some(l), Some(r)) = (self.compare.left, self.compare.right) else { return };
+                let pair = self.one_match_pair();
+                set_pair(pair);
                 let (el, er) = (self.lib.entries[l.0].clone(), self.lib.entries[r.0].clone());
                 let (tl, tr) = (&el.s.teams[l.1], &er.s.teams[r.1]);
                 ui.add_space(8.0);
@@ -978,9 +991,9 @@ impl App {
                 }
                 if self.compare.groups[2] {
                     let band = |v: Option<f64>| match v {
-                        Some(v) if v < 8.0 => "Elite press (<8)",
-                        Some(v) if v <= 12.0 => "Medium block (8 to 12)",
-                        Some(_) => "Low block (>12)",
+                        Some(v) if v < 8.0 => "High press, PPDA under 8",
+                        Some(v) if v <= 12.0 => "Medium press, PPDA 8 to 12",
+                        Some(_) => "Low press, PPDA over 12",
                         None => "No data",
                     };
                     ui.columns(2, |c| {
@@ -993,8 +1006,8 @@ impl App {
                 ui.horizontal(|ui| {
                     for (slot, (mi, si)) in [l, r].into_iter().enumerate() {
                         let id = format!("07_shot_map_{}", if si == 0 { "home" } else { "away" });
-                        // Compare boards use the series colours: A for the left club, B for the right
-                        if self.draw_board_mode(ui, mi, &id, w, true, false, Some((si, slot))).clicked() {
+                        // two sides of one match keep their colours; any other pair takes the series: A left, B right
+                        if self.draw_board_mode(ui, mi, &id, w, true, false, pair.is_none().then_some((si, slot))).clicked() {
                             self.push(Screen::Viewer { m: mi, board: id });
                         }
                     }
@@ -1003,6 +1016,7 @@ impl App {
                     self.compare.ran = false;
                     self.compare.swipe = 0.0;
                 }
+        set_pair(None);
         ui.add_space(20.0);
     }
 

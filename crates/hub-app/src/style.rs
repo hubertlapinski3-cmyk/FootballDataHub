@@ -185,11 +185,22 @@ pub fn accent() -> Color32 {
 }
 /// Series A (left / team A / left player): the home blue, the same in every theme.
 pub fn series_a() -> Color32 {
-    SERIES_A
+    PAIR.with(|p| p.get()).map(|p| p[0]).unwrap_or(SERIES_A)
 }
 /// Series B (right / team B / right player) of the applied theme.
 pub fn series_b() -> Color32 {
+    if let Some(p) = PAIR.with(|p| p.get()) {
+        return p[1];
+    }
     if is_dark() { SERIES_B } else { LIGHT_SERIES_B }
+}
+thread_local! {
+    static PAIR: std::cell::Cell<Option<[Color32; 2]>> = const { std::cell::Cell::new(None) };
+}
+/// Colours that stand in for the two series while the two sides of one match are compared, so a team keeps the
+/// colour it has on the match page. None puts the series back.
+pub fn set_pair(p: Option<[Color32; 2]>) {
+    PAIR.with(|c| c.set(p));
 }
 thread_local! {
     static SIDES: std::cell::Cell<[Color32; 2]> = const { std::cell::Cell::new([SERIES_A, SERIES_B]) };

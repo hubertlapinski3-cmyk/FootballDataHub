@@ -34,6 +34,7 @@ impl App {
                                 self.home_main(ui);
                             } else {
                                 self.weekly_card(ui);
+                                ui.add_space(12.0);
                                 self.home_table(ui);
                                 ui.add_space(12.0);
                                 self.home_form(ui);
@@ -228,7 +229,7 @@ impl App {
             let l = League::from_slug(slug).map(|l| l.pill()).unwrap_or(slug);
             p.galley(egui::pos2(r.left(), cy - 8.0 * k), one_line(ui, l, body(12.0), TEXT_MUTED, tag_w - 12.0), TEXT_MUTED);
         }
-        let state_w = if w > 620.0 { 84.0 } else { 0.0 };
+        let state_w = if w > 620.0 { 56.0 } else { 0.0 };
         let mid = r.left() + tag_w + (w - tag_w - state_w) / 2.0;
         let score_w = 58.0 * k;
         let plate = Rect::from_center_size(egui::pos2(mid, cy), Vec2::new(score_w, 30.0 * k));
@@ -245,7 +246,7 @@ impl App {
             let col = if won[1 - side] { TEXT_SECONDARY } else { TEXT_PRIMARY };
             let font = if won[side] { semi(14.0) } else { body(14.0) };
             let full = p.layout_no_wrap(name.clone(), font.clone(), col);
-            let g = if full.size().x <= half || short.is_empty() { one_line(ui, name, font, col, half.max(20.0)) } else { one_line(ui, short, font, col, half.max(20.0)) };
+            let g = if full.size().x <= half || short.chars().count() < 5 { one_line(ui, name, font, col, half.max(20.0)) } else { one_line(ui, short, font, col, half.max(20.0)) };
             let x = if side == 0 { cr.left() - 10.0 - g.size().x } else { cr.right() + 10.0 };
             p.galley(egui::pos2(x, cy - g.size().y / 2.0), g, col);
         }
@@ -280,6 +281,8 @@ impl App {
         }
         enum Line {
             Day(usize, usize),
+            /// Two days of one match each, side by side.
+            Twins(usize),
             Pair(usize, usize),
         }
         let w = ui.available_width() - 20.0;
@@ -288,7 +291,14 @@ impl App {
         let mut lines: Vec<(f32, Line)> = vec![];
         let (mut y, mut i) = (0.0, 0);
         while i < rows.len() {
-            let n = rows[i..].iter().take_while(|r| r.1.date == rows[i].1.date).count();
+            let same = |i: usize| rows[i.min(rows.len())..].iter().take_while(|r| r.1.date == rows[i].1.date).count();
+            let n = same(i);
+            if cols == 2 && n == 1 && same(i + 1) == 1 {
+                lines.push((y, Line::Twins(i)));
+                y += DAY_ROW + MATCH_ROW;
+                i += 2;
+                continue;
+            }
             lines.push((y, Line::Day(i, n)));
             y += DAY_ROW;
             for a in (i..i + n).step_by(cols) {
@@ -303,18 +313,32 @@ impl App {
             let top = ui.max_rect().min;
             let first = lines.partition_point(|l| l.0 < view.top() - DAY_ROW - MATCH_ROW);
             for (ly, line) in lines[first..].iter().take_while(|l| l.0 < view.bottom()) {
+                let gap = 40.0;
+                let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+                let today = self.data.today();
+                let day = |ui: &Ui, a: usize, n: usize, x: f32, end: f32| {
+                    let at = egui::pos2(x, top.y + ly + DAY_ROW - 14.0);
+                    let g = ui.painter().layout_no_wrap(day_text(&rows[a].1.date, today), semi(14.0), TEXT_PRIMARY);
+                    let gw = g.size().x;
+                    ui.painter().galley(at - Vec2::new(0.0, g.size().y / 2.0), g, TEXT_PRIMARY);
+                    ui.painter().text(at + Vec2::new(gw + 10.0, 0.0), egui::Align2::LEFT_CENTER, n.to_string(), body(12.0), TEXT_MUTED);
+                    ui.painter().line_segment([at + Vec2::new(gw + 34.0, 0.0), egui::pos2(end, at.y)], Stroke::new(1.0, BORDER_SUBTLE));
+                };
                 match *line {
-                    Line::Day(a, n) => {
-                        let at = egui::pos2(top.x, top.y + ly + DAY_ROW - 14.0);
-                        let g = ui.painter().layout_no_wrap(day_text(&rows[a].1.date, self.data.today()), semi(14.0), TEXT_PRIMARY);
-                        let gw = g.size().x;
-                        ui.painter().galley(at - Vec2::new(0.0, g.size().y / 2.0), g, TEXT_PRIMARY);
-                        ui.painter().text(at + Vec2::new(gw + 10.0, 0.0), egui::Align2::LEFT_CENTER, n.to_string(), body(12.0), TEXT_MUTED);
-                        ui.painter().line_segment([at + Vec2::new(gw + 34.0, 0.0), egui::pos2(top.x + w, at.y)], Stroke::new(1.0, BORDER_SUBTLE));
+                    Line::Day(a, n) => day(ui, a, n, top.x, top.x + w),
+                    Line::Twins(a) => {
+                        for c in 0..2 {
+                            let x = top.x + c as f32 * (cw + gap);
+                            day(ui, a + c, 1, x, x + cw);
+                            let (l, m) = rows[a + c];
+                            let r = Rect::from_min_size(egui::pos2(x + 8.0, top.y + ly + DAY_ROW), Vec2::new(cw - 16.0, MATCH_ROW));
+                            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(&m.id));
+                            if self.match_row(&mut cell, &l.slug, m, cw - 16.0) {
+                                open = Some(m.clone());
+                            }
+                        }
                     }
                     Line::Pair(a, n) => {
-                        let gap = 40.0;
-                        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
                         for c in 0..n {
                             let (l, m) = rows[a + c];
                             let r = Rect::from_min_size(egui::pos2(top.x + c as f32 * (cw + gap) + 8.0, top.y + ly), Vec2::new(cw - 16.0, MATCH_ROW));

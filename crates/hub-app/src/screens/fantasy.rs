@@ -8,7 +8,7 @@ use matchhub::fantasy::{self as fx, Keep, MatchLine, Next, Panel, PlayerSeason, 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-pub const SORTS: [&str; 6] = ["Buy Score", "Pts / 90", "Floor / 90", "Ceiling / 90", "Value / €M", "Total Pts"];
+pub const SORTS: [&str; 6] = ["Buy Score", "Pts / 90", "Steady / 90", "Attacking / 90", "Value / €M", "Total Pts"];
 
 /// The season of every Bundesliga player from the stored matches.
 #[derive(Default)]
@@ -436,7 +436,9 @@ impl App {
     }
 
     fn fantasy_stars(&mut self, ui: &mut Ui) {
-        let picks: Vec<PlayerSeason> = fx::star_picks(&self.fantasy.rated, self.fantasy.min_minutes as f64).into_iter().cloned().collect();
+        let mut picks: Vec<PlayerSeason> = fx::star_picks(&self.fantasy.rated, self.fantasy.min_minutes as f64).into_iter().cloned().collect();
+        // the best defender, midfielder and forward, most points first
+        picks.sort_by(|a, b| b.star_pts().partial_cmp(&a.star_pts()).unwrap_or(std::cmp::Ordering::Equal));
         if picks.is_empty() {
             return;
         }
@@ -519,12 +521,12 @@ impl App {
         ui.label(RichText::new("Best Buys").font(bold(15.0)).color(fg()));
         ui.label(RichText::new(format!("{} players · badges are the buy score: season points, the last five matches and the next three opponents", rows.len())).font(body(12.0)).color(sub()));
         ui.add_space(6.0);
-        // column widths: player, next 3, pts, floor, ceiling, price, buy score, shortlist
+        // column widths: player, next 3, pts, steady part, attacking part, price, buy score, shortlist
         let cols: Vec<(&str, f32, Option<usize>)> = if compact {
             vec![("Player", (width - 58.0 - 46.0 - 60.0 - 44.0).max(120.0), None), ("Pts / 90", 58.0, Some(1)), ("Buy", 46.0, Some(0)), ("Start", 60.0, None), ("", 44.0, None)]
         } else {
             let fixed = 140.0 + 3.0 * 58.0 + 82.0 + 52.0 + 72.0 + 96.0;
-            vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Floor", 58.0, Some(2)), ("Ceiling", 58.0, Some(3)), ("€M", 82.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
+            vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Steady", 58.0, Some(2)), ("Attack", 58.0, Some(3)), ("€M", 82.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
         };
         let total: f32 = cols.iter().map(|c| c.1).sum();
         let mut sort_to: Option<usize> = None;
@@ -729,7 +731,7 @@ impl App {
                 });
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(format!("{} points · {:.1} per 90 · floor {:.1} · ceiling {:.1}", p.total, p.pts_90, p.floor_pts_90, p.ceiling_pts_90)).font(body(12.0)).color(sub()));
+            ui.label(RichText::new(format!("{} points · {:.1} per 90 · {:.1} steady + {:.1} from attack", p.total, p.pts_90, p.floor_pts_90, p.ceiling_pts_90)).font(body(12.0)).color(sub()));
             let cur = self.fantasy.keep.start.get(&p.id).copied().unwrap_or(100);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Start chance").font(body(12.0)).color(sub()));
@@ -822,7 +824,7 @@ impl App {
                     pos_pill(ui, p.pos);
                     ui.add(egui::Label::new(RichText::new(&p.short).font(semi(13.0)).color(fg())).truncate());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Drop").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Remove").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
                             remove = Some(p.id);
                         }
                         let on = self.fantasy.keep.stars.contains(&p.id);
@@ -982,8 +984,6 @@ impl App {
         let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| self.fantasy.rated.iter().find(|p| p.id == *i)).cloned().collect::<Vec<_>>().iter().map(|p| (p.pos, p.short.clone(), self.fantasy.proj.expected(p.id, 1), chosen.contains(&p.id), self.face_tex(p.id, &p.name))).collect();
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Explore").font(body(16.0)).color(TEXT_SECONDARY));
-            ui.add_space(-8.0);
             headline(ui, &format!("Tactics {}-{}-{}", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2), 34.0);
             tactics_pitch(ui, &eleven);
         });
@@ -991,8 +991,8 @@ impl App {
 
     fn fantasy_matrix(&mut self, ui: &mut Ui, width: f32) {
         let squad: Vec<PlayerSeason> = self.fantasy.keep.squad.iter().filter_map(|id| self.fantasy.rated.iter().find(|p| p.id == *id).cloned()).collect();
-        ui.label(RichText::new("3-matchday planner").font(bold(15.0)).color(fg()));
-        ui.label(RichText::new("Expected points of your squad in MD+1 to MD+3 from the projection table: start chance x per-90 baseline x fixture. ~ marks an estimated fixture order.").font(body(12.0)).color(sub()));
+        ui.label(RichText::new("The next three matchdays").font(bold(15.0)).color(fg()));
+        ui.label(RichText::new("Expected points of your squad: chance to start, usual points per 90 and the opponent. ~ marks an estimated fixture order.").font(body(12.0)).color(sub()));
         ui.add_space(6.0);
         if squad.is_empty() {
             card(lt()).show(ui, |ui| {
@@ -1012,9 +1012,9 @@ impl App {
         // a phone gets narrow columns: the opponent code over the points, no crest
         let compact = width < 560.0;
         let cols = if compact {
-            [("Player", (width - 3.0 * 62.0 - 50.0).max(90.0)), ("MD+1", 62.0), ("MD+2", 62.0), ("MD+3", 62.0), ("3-MD", 50.0)]
+            [("Player", (width - 3.0 * 62.0 - 50.0).max(90.0)), ("Next", 62.0), ("2nd", 62.0), ("3rd", 62.0), ("Sum", 50.0)]
         } else {
-            [("Player", (width - 3.0 * 112.0 - 74.0).max(160.0)), ("MD+1", 112.0), ("MD+2", 112.0), ("MD+3", 112.0), ("3-MD", 74.0)]
+            [("Player", (width - 3.0 * 112.0 - 74.0).max(160.0)), ("Next", 112.0), ("Second", 112.0), ("Third", 112.0), ("Sum", 74.0)]
         };
         let total: f32 = cols.iter().map(|c| c.1).sum();
         ScrollArea::horizontal().id_salt("fantasy_plan_x").auto_shrink([false, true]).show(ui, |ui| {
@@ -1151,7 +1151,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{} → {}", name(*o), name(*n))).font(semi(12.0)).color(fg()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Drop").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("Remove").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
                             drop_at = Some(i);
                         }
                     });
@@ -1162,9 +1162,9 @@ impl App {
                 let c = if res.delta_xp >= 0.0 { RATING_HIGH } else { RATING_LOW };
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(fig(26.0)).color(c));
-                    ui.label(RichText::new("3-MD ΔxP").font(body(12.0)).color(sub()));
+                    ui.label(RichText::new("points gained over three matchdays").font(body(12.0)).color(sub()));
                 });
-                ui.label(RichText::new(format!("MD+1 {:+.0} · MD+2 {:+.0} · MD+3 {:+.0} · squad {:.1}M of {:.1}M", res.after[0] - res.before[0], res.after[1] - res.before[1], res.after[2] - res.before[2], res.value, budget)).font(body(12.0)).color(sub()));
+                ui.label(RichText::new(format!("Next {:+.0} · second {:+.0} · third {:+.0} · squad {:.1}M of {:.1}M", res.after[0] - res.before[0], res.after[1] - res.before[1], res.after[2] - res.before[2], res.value, budget)).font(body(12.0)).color(sub()));
                 for pr in &res.problems {
                     ui.label(RichText::new(pr).font(body(12.0)).color(RATING_MID));
                 }

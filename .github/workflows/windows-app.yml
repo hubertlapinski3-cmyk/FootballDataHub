@@ -46,6 +46,16 @@ jobs:
           $env:GALLIUM_DRIVER = "llvmpipe"
           .\target\release\examples\live.exe out\data out\shots 0:stand:0.2 0:goal:1.5 1:ball:-0.4
           if ($LASTEXITCODE -ne 0) { throw "the window did not open" }
+          # small copies in the log, for whoever reads the run without downloading the pictures
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in (Get-ChildItem out\shots\live_*.png) + (Get-Item out\shots\2_home.png)) {
+            $a = [System.Drawing.Image]::FromFile($f.FullName)
+            $b = New-Object System.Drawing.Bitmap $a, 1000, ([int](1000 * $a.Height / $a.Width))
+            $m = New-Object System.IO.MemoryStream
+            $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $s = [Convert]::ToBase64String($m.ToArray())
+            for ($i = 0; $i -lt $s.Length; $i += 4000) { Write-Output "PIC $($f.Name) $($s.Substring($i, [Math]::Min(4000, $s.Length - $i)))" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

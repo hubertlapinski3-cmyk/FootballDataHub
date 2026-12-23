@@ -100,11 +100,11 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
     crest(s, rx - 20.0, cy, 20.0, &c.crests[1], &c.name(Side::Away), &ac, "crest:1");
     let hn = fit_name(c.m, Side::Home, 15.0, 112.0);
     let an = fit_name(c.m, Side::Away, 15.0, 112.0);
-    // names in the text colour; the series dot (A left, B right) is the only colour beside a name
+    // names in the text colour; a dot in the colour of the side's marks is the only colour beside a name
     s.t(rx - 335.0, cy + 6.0, &hn, 15.0, 800, theme::TEXT, Anchor::End);
     s.t(rx - 160.0, cy + 6.0, &an, 15.0, 800, theme::TEXT, Anchor::Start);
-    s.circle(rx - 335.0 - hn.chars().count() as f64 * 15.0 * 0.72 - 12.0, cy + 1.0, 4.0, theme::SERIES[0], "none", 0.0, "");
-    s.circle(rx - 160.0 - 12.0, cy + 1.0, 4.0, theme::SERIES[1], "none", 0.0, "");
+    s.circle(rx - 335.0 - hn.chars().count() as f64 * 15.0 * 0.72 - 12.0, cy + 1.0, 4.0, &hc, "none", 0.0, "");
+    s.circle(rx - 160.0 - 12.0, cy + 1.0, 4.0, &ac, "none", 0.0, "");
     let score = format!("{} — {}", c.m.team(Side::Home).score, c.m.team(Side::Away).score);
     s.h(rx - 247.0, cy + 10.0, &score, 30.0, theme::TEXT, Anchor::Middle);
     let scope_s = match scope {
@@ -113,9 +113,9 @@ pub fn header(s: &mut Svg, c: &Ctx, title: &str, subtitle: &str, scope: Scope) {
         Scope::Player(t) => format!("PLAYER VIEW · {}", c.name(t).to_uppercase()),
     };
     s.t(rx - 470.0, 104.0, &scope_s, 10.5, 700, theme::MUTED, Anchor::Start);
-    // series rule: A left, B right
-    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[0], "");
-    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, theme::SERIES[1], "");
+    // the rule in the two colours the marks of the board use
+    s.rect(18.0, 136.0, (w - 36.0) / 2.0, 4.0, &hc, "");
+    s.rect(18.0 + (w - 36.0) / 2.0, 136.0, (w - 36.0) / 2.0, 4.0, &ac, "");
 }
 
 pub fn footer(s: &mut Svg, _c: &Ctx, how: &str) {
