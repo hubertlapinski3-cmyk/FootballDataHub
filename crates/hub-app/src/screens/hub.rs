@@ -114,8 +114,11 @@ impl App {
             }
             ScrollArea::vertical().id_salt(("hub", self.hub_tab as u8)).show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
-                self.hub_header(ui, m, &e, self.hub_tab == HubTab::Goals);
-                ui.add_space(12.0);
+                // the replay has its own scoreboard: on a computer it gets the whole height
+                if !(one_row && self.hub_tab == HubTab::Goals) {
+                    self.hub_header(ui, m, &e, self.hub_tab != HubTab::Overview);
+                    ui.add_space(12.0);
+                }
                 if compact {
                     next = tab_row(ui, &labels, cur);
                     ui.add_space(12.0);

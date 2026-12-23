@@ -132,7 +132,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.label(RichText::new(format!("Borussia Dortmund{}", if d.season.is_empty() { String::new() } else { format!(" · {}", d.season) })).font(body(20.0)).color(TEXT_SECONDARY));
                 ui.add_space(-10.0);
-                headline(ui, "BVB", if ui.available_width() < 560.0 { 60.0 } else { 80.0 });
+                headline(ui, "BVB", if ui.available_width() < 560.0 { 60.0 } else { 46.0 });
                 ui.add_space(10.0);
                 if d.row.is_none() && d.matches.is_empty() && d.squad.is_empty() {
                     card(true).show(ui, |ui| {
@@ -284,6 +284,19 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut open: Option<CatalogMatch> = None;
         let w = ui.available_width();
+        // a computer window lists them, one line a match, as everywhere else
+        if self.class != crate::layout::Class::Compact {
+            for (_, m) in &d.matches {
+                let slug = self.data.catalog.as_ref().and_then(|c| c.leagues.iter().find(|l| l.matches.iter().any(|x| x.id == m.id)).map(|l| l.slug.clone())).unwrap_or_default();
+                if self.match_row(ui, &slug, m, w) {
+                    open = Some(m.clone());
+                }
+            }
+            if let Some(m) = open {
+                self.open_remote(&ctx, &m);
+            }
+            return;
+        }
         let cols = crate::layout::columns(w, 270.0, 16.0).clamp(1, 2);
         let cw = crate::layout::column_w(w, cols, 16.0);
         let list: Vec<_> = d.matches.iter().enumerate().collect();
@@ -342,7 +355,7 @@ impl App {
             let g = trunc(ui, &r.team, semi(13.0), TEXT_PRIMARY, w - 278.0);
             ui.painter().galley(egui::pos2(rect.left() + 62.0, rect.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
             let xpts = d.xpts.iter().find(|(t, _)| t == &r.team).map(|(_, v)| format!("{v:.1}")).unwrap_or_else(|| "—".into());
-            let vals = [r.mp.to_string(), format!("{:+}", r.gd()), r.pts.to_string(), xpts];
+            let vals = [r.mp.to_string(), signed(r.gd() as i64), r.pts.to_string(), xpts];
             for (j, v) in vals.iter().enumerate() {
                 let col = if j == 2 { ACCENT } else { TEXT_PRIMARY };
                 let font = if j == 2 { fig(19.0) } else { body(13.0) };

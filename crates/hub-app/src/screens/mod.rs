@@ -29,6 +29,31 @@ use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke
 
 pub const STEPS: [&str; 6] = ["ingest", "enrich", "model", "derive", "render", "report"];
 
+/// A portrait player card on a computer: the same card in two columns, broken at the section heading nearest its
+/// middle. True when it was clicked.
+pub(crate) fn card_columns(ui: &mut Ui, sc: &matchhub::render::svg::Scene, crests: [Option<egui::TextureId>; 2]) -> bool {
+    use matchhub::render::svg::Prim;
+    // section headings of the player cards: bold, at the left margin
+    let cut = sc.prims.iter().filter_map(|p| match p {
+        Prim::T { x, y, sz, w: 700, hd: false, a: 0, .. } if *x < 30.0 && (*sz - 17.0).abs() < 2.5 => Some(*y - sz - 10.0),
+        _ => None,
+    }).min_by(|a, b| (a - sc.h / 2.0).abs().total_cmp(&(b - sc.h / 2.0).abs())).unwrap_or(sc.h);
+    let gap = 20.0;
+    let w = (ui.available_width() - gap) / 2.0;
+    let s = w / sc.w;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w * 2.0 + gap, cut.max(sc.h - cut) * s), Sense::click());
+    for (i, from, to) in [(0, 0.0, cut), (1, cut, sc.h)] {
+        let col = egui::Rect::from_min_size(egui::pos2(rect.left() + i as f32 * (w + gap), rect.top()), Vec2::new(w, rect.height()));
+        ui.painter().rect_filled(col, CARD_RADIUS as f32, BG_SURFACE);
+        let part = egui::Rect::from_min_size(col.min, Vec2::new(w, (to - from) * s));
+        let mut tile = ui.new_child(egui::UiBuilder::new().max_rect(part).id_salt(i));
+        tile.set_clip_rect(part.intersect(ui.clip_rect()));
+        crate::scene::paint(&tile, egui::Rect::from_min_size(egui::pos2(col.left(), col.top() - from * s), Vec2::new(w, sc.h * s)), sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests });
+        ui.painter().rect_stroke(col, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
+    }
+    resp.clicked()
+}
+
 impl App {
     pub fn team_col(&self, m: usize, side: usize) -> Color32 {
         hex(&self.lib.entries[m].s.colours[side])

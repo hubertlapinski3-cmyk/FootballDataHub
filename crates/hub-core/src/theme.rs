@@ -18,6 +18,8 @@ pub const GREY: &str = "#94A3B8";
 pub const FAINT: &str = "#64748B"; // muted: large text and labels only
 pub const PITCH_LINE: &str = "#334155"; // pitch lines stay at --border-subtle
 pub const ACCENT: &str = "#38BDF8"; // --accent, also series A
+/// The strongest figures of the player cards: the lime of the app.
+pub const PLAYER_FIGURE: &str = "#B8F400";
 pub const ACCENT_HOVER: &str = "#7DD3FC";
 pub const LIVE: &str = "#38BDF8";
 /// Series by position: A (left), B (right), then C, D, E.

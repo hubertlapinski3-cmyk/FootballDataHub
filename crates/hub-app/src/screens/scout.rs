@@ -75,7 +75,9 @@ impl App {
         self.league_strip(ui, id);
         if with_search && self.data.league != 0 {
             ui.add_space(8.0);
-            Self::search_box(ui, &mut self.data.query, "Team", lt());
+            let w = ui.available_width();
+            let query = &mut self.data.query;
+            super::hub::seg(ui, if w > 700.0 { 420.0 } else { w }, 48.0, Layout::top_down(egui::Align::Min), |ui| Self::search_box(ui, query, "Team", lt()));
         }
     }
 
@@ -376,7 +378,7 @@ impl App {
             ui.label(RichText::new(if mac {
                 format!("This {} fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder.", local_ingest::COMPUTER)
             } else {
-                "League data is scraped on the Mac by the nightly job, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. To use matches fetched on this computer, pick the other source.".to_string()
+                "League data is collected every night by the job in your repository, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. To use matches fetched on this computer, pick the other source.".to_string()
             }).font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
             if t.running {
@@ -413,14 +415,22 @@ impl App {
                     self.start_weekly(&ctx);
                 }
             } else {
-                if ghost(ui, "Download season files", lt()) {
-                    self.refresh_data(&ctx);
-                }
-                if ghost(ui, "Update now (new matches)", lt()) {
-                    self.start_weekly(&ctx);
-                }
-                if self.data.catalog.is_some() && ghost(ui, "Download all matches", lt()) {
-                    self.download_all(&ctx);
+                // on a computer the update and its two larger sisters stand on one line
+                let jobs = |s: &mut App, ui: &mut Ui| {
+                    if cta(ui, "Update now (new matches)", true) {
+                        s.start_weekly(&ctx);
+                    }
+                    if ghost(ui, "Download season files", lt()) {
+                        s.refresh_data(&ctx);
+                    }
+                    if s.data.catalog.is_some() && ghost(ui, "Download all matches", lt()) {
+                        s.download_all(&ctx);
+                    }
+                };
+                if ui.available_width() >= 560.0 {
+                    ui.horizontal(|ui| jobs(self, ui));
+                } else {
+                    jobs(self, ui);
                 }
             }
             let last = self.last_weekly().map(|d| d.format("%a %-d %b %Y").to_string()).unwrap_or_else(|| "never".into());
@@ -789,7 +799,7 @@ impl App {
     // ------------------------------------------------------------------ one player's season
 
     pub fn scout_player(&mut self, ui: &mut Ui, id: u64) {
-        self.in_column(ui, 720.0, |s, ui| s.scout_player_inner(ui, id));
+        self.in_column(ui, 1280.0, |s, ui| s.scout_player_inner(ui, id));
     }
 
     fn scout_player_inner(&mut self, ui: &mut Ui, id: u64) {
@@ -831,6 +841,11 @@ impl App {
                 ui.add_space(8.0);
                 let sc: Arc<matchhub::render::svg::Scene> = self.data.scout_scene(comp, &ix, &row, &accent_hex());
                 let w = ui.available_width();
+                if w >= 820.0 {
+                    super::card_columns(ui, &sc, [None, None]);
+                    ui.add_space(24.0);
+                    return;
+                }
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());
                 let tile = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 crate::scene::paint(&tile, rect, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: false, crests: [None, None] });

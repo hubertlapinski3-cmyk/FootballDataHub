@@ -572,7 +572,7 @@ impl App {
     }
 
     pub fn player(&mut self, ui: &mut Ui, m: usize, id: u64) {
-        self.in_column(ui, 720.0, |s, ui| s.player_inner(ui, m, id));
+        self.in_column(ui, 1280.0, |s, ui| s.player_inner(ui, m, id));
     }
 
     fn player_inner(&mut self, ui: &mut Ui, m: usize, id: u64) {
@@ -597,10 +597,18 @@ impl App {
                     self.open_player_compare(m, &p);
                 }
                 let w = ui.available_width();
-                if self.draw_board(ui, m, &p.board, w, false, true).clicked() {
+                let path = self.scene_path(m, &p.board);
+                let open = match self.scenes.get(&path) {
+                    Some(sc) if w >= 820.0 => {
+                        let crests = self.crest_ids(ui.ctx(), m);
+                        crate::screens::card_columns(ui, &sc, crests)
+                    }
+                    _ => self.draw_board(ui, m, &p.board, w, false, true).clicked(),
+                };
+                if open {
                     self.push(Screen::Viewer { m, board: p.board.clone() });
                 }
-                ui.label(RichText::new("Tap the card to open it full screen, zoom and inspect each wedge").font(body(12.0)).color(TEXT_SECONDARY));
+                ui.label(RichText::new("Click the card to open it full screen and inspect each wedge").font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(20.0);
             });
         });
@@ -836,22 +844,18 @@ impl App {
                         ("Aerials won", ratio(tl.aerials), ratio(tr.aerials), tl.aerials.0 as f64, tr.aerials.0 as f64, None),
                     ]);
                 }
-                for (label, a, b, fa, fb, def) in rows {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
-                    let p = ui.painter();
-                    let mid = rect.center().x;
-                    p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &a, fig(19.0), TEXT_PRIMARY);
-                    p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &b, fig(19.0), TEXT_PRIMARY);
-                    p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
-                    pill_bars(p, rect, rect.top() + 22.0, fa, fb);
-                    // the definition under the row: the vendored one (PPDA names the active variant), else the row's own note
-                    let shown = matchhub::definitions::line(label, pv).filter(|_| DEFINED_ROWS.contains(&label)).or_else(|| def.map(|d| d.to_string()));
-                    if let Some(t) = matchhub::definitions::tooltip(label, pv) {
-                        resp.on_hover_text(t);
-                    }
-                    if let Some(d) = shown {
-                        definition_chip(ui, &d, true);
-                    }
+                // a wide window sets the rows in two columns, so the whole comparison and the shot maps stand together
+                let w = ui.available_width();
+                let cols = if w >= 860.0 { 2 } else { 1 };
+                let cw = crate::layout::column_w(w, cols, 40.0);
+                for chunk in rows.chunks(cols) {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 40.0;
+                        for (label, a, b, fa, fb, def) in chunk {
+                            let tip = matchhub::definitions::tooltip(label, pv).or_else(|| def.map(|d| d.to_string()));
+                            compare_row(ui, cw, label, [a, b], [*fa, *fb], tip);
+                        }
+                    });
                 }
                 if self.compare.groups[2] {
                     let band = |v: Option<f64>| match v {
@@ -991,17 +995,7 @@ impl App {
                 _ => group_rows_per90(&pl.vals, &pr.vals, g),
             };
             for (label, a, b, fa, fb) in rows {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 68.0), Sense::hover());
-                if let Some(t) = matchhub::definitions::tooltip(label, self.ppda_variant()) {
-                    resp.on_hover_text(t);
-                }
-                let p = ui.painter();
-                let mid = rect.center().x;
-                // label on its own line so long names never meet the figures
-                p.text(egui::pos2(mid, rect.top() + 4.0), egui::Align2::CENTER_TOP, label, semi(11.5), TEXT_SECONDARY);
-                p.text(egui::pos2(rect.left(), rect.top() + 22.0), egui::Align2::LEFT_TOP, &a, fig(19.0), TEXT_PRIMARY);
-                p.text(egui::pos2(rect.right(), rect.top() + 22.0), egui::Align2::RIGHT_TOP, &b, fig(19.0), TEXT_PRIMARY);
-                pill_bars(p, rect, rect.top() + 52.0, fa, fb);
+                compare_row(ui, ui.available_width(), label, [&a, &b], [fa, fb], matchhub::definitions::tooltip(label, self.ppda_variant()));
             }
         }
         ui.add_space(20.0);
@@ -1060,7 +1054,7 @@ impl App {
                         card(lt()).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             let mut v = self.prefs.reduced_motion;
-                            if ui.checkbox(&mut v, RichText::new("Reduce motion (no entrance animations on boards and lists)").font(body(13.0))).changed() {
+                            if switch(ui, &mut v, "Reduce motion (no entrance animations on boards and lists)") {
                                 self.prefs.reduced_motion = v;
                                 self.save_prefs();
                             }
@@ -1077,7 +1071,7 @@ impl App {
                         card(lt()).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             let mut v = self.prefs.personal_fetch;
-                            if ui.checkbox(&mut v, RichText::new("Allow fetching from WhoScored, FotMob and SofaScore on this device").font(body(13.0))).changed() {
+                            if switch(ui, &mut v, "Allow fetching from WhoScored, FotMob and SofaScore on this device") {
                                 self.prefs.personal_fetch = v;
                                 self.save_prefs();
                             }
@@ -1335,27 +1329,42 @@ pub(crate) fn series_dot(ui: &mut Ui, col: Color32) {
     ui.painter().circle_filled(egui::pos2(r.center().x, r.top() + 24.0), 4.0, col);
 }
 
-/// One comparison bar: a 6px surface pill track around the midpoint, series A growing left and series B
-/// right, the leader filling its half, a 2px canvas gap at the centre.
-pub(crate) fn pill_bars(p: &egui::Painter, rect: egui::Rect, y: f32, fa: f64, fb: f64) {
-    let (track_fill, gap) = if is_dark() { (BG_SURFACE, BG_BASE) } else { (LIGHT_SURFACE, LIGHT_BASE) };
-    let track_w = rect.width() * 0.56;
-    let half = track_w / 2.0;
-    let mid = rect.center().x;
-    p.rect_filled(egui::Rect::from_min_size(egui::pos2(mid - half, y), Vec2::new(track_w, 6.0)), 3.0, track_fill);
-    let top = fa.max(fb).max(1e-9);
-    let (wl, wr) = (half * (fa / top) as f32, half * (fb / top) as f32);
-    if wl > 0.5 {
-        p.rect_filled(egui::Rect::from_min_max(egui::pos2(mid - wl, y), egui::pos2(mid, y + 6.0)), 3.0, series_a());
+/// One figure of a comparison: its name in the middle, a bar growing outward on each side, the two values at the
+/// ends with the better one bright. The definition is in the tooltip. A narrow column puts the name above the bars.
+pub(crate) fn compare_row(ui: &mut Ui, w: f32, label: &str, text: [&str; 2], v: [f64; 2], tip: Option<String>) {
+    let k = text_scale_pct() as f32 / 100.0;
+    let slim = w < 460.0 * k;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, if slim { 50.0 } else { 38.0 } * k), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
     }
-    if wr > 0.5 {
-        p.rect_filled(egui::Rect::from_min_max(egui::pos2(mid, y), egui::pos2(mid + wr, y + 6.0)), 3.0, series_b());
+    let t = hover(ui, &resp);
+    let p = ui.painter();
+    if t > 0.0 {
+        p.rect_filled(rect.expand2(Vec2::new(8.0, 0.0)), 12.0, alpha(BG_CONTROL, (t * 160.0) as u8));
     }
-    p.rect_filled(egui::Rect::from_min_max(egui::pos2(mid - 1.0, y - 1.0), egui::pos2(mid + 1.0, y + 7.0)), 0.0, gap);
+    let (label_w, value_w) = (if slim { 6.0 } else { 178.0 * k }, 62.0 * k);
+    let y = if slim { rect.bottom() - 14.0 * k } else { rect.center().y };
+    p.text(egui::pos2(rect.center().x, if slim { rect.top() + 12.0 * k } else { y }), egui::Align2::CENTER_CENTER, label, semi(12.5), TEXT_SECONDARY);
+    let top = v[0].max(v[1]).max(1e-9);
+    let long = (w - label_w) / 2.0 - value_w;
+    for side in [0usize, 1] {
+        let out = if side == 0 { -1.0 } else { 1.0 };
+        let x0 = rect.center().x + out * label_w / 2.0;
+        let bar = |len: f32| egui::Rect::from_two_pos(egui::pos2(x0, y - 4.0), egui::pos2(x0 + out * len, y + 4.0));
+        p.rect_filled(bar(long), 4.0, BG_SURFACE);
+        let len = long * (v[side].max(0.0) / top) as f32;
+        if len > 1.0 {
+            p.rect_filled(bar(len.max(8.0)), 4.0, if side == 0 { series_a() } else { series_b() });
+        }
+        let ahead = v[side] >= v[1 - side];
+        let (x, al) = if side == 0 { (rect.left(), egui::Align2::LEFT_CENTER) } else { (rect.right(), egui::Align2::RIGHT_CENTER) };
+        p.text(egui::pos2(x, y), al, text[side], fig(18.0), if ahead { TEXT_PRIMARY } else { TEXT_MUTED });
+    }
+    if let Some(t) = tip {
+        resp.on_hover_text(t);
+    }
 }
-
-/// Compare rows that show their definition under the figures (the others only on hover).
-const DEFINED_ROWS: [&str; 5] = ["PPDA", "Field tilt %", "xGOT", "Progressive passes", "High regains"];
 
 /// Both sides of a players comparison, ready for the bars.
 struct CmpPair {

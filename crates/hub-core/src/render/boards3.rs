@@ -681,7 +681,7 @@ fn wrap_text(text: &str, size: f64, max_w: f64) -> Vec<String> {
 pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
     const PW: f64 = 640.0;
     const PAPER: &str = crate::theme::TEXT;
-    const SAGE: &str = crate::theme::ACCENT;
+    const SAGE: &str = crate::theme::PLAYER_FIGURE;
     const CARD: &str = crate::theme::PANEL;
     const CARD_HI: &str = crate::theme::PANEL_HI;
     const HAIR: &str = crate::theme::LINE;
@@ -838,7 +838,7 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
     y += 26.0;
 
     // ---- touch map
-    s.t(24.0, y, "Where he had the ball and where he defended", 17.0, 700, PAPER, Anchor::Start);
+    s.t(24.0, y, "On the ball and in defence", 17.0, 700, PAPER, Anchor::Start);
     y += 18.0;
     // vertical pitch, full card width, attacking up
     let pm = Pitch::up(20.0, y, PW - 40.0, 720.0, 0.0);

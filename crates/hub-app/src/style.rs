@@ -915,28 +915,55 @@ pub fn ticket_body(p: &egui::Painter, rect: egui::Rect, seam: f32, tone: Tone, h
     [top, low]
 }
 
-/// Won, drawn and lost as three tiles whose heights follow their share of the matches played.
+/// Won, drawn and lost as one bar, each part as wide as its share, with the count and its name in it.
 pub fn outcome_tiles(ui: &mut Ui, w: u32, d: u32, l: u32) {
     let n = (w + d + l).max(1) as f32;
-    let width = ui.available_width();
     let k = text_scale_pct() as f32 / 100.0;
-    let (low, high) = (44.0 * k, 92.0 * k);
-    let gap = 8.0;
-    let cw = (width - 2.0 * gap) / 3.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, high), Sense::hover());
-    let most = w.max(d).max(l).max(1) as f32;
-    let soft = blend(ACCENT, TEXT_PRIMARY, 60);
-    for (i, (v, label, fill)) in [(w, "WON", ACCENT), (d, "DRAWN", soft), (l, "LOST", TEXT_PRIMARY)].into_iter().enumerate() {
-        let h = low + (high - low) * v as f32 / most;
-        let x = rect.left() + i as f32 * (cw + gap);
-        let r = egui::Rect::from_min_max(egui::pos2(x, rect.bottom() - h), egui::pos2(x + cw, rect.bottom()));
-        ui.painter().rect_filled(r, 14.0, fill);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0 * k), Sense::hover());
+    let parts: Vec<_> = [(w, "won", ACCENT, ON_SILVER), (d, "drawn", blend(ACCENT, BG_CONTROL, 38), TEXT_PRIMARY), (l, "lost", BG_CONTROL, TEXT_PRIMARY)].into_iter().filter(|p| p.0 > 0).collect();
+    let gap = 4.0;
+    // even one match in thirty keeps the room its label needs
+    let least = 78.0 * k;
+    let spare = (width - gap * (parts.len().max(1) - 1) as f32 - least * parts.len() as f32).max(0.0);
+    let mut x = rect.left();
+    for (v, label, fill, ink) in parts {
+        let pw = least + spare * v as f32 / n;
+        let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(pw, rect.height()));
+        ui.painter().rect_filled(r, 12.0, fill);
         let mut job = egui::text::LayoutJob::default();
-        job.append(&format!("{:.0}%", v as f32 / n * 100.0), 0.0, egui::TextFormat::simple(fig(22.0), ON_SILVER));
-        job.append(label, 5.0, egui::TextFormat::simple(fig(15.0), blend(ON_SILVER, fill, 74)));
+        job.append(&v.to_string(), 0.0, egui::TextFormat::simple(fig(19.0), ink));
+        job.append(label, 6.0, egui::TextFormat::simple(semi(13.0), ink));
         let g = ui.painter().layout_job(job);
-        ui.painter().galley(egui::pos2(r.center().x - g.size().x / 2.0, r.bottom() - 10.0 * k - g.size().y), g, ON_SILVER);
+        ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
+        x += pw + gap;
     }
+}
+
+/// A setting that is on or off: a switch with its text beside it. True when it was changed.
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> bool {
+    let k = text_scale_pct() as f32 / 100.0;
+    let w = ui.available_width();
+    let g = ui.painter().layout(label.to_string(), body(14.0), fg(), (w - 64.0).max(80.0));
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, (g.size().y + 12.0).max(48.0 * k)), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let state = *on;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, state, label));
+    let t = glide(ui.ctx(), resp.id, *on as u8 as f32, ARRIVE);
+    let track = egui::Rect::from_min_size(egui::pos2(r.left(), r.center().y - 13.0), Vec2::new(46.0, 26.0));
+    ui.painter().rect(track, 13.0, mix(ACCENT, BG_CONTROL, (t * 100.0) as u32), Stroke::new(1.0, TEXT_MUTED), egui::StrokeKind::Inside);
+    ui.painter().circle_filled(egui::pos2(track.left() + 13.0 + 20.0 * t, track.center().y), 9.0, mix(ON_PRIMARY, TEXT_PRIMARY, (t * 100.0) as u32));
+    ui.painter().galley(egui::pos2(track.right() + 14.0, r.center().y - g.size().y / 2.0), g, fg());
+    if resp.clicked() {
+        *on = !*on;
+        return true;
+    }
+    false
+}
+
+/// A difference with its sign; nothing in front of zero.
+pub fn signed(v: i64) -> String {
+    if v == 0 { "0".into() } else { format!("{v:+}") }
 }
 
 /// A football shirt centred on `c`, `size` wide.

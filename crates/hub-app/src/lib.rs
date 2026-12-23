@@ -673,6 +673,8 @@ impl App {
                 self.toast(&ctx, &format!("Build failed: {e}"));
             }
         }
+        // a finished build may have moved the match of this screen in the list, or opened another screen
+        let scr = self.screen();
         let bg = if dark { style::BG_BASE } else { style::LIGHT_BASE };
         let safe = self.safe_rect(&ctx);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(bg).inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {

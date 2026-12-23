@@ -29,6 +29,8 @@ compiles to DEX.
 | `crates/hub-app/src/style.rs` | **Design tokens and shared widgets.** Screens take colours, type and components only from here |
 | `crates/hub-app/src/android_bridge.rs` | JNI helpers (raw `jni-sys`) for system font scale, keyboard inset and gesture exclusion; no-ops off Android |
 | `crates/hub-app/src/scene.rs` | Native painter for board scenes: tooltips, legend toggles, motion |
+| `crates/hub-app/src/replay.rs`, `stage3d.rs`, `screens/goals.rs` | Goal replays: `replay::plays` bakes goals and big chances from the event chain into 30 fps tracks; `stage3d` draws them with OpenGL 3.3 (own buffer inside an egui paint callback); `goals.rs` is the page. Headless screenshots have no GL and show the view from above: check the 3D picture with `xvfb-run -a -s "-screen 0 1700x1000x24" cargo run --release --example live -- <data> <out> 0:stand:0.3 1:goal:0.9` |
+| `crates/hub-app/src/screens/home.rs`, `search.rs` | Computer dashboard and match list; Ctrl/Cmd K search. Ctrl/Cmd 1 to 8 open the menu lines |
 | `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `bvb.rs` (Borussia Dortmund tab), `hub.rs`, `tables.rs`, `scout.rs`, `fantasy.rs`, `upcoming.rs`, `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
 | `crates/hub-app/src/bin/screenshot.rs` | Headless screenshot harness: runs the real `App` without a GPU and rasterises in software |
 | `DESIGN.md` | Black / Lime design system (one dark theme, tokens, Visuals mapping, contrast, type, Top 5 scope, BVB tab). Read it before any UI change |
@@ -179,3 +181,10 @@ Delete the data directory after changing `hub-core` rendering: built matches kee
 There is no Android SDK or NDK in the cloud sandbox, so the APK only builds in CI. Code in
 `android_bridge.rs` can be type-checked against `aarch64-linux-android` in a scratch crate that depends
 only on `jni-sys` and `winit` (`android-native-activity`); the full app cannot, because `ring` needs the NDK.
+
+## Speed rules
+
+- Nothing that reads files or parses runs on the drawing thread after the start: the hub reads through `HubSlot`, scenes through `SceneCache::soon`, new season data and the library through `App::load_fresh`. Lists worked out from the catalog are kept (`DataState::match_list`, tables, leaderboard), not made every frame.
+- Screens name a built match by its place in `lib.entries`. Change that list only through `App::relist`, which moves the open screens, the comparison and the search along.
+- `library::REPORT_REV` goes up when a report says something new about the same match: old reports are then built again when opened. `<match>/packet.json.gz` keeps the events beside the report for the hub and the replays.
+- `cargo run --release --example perf -- <data>` prints the first frame and the scrolling time of every screen.

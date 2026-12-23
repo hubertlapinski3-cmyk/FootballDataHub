@@ -1,6 +1,6 @@
 //! League tables, team season pages and the season mode of Compare, from the stored team rows.
 
-use super::browse::{dual_radar, pill_bars, series_dot};
+use super::browse::{compare_row, dual_radar, series_dot};
 use super::*;
 use crate::layout::{self, Class};
 use egui::{Rect, ScrollArea};
@@ -274,7 +274,9 @@ impl App {
 
     fn stat_cards(&mut self, ui: &mut Ui, cards: &[(String, String, String)]) {
         let w = ui.available_width();
-        let cols = layout::columns(w, 150.0, 10.0);
+        // full rows only: six cards stand as three and three, not four and two
+        let most = layout::columns(w, 150.0, 10.0).max(1);
+        let cols = (1..=most).rev().find(|c| cards.len() % c == 0 && *c > 1).unwrap_or(most);
         let cw = (w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
         for chunk in cards.chunks(cols.max(1)) {
             ui.horizontal_top(|ui| {
@@ -363,7 +365,7 @@ impl App {
         let cards = vec![
             ("Points".to_string(), p.pts.to_string(), format!("{:.2} per game · {} played", p.per_game(p.pts as f64), p.mp)),
             ("Record".to_string(), format!("{}-{}-{}", p.w, p.d, p.l), "won, drawn, lost".to_string()),
-            ("Goals".to_string(), format!("{}-{}", p.gf, p.ga), format!("goal difference {:+}", p.gd())),
+            ("Goals".to_string(), format!("{}-{}", p.gf, p.ga), format!("goal difference {}", signed(p.gd() as i64))),
             if p.has_events() { ("xG difference".to_string(), format!("{:+.1}", p.xgd()), format!("{:.1} for, {:.1} against", p.xg, p.xga)) } else { ("xG difference".to_string(), "—".to_string(), "needs event data".to_string()) },
             ("PPDA".to_string(), if p.has_events() { p.ppda.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()) } else { "—".into() }, if p.has_events() { pv.name().to_string() } else { "needs event data".to_string() }),
             if p.has_events() { ("Field tilt".to_string(), format!("{:.0}%", p.tilt * 100.0), "share of final-third passes".to_string()) } else { ("Field tilt".to_string(), "—".to_string(), "needs event data".to_string()) },
@@ -473,23 +475,7 @@ impl App {
                 ui.label(RichText::new(format!("{} played · {} pts", b.mp, b.pts)).font(body(12.0)).color(TEXT_SECONDARY));
             });
             for (label, ta, tb, fa, fb, key) in season_rows(&a, &b) {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 26.0, 40.0), Sense::hover());
-                let p = ui.painter();
-                let mid = rect.center().x;
-                p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, &ta, fig(19.0), TEXT_PRIMARY);
-                p.text(egui::pos2(rect.right(), rect.center().y), egui::Align2::RIGHT_CENTER, &tb, fig(19.0), TEXT_PRIMARY);
-                p.text(egui::pos2(mid, rect.top() + 10.0), egui::Align2::CENTER_CENTER, label, semi(11.5), TEXT_SECONDARY);
-                pill_bars(p, rect, rect.top() + 22.0, fa, fb);
-                if let Some(k) = key {
-                    if let Some(tip) = matchhub::definitions::tooltip(k, pv) {
-                        resp.on_hover_text(tip);
-                    }
-                    if k == "PPDA" || k == "Field tilt %" {
-                        if let Some(d) = matchhub::definitions::line(k, pv) {
-                            definition_chip(ui, &d, true);
-                        }
-                    }
-                }
+                compare_row(ui, ui.available_width(), label, [&ta, &tb], [fa, fb], key.and_then(|k| matchhub::definitions::tooltip(k, pv)));
             }
             // radar: rank among every club with rows, per axis
             let every: Vec<[Option<f64>; 8]> = clubs.iter().filter_map(|c| me.data.profile(&season, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();

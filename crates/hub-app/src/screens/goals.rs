@@ -85,8 +85,8 @@ impl App {
         let list_w = if wide { (avail * 0.26).clamp(260.0, 340.0) } else { avail };
         let stage_w = if wide { avail - list_w - 16.0 } else { avail };
         // the picture and its controls fit the window without scrolling
-        let room = (ui.clip_rect().bottom() - ui.cursor().top() - 92.0).max(300.0);
-        let stage_h = (stage_w * 0.5625).min(if wide { room } else { stage_w * 0.62 }).max(220.0);
+        let room = (ui.clip_rect().bottom() - ui.cursor().top() - if stage_w < 700.0 { 168.0 } else { 104.0 }).max(300.0);
+        let stage_h = if wide { room.min(stage_w * 0.72) } else { stage_w * 0.62 }.max(220.0);
         if wide {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
@@ -188,7 +188,7 @@ impl App {
                 self.goal_play.playing = !self.goal_play.playing;
             }
         }
-        self.score_bug(ui, &p, r, e, play, t, resp.hovered());
+        self.score_bug(ui, &p, r, e, play, t);
         p.rect_stroke(r, CARD_RADIUS as f32, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
         ui.add_space(8.0);
         self.goal_controls(ui, play, broken.is_none());
@@ -196,14 +196,20 @@ impl App {
             Some(b) if !b.is_empty() => format!("This graphics driver cannot draw the 3D view ({}), so the replay is shown from above. ", b.chars().take(80).collect::<String>()),
             _ => String::new(),
         };
-        ui.label(RichText::new(format!("{why}The ball and everyone who touches it follow the recorded events. The other players are placed by estimate, from their average position.")).font(body(12.0)).color(TEXT_MUTED));
+        let line = if play.set != crate::replay::SetPiece::Open || play.ball.len() < 2 { "" } else { ", from their average position in this match" };
+        let shot = if play.placed { "" } else { " Where in the goal the shot went is not recorded and is estimated." };
+        ui.label(RichText::new(format!("{why}Every touch happens where it was recorded. Speed, the goalkeeper and the players off the ball are reconstructed{line}.{shot}")).font(body(12.0)).color(TEXT_MUTED));
+        if !why.is_empty() && ghost(ui, "Try 3D again", true) {
+            self.stage.retry();
+        }
     }
 
     /// Names over the players of the move; the one on the ball in lime.
     fn name_tags(&self, ui: &Ui, p: &egui::Painter, r: Rect, play: &Play, t: f32, at: impl Fn([f32; 2], f32) -> Option<Pos2>) {
         let b = play.ball_at(t);
         let near = play.actors.iter().enumerate().filter(|(_, a)| a.involved).map(|(i, a)| (i, (a.at(t)[0] - b[0]).hypot(a.at(t)[1] - b[1]))).min_by(|x, y| x.1.total_cmp(&y.1)).filter(|x| x.1 < 2.2 && b[2] < 2.6).map(|x| x.0);
-        let mut taken: Vec<Rect> = vec![];
+        // clear of the scoreboard and the caption
+        let mut taken: Vec<Rect> = vec![Rect::from_min_size(r.min, Vec2::new(330.0, 50.0)), Rect::from_center_size(egui::pos2(r.center().x, r.bottom() - 34.0), Vec2::new(300.0, 40.0))];
         let mut order: Vec<usize> = (0..play.actors.len()).filter(|i| play.actors[*i].involved).collect();
         order.sort_by_key(|i| near != Some(*i));
         for i in order {
@@ -225,7 +231,7 @@ impl App {
 
     /// The scoreboard in the corner, and what happens right now at the foot of the picture.
     #[allow(clippy::too_many_arguments)]
-    fn score_bug(&self, ui: &Ui, p: &egui::Painter, r: Rect, e: &library::Entry, play: &Play, t: f32, over: bool) {
+    fn score_bug(&self, ui: &Ui, p: &egui::Painter, r: Rect, e: &library::Entry, play: &Play, t: f32) {
         // the score before this goal, one more once the ball is in
         let upto = self.goal_play.idx;
         let slot = self.hub_side();
@@ -256,7 +262,7 @@ impl App {
             let g = one_line(ui, &st.text, if big { head(30.0) } else { semi(15.0) }, col, r.width() - 60.0);
             p.galley(plate.center() - g.size() / 2.0, g, col);
         }
-        if !self.goal_play.playing && (t <= 0.0 || over) && t < play.dur {
+        if !self.goal_play.playing && t <= 0.0 {
             let c = r.center();
             p.circle_filled(c, 34.0, alpha(BG_BASE, 190));
             triangle(p, c + Vec2::new(3.0, 0.0), 14.0, TEXT_PRIMARY);
@@ -355,7 +361,7 @@ impl App {
             // the shirt they wear in the picture
             let col = kits[x.side].shirt;
             p.rect_filled(Rect::from_min_size(egui::pos2(r.left() + 12.0, r.top() + 14.0), Vec2::new(4.0, 32.0)), 2.0, col);
-            let min = p.layout_no_wrap(x.minute.clone(), fig(18.0), TEXT_PRIMARY);
+            let min = p.layout_no_wrap(x.minute.clone(), fig(if x.minute.len() > 4 { 13.5 } else { 18.0 }), TEXT_PRIMARY);
             p.galley(egui::pos2(r.left() + 26.0, r.center().y - min.size().y / 2.0), min, TEXT_PRIMARY);
             let max = r.width() - 88.0;
             let how = if x.goal {
@@ -402,13 +408,15 @@ fn triangle(p: &egui::Painter, c: Pos2, k: f32, col: Color32) {
 fn above_map(r: Rect, play: &Play) -> impl Fn([f32; 2]) -> Pos2 + use<> {
     let min = play.ball.iter().map(|b| if play.side == 0 { b[0] } else { 105.0 - b[0] }).fold(105.0f32, f32::min);
     let from = (min - 6.0).clamp(-3.0, 50.0);
-    let span = 109.0 - from;
-    let k = (r.width() / span).min(r.height() / 74.0);
+    let k = (r.width() / (109.0 - from)).min(r.height() / 74.0);
+    // a wide card shows more of the pitch instead of an empty strip beside it
+    let seen = r.width() / k;
+    let mid = if seen >= 113.0 { 52.5 } else { 109.0 - seen / 2.0 };
     let side = play.side;
     move |q| {
         // the attack always runs to the right
         let (x, y) = if side == 0 { (q[0], q[1]) } else { (105.0 - q[0], 68.0 - q[1]) };
-        egui::pos2(r.center().x + (x - (from + 107.0) / 2.0) * k, r.center().y - (y - 34.0) * k)
+        egui::pos2(r.center().x + (x - mid) * k, r.center().y - (y - 34.0) * k)
     }
 }
 

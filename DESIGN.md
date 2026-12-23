@@ -109,15 +109,16 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
   The two pieces have their own round corners, so the seam notches itself; the upper edge dips and the lower
   edge bulges in the middle, so stacked tickets nest. In a newest-first grid the first ticket is lime, the
   rest of the first row silver, all others charcoal (`Tone::at`). The beaten side's score is the quieter one.
-- Won, drawn and lost are three tiles whose heights follow their share (`style::outcome_tiles`).
+- Won, drawn and lost are one bar whose parts are as wide as their share (`style::outcome_tiles`).
+- A setting that is on or off is a switch (`style::switch`), never a bare checkbox.
 - The fantasy eleven stands on a dark pitch as shirts carrying projected points; lime shirts are the Stars.
 - Inputs: charcoal pill, hairline, white text, TEXT_MUTED hint.
 - Tables: aligned columns with headers over tabular numbers, zebra rows, hover BG_HOVER, points in
   lime. On narrow screens the club/player column stays frozen while the stat columns scroll left–right
   (league table, scout leaderboard) instead of cramping or clipping; a swipe hint says so.
-- Compare rows: no dividers, no markers, no boxed definitions. A definition is TEXT_SECONDARY 11px text
-  indented under its metric. Each row has one 6px track growing outward from the middle, SERIES_A left and
-  SERIES_B right, a 2px canvas gap at the centre (`pill_bars`).
+- Compare rows (`browse::compare_row`): the metric in the middle, an 8px bar growing outward on each side,
+  SERIES_A left and SERIES_B right, the values at the ends with the better one bright. No dividers or boxed
+  definitions: a definition is the tooltip of its row. Two columns of rows where the pane has 860 pt.
 - Team names and dropdowns: TEXT_PRIMARY, with an 8px solid series dot to the left of the name. Dark
   team colours are lifted toward white so they read on black.
 - Selection: selected rows use BG_SELECTED (lime sunk into the canvas) and the active nav item is the
@@ -187,10 +188,27 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
   xPts is expected points per match from xG for/against via independent Poisson scorelines, summed over
   event matches and labelled as such in the UI. Empty states point at the Home weekly pull / Settings
   league data. Wide windows put matches beside table and squad.
-- Season compare: the same pill bars, radar (rank among every club with rows) and boards as the match comparison; left club series A, right club series B.
+- Season compare: the same rows, radar (rank among every club with rows) and boards as the match comparison; left club series A, right club series B.
 - Board colours: `theme::BoardColorMode`. `MatchTeamColors` for the Match hub and Viewer (club colours raised against BG_SURFACE); `CompareSeries` for Compare boards (`Scene::recoloured`).
 - PPDA: Settings > PPDA definition picks Standard (Trainor 2014, all opponent passes) or Hudl StatsBomb (completed opponent passes only). Both are stored per match, so on-screen numbers follow the setting at once; PPDA board footers name the definition a match was built with.
-- Definitions: `hub-core/src/definitions.rs` holds the vendored metric definitions (PPDA, field tilt, xG, xGOT, progressive passes, line-breaking, high regains and more) used by the Compare tooltips and the lines under the rows.
+- Definitions: `hub-core/src/definitions.rs` holds the vendored metric definitions (PPDA, field tilt, xG, xGOT, progressive passes, line-breaking, high regains and more) used by the tooltips of the Compare rows.
+
+## Home, match hub and goal replays (computer layout)
+
+- Home is a dashboard (`screens/home.rs`): search field, the latest report as the lime hero, latest results one
+  line each (`match_row`), table, season leaders. Matches lists every match by day, only the lines in view drawn.
+- Search (`screens/search.rs`): Ctrl or Cmd K anywhere. Matches of the five leagues and Dortmund's Champions
+  League nights only.
+- Match hub (`screens/hub.rs`): pages Overview, Goals in 3D, All boards in the top line from 1080 pt. The
+  overview shows one pitch at a time behind a switch, so it stands on one screen of a computer.
+- One colour per side on every match screen: `style::set_sides` takes the shirts of `App::kits` (club colours,
+  the away side changes when they clash), `style::side_col(side)` is the only way charts of a match get a colour.
+- Goals in 3D (`replay.rs`, `stage3d.rs`, `screens/goals.rs`): STAGE_* tokens for grass, lines, ball, keepers and
+  one skin tone for everybody. The figures are nobody's likeness. The line under the picture says what is
+  recorded and what is reconstructed; keep it true when the replay changes. Paused means nothing covers the
+  picture. Without OpenGL 3.3 the same play is shown from above.
+- Minutes are written as football does: 45+2' and 90+4' (`Event::label_minute`). Charts over the match run on a
+  time line that includes added time and take their labels from `hub::Clock`. Own goals are named as such.
 
 ## External feeds, history and guardrails
 

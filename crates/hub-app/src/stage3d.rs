@@ -70,9 +70,11 @@ impl Camera {
         let near = near * near * (3.0 - 2.0 * near);
         let (eye, target, fov) = match view {
             View::Broadcast => {
-                let look = mix3(b, mix3(b, goal, 0.55), near);
+                // a shot from far out: the shooter stays in the picture, and the camera a little further off
+                let far = ((goal[0] - b[0]).hypot(goal[1] - b[1]) - 16.0).max(0.0);
+                let look = mix3(b, mix3(b, goal, 0.55 * 16.0 / (16.0 + far * 0.9)), near);
                 let look = [look[0], look[1] * 0.8 + 34.0 * 0.2, 0.9];
-                let back = 34.0 - 13.0 * near;
+                let back = 34.0 - (13.0 - (far * 0.7).min(13.0)) * near;
                 // always from the same stand, so the attack never changes direction on the way
                 ([look[0] - s * 7.0 * (1.0 - near) - s * 9.0 * near, look[1] - back, 15.0 - 7.5 * near], look, 0.62)
             }
@@ -258,11 +260,11 @@ fn player(out: &mut Vec<Cap>, a: &Actor, play: &Play, t: f32, kit: &Kit) {
     rig.wide(rig.p(0.01, 0.0, 1.02), 0.135, chest, 0.165, shirt, 1.4);
     let head = rig.p(lean * 1.5 + 0.02, 0.0, 1.72);
     rig.cap(chest, 0.07, head, 0.07, skin);
-    rig.cap(head, 0.185, head, 0.185, skin);
+    rig.cap(head, 0.17, head, 0.17, skin);
     let crown = rig.p(lean * 1.5 - 0.035, 0.0, 1.775);
-    rig.cap(crown, 0.18, crown, 0.18, hair);
+    rig.cap(crown, 0.168, crown, 0.168, hair);
     for s in [1.0, -1.0] {
-        let e = rig.p(lean * 1.5 + 0.19, 0.07 * s, 1.735);
+        let e = rig.p(lean * 1.5 + 0.175, 0.065 * s, 1.735);
         rig.cap(e, 0.024, e, 0.024, hair);
     }
 }
@@ -380,7 +382,7 @@ void main(){
   float lit = .42 + .50*smoothstep(-.35, .75, d) + .16*smoothstep(.25, .32, d);
   float sky = .5 + .5*N.z;
   float spec = pow(max(dot(N, normalize(u_sun + V)), 0.), 38.) * .22;
-  float rim = pow(1. - max(dot(N, V), 0.), 3.) * (.25 + .5*sky);
+  float rim = pow(clamp(1. - dot(N, V), 0., 1.), 3.) * (.25 + .5*sky);
   col = col * lit * mix(vec3(.80,.90,.84), vec3(1.04), sky) + spec + u_rim * rim;
   o = vec4(col, 1.);
 }"#;
@@ -439,7 +441,7 @@ void main(){
 }"#;
 
 const PANEL_FS: &str = r#"
-in vec3 q; in vec3 w; out vec4 o; uniform vec3 u_line; uniform vec3 u_lime; uniform vec3 u_far; uniform vec3 u_board; uniform float u_t;
+in vec3 q; in vec3 w; out vec4 o; uniform vec3 u_line; uniform vec3 u_lime; uniform vec3 u_far; uniform vec3 u_board; uniform float u_t; uniform vec3 u_home; uniform vec3 u_away; uniform float u_mid;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3,289.1)))*45758.5453); }
 void main(){
   if (q.z < .5) {
@@ -454,13 +456,25 @@ void main(){
     c = mix(c, u_lime*.55, b);
     o = vec4(c, 1.);
   } else {
-    vec2 g = vec2(q.x*1.35, q.y*16.); vec2 id = floor(g); vec2 f = fract(g)-.5;
-    float h = hash(id), a = fwidth(g.y);
-    float dotm = 1. - smoothstep(.26, .30 + a, length(f*vec2(1.,.9)));
-    vec3 c = mix(vec3(.10,.12,.10), vec3(.36,.39,.35), h*h);
-    if (h > .93) c = u_lime*.42;
-    vec3 col = mix(u_far*1.05, c, dotm*step(.22, hash(id+7.))*(.75 - .55*q.y));
-    o = vec4(col, 1.);
+    // people in rows: shoulders and a head each, many in the colours of the two sides, jumping after a goal
+    vec2 g = vec2(q.x*1.25, q.y*17.); float row = floor(g.y); g.x += .5*mod(row, 2.);
+    float who = hash(vec2(floor(g.x), row));
+    float hop = u_t > 0. ? abs(sin(u_t*7. + who*6.28)) * .22 * exp(-u_t*.35) : .03*sin(u_t*1.5 + who*30.);
+    vec2 f = vec2(fract(g.x)-.5, fract(g.y) - hop);
+    float a = fwidth(g.y)*1.3;
+    float head = 1. - smoothstep(.13, .15 + a, length((f-vec2(0.,.66))*vec2(1.,.85)));
+    float body = (1. - smoothstep(.30, .33 + a, abs(f.x) + .22*max(f.y-.25, 0.))) * (1. - smoothstep(.46, .50 + a, f.y)) * smoothstep(-.02, .02 + a, f.y);
+    vec3 coat = mix(vec3(.13,.15,.14), vec3(.42,.44,.42), hash(vec2(who, 3.)));
+    vec3 fan = q.x < u_mid ? u_home : u_away;
+    if (who > .45) coat = fan * (.55 + .35*hash(vec2(who, 9.)));
+    vec3 step_ = mix(vec3(.035,.042,.038), vec3(.075,.085,.078), smoothstep(.0,.12,fract(g.y)));
+    vec3 col = step_;
+    if (hash(vec2(row, floor(g.x))+5.) > .10) { col = mix(col, coat, body); col = mix(col, vec3(.52,.42,.34), head); }
+    float aisle = 1. - smoothstep(.55, .6, abs(mod(q.x, 22.) - 11.));
+    col = mix(col, vec3(.10,.11,.10), aisle);
+    float far_ = clamp(1. - a*1.1, 0., 1.);
+    col = mix(mix(step_, coat, .42), col, far_);
+    o = vec4(mix(u_far, col, .80 - .62*q.y), 1.);
   }
 }"#;
 
@@ -746,7 +760,7 @@ impl Gpu {
             gl.depth_func(glow::LEQUAL);
             gl.disable(glow::BLEND);
             gl.disable(glow::CULL_FACE);
-            let vp = s.cam.matrix(w as f32 / h as f32);
+            let vp = s.cam.matrix(s.aspect);
             let u3 = |p: glow::Program, n: &str, v: V3| gl.uniform_3_f32(gl.get_uniform_location(p, n).as_ref(), v[0], v[1], v[2]);
             let u1 = |p: glow::Program, n: &str, v: f32| gl.uniform_1_f32(gl.get_uniform_location(p, n).as_ref(), v);
             let um = |p: glow::Program| gl.uniform_matrix_4_f32_slice(gl.get_uniform_location(p, "u_vp").as_ref(), false, &vp);
@@ -768,6 +782,10 @@ impl Gpu {
             u3(self.panel, "u_lime", rgb(style::ACCENT));
             u3(self.panel, "u_far", far);
             u3(self.panel, "u_board", rgb(style::BG_CONTROL));
+            u3(self.panel, "u_home", rgb(s.kits[0].shirt));
+            u3(self.panel, "u_away", rgb(s.kits[1].shirt));
+            u1(self.panel, "u_mid", 58.5);
+            u1(self.panel, "u_t", if s.play.goal { s.t - s.play.hit_t } else { -s.t });
             gl.uniform_4_f32(gl.get_uniform_location(self.panel, "u_hit").as_ref(), s.net[0], s.net[1], s.net[2], s.net[3]);
             gl.bind_vertex_array(Some(self.panel_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, self.panel_n[0]);
@@ -860,6 +878,8 @@ pub struct Shot {
     pub t: f32,
     pub cam: Camera,
     pub kits: [Kit; 2],
+    /// width over height of the card
+    pub aspect: f32,
     /// where the ball pushes the net out, and how far
     pub net: [f32; 4],
 }
@@ -870,7 +890,7 @@ impl Shot {
         let since = t - play.hit_t - 0.05;
         // the net springs out and swings back
         let push = if play.goal && since > 0.0 { 0.75 * (-since * 2.4).exp() * (since * 9.0).cos().abs().max(0.25) } else { 0.0 };
-        Shot { play: play.clone(), t, cam, kits, net: [play.hit[0] + out * 1.6, play.hit[1], play.hit[2], out * push] }
+        Shot { play: play.clone(), t, cam, kits, aspect: 16.0 / 9.0, net: [play.hit[0] + out * 1.6, play.hit[1], play.hit[2], out * push] }
     }
 }
 
@@ -879,16 +899,24 @@ impl Shot {
 pub struct Stage {
     gpu: Arc<Mutex<Option<Gpu>>>,
     error: Arc<Mutex<Option<String>>>,
+    tries: Arc<Mutex<u32>>,
 }
 
 impl Stage {
+    /// Forget what went wrong and try again with the next picture.
+    pub fn retry(&self) {
+        *self.error.lock().unwrap() = None;
+        *self.tries.lock().unwrap() = 0;
+    }
+
     /// Why this computer cannot draw the stage, once it has been tried.
     pub fn error(&self) -> Option<String> {
         self.error.lock().unwrap().clone()
     }
 
     /// The paint command for `rect`; the picture is made when egui paints.
-    pub fn paint(&self, rect: egui::Rect, shot: Shot, radius: f32, opacity: f32) -> egui::Shape {
+    pub fn paint(&self, rect: egui::Rect, mut shot: Shot, radius: f32, opacity: f32) -> egui::Shape {
+        shot.aspect = rect.width() / rect.height().max(1.0);
         let me = self.clone();
         let cb = egui_glow::CallbackFn::new(move |info, painter| {
             if me.error.lock().unwrap().is_some() {
@@ -897,8 +925,10 @@ impl Stage {
             let gl = painter.gl();
             let px = info.viewport_in_pixels();
             // a very large card is drawn at a slightly lower resolution: smooth motion matters more
-            let k = (1500.0 / px.width_px.max(1) as f32).min(1.0);
-            let (w, h) = (((px.width_px as f32 * k) as i32).max(2), ((px.height_px as f32 * k) as i32).max(2));
+            let k = (2048.0 / px.width_px.max(1) as f32).min(1.0);
+            // in steps of 64 pixels, so dragging the window edge does not ask for new buffers all the time
+            let step = |v: i32| (((v as f32 * k) as i32).max(2) + 63) / 64 * 64;
+            let (w, h) = (step(px.width_px), step(px.height_px));
             let mut g = me.gpu.lock().unwrap();
             // SAFETY: egui calls this with its GL context current; egui sets its own state again afterwards
             let r = unsafe {
@@ -917,8 +947,14 @@ impl Stage {
             if let Err(e) = r {
                 // SAFETY: as above; leave egui's own buffer bound whatever went wrong
                 unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, painter.intermediate_fbo()) };
-                log::warn!("3D stage off: {e}");
-                *me.error.lock().unwrap() = Some(e);
+                // a lost buffer (sleep, a driver restart) may come back: start afresh a few times before giving up
+                *g = None;
+                let mut n = me.tries.lock().unwrap();
+                *n += 1;
+                log::warn!("3D stage, try {n}: {e}");
+                if *n >= 4 || e.starts_with("needs") {
+                    *me.error.lock().unwrap() = Some(e);
+                }
             }
         });
         egui::Shape::Callback(egui::PaintCallback { rect, callback: Arc::new(cb) })

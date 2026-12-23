@@ -8,7 +8,7 @@ use crate::derive::metrics::ACTION_FAMILIES;
 
 const PW: f64 = 640.0;
 const PAPER: &str = crate::theme::TEXT;
-const SAGE: &str = crate::theme::ACCENT;
+const SAGE: &str = crate::theme::PLAYER_FIGURE;
 const CARD: &str = crate::theme::PANEL;
 const CARD_HI: &str = crate::theme::PANEL_HI;
 const HAIR: &str = crate::theme::LINE;

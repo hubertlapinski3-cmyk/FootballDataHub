@@ -77,7 +77,7 @@ impl TableRow {
     pub fn text(&self, i: usize) -> String {
         match i {
             0..=5 | 7 => format!("{}", self.value(i) as i64),
-            6 => format!("{:+}", self.gd()),
+            6 => if self.gd() == 0 { "0".into() } else { format!("{:+}", self.gd()) },
             8..=12 if !self.has_events() => "—".into(),
             8 | 9 => format!("{:.1}", self.value(i)),
             10 => format!("{:+.1}", self.xgd()),

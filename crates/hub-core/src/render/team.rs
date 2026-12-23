@@ -81,13 +81,26 @@ pub fn team_boards(team: &str, log: &[&TeamMatchRow], players: &[&ScoutPlayerRow
     let mut squad: Vec<&&ScoutPlayerRow> = players.iter().filter(|p| p.avg_x > 0.0).collect();
     squad.sort_by(|a, b| b.minutes.partial_cmp(&a.minutes).unwrap());
     let most = squad.first().map(|p| p.minutes).unwrap_or(1.0).max(1.0);
+    // names keep clear of each other and of the dots: under the dot, else above, right or left; a crowded one is left to
+    // the tooltip
+    let dots: Vec<(f64, f64, f64)> = squad.iter().take(14).map(|p| { let (x, y) = pm.p(p.avg_x as f64, p.avg_y as f64); (x, y, 6.0 + 6.0 * (p.minutes as f64 / most as f64)) }).collect();
+    let mut taken: Vec<[f64; 4]> = vec![];
     for p in squad.iter().take(14) {
         let (px, py) = pm.p(p.avg_x as f64, p.avg_y as f64);
         let r = 6.0 + 6.0 * (p.minutes as f64 / most as f64);
         s.tip = Some(format!("{} · {:.0} min · average position {:.0} m up the pitch", p.name, p.minutes, p.avg_x));
         s.circle(px, py, r, colour, theme::TEXT, 1.5, "");
         let last = p.short.split(' ').last().unwrap_or(&p.short);
-        s.t(px, py + r + 13.0, last, 11.0, 600, theme::TEXT, Anchor::Middle);
+        let half = last.chars().count() as f64 * 3.3 + 2.0;
+        let spots = [(px, py + r + 13.0), (px, py - r - 5.0), (px + r + 4.0 + half, py + 4.0), (px - r - 4.0 - half, py + 4.0)];
+        let clear = |b: &[f64; 4]| {
+            !taken.iter().any(|t| t[0] < b[2] && b[0] < t[2] && t[1] < b[3] && b[1] < t[3])
+                && !dots.iter().any(|d| (d.0 - d.0.clamp(b[0], b[2])).hypot(d.1 - d.1.clamp(b[1], b[3])) < d.2)
+        };
+        if let Some((x, y, b)) = spots.iter().map(|(x, y)| (*x, *y, [x - half, y - 10.0, x + half, y + 3.0])).find(|q| clear(&q.2)) {
+            s.t(x, y, last, 11.0, 600, theme::TEXT, Anchor::Middle);
+            taken.push(b);
+        }
     }
     s.tip = None;
     y += ph + 28.0 + 26.0;

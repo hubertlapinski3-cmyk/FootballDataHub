@@ -4,9 +4,10 @@
 //! What is known and what is not: the ball follows the recorded events (every pass, carry and shot with its
 //! start and end, the goal-mouth height of the shot), and a player stands where their event was recorded when
 //! it was recorded. Everybody else is placed by an estimate: their average position in this match, shifted
-//! with the ball. The screen says so.
+//! with the ball. Dead balls have a line-up of their own (`dead_ball`). How fast everything moves, and what the
+//! goalkeeper does, is made up as well. The screen says so.
 
-use matchhub::model::{Body, Event, Kind, Match, Player, Role, ShotOutcome, Side};
+use matchhub::model::{Body, Event, Kind, Match, Player, Restart, Role, ShotInfo, ShotOutcome, Side};
 
 /// Samples per second of a baked play.
 pub const FPS: f32 = 30.0;
@@ -38,6 +39,17 @@ pub struct Actor {
     pub dive: Option<(f32, f32, f32)>,
 }
 
+/// How the players line up: by the shape of their team, or as the laws and habit have it at a dead ball.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SetPiece {
+    Open,
+    Penalty,
+    /// a corner that led to the shot within a few touches
+    Corner,
+    /// a direct free kick: a wall between the ball and the goal
+    FreeKick,
+}
+
 #[derive(Clone, Debug)]
 pub struct Play {
     pub side: usize,
@@ -48,6 +60,9 @@ pub struct Play {
     /// "BUILD-UP FROM THE BACK" and the like; empty for a chance
     pub label: String,
     pub xg: f64,
+    /// the feed says where in the goal the shot went; otherwise that is an estimate too
+    pub placed: bool,
+    pub set: SetPiece,
     pub head: bool,
     pub passes: usize,
     pub steps: Vec<Step>,
@@ -160,15 +175,30 @@ fn possession_chain(m: &Match, shot: usize) -> Vec<usize> {
 fn bake(m: &Match, shot: usize, chain: &[usize], label: String) -> Option<Play> {
     let se = m.events.get(shot)?;
     let info = se.shot.as_ref()?;
-    let mut chain: Vec<usize> = chain.iter().copied().filter(|&i| i < shot).collect();
+    let direct = info.penalty || se.restart == Some(Restart::FreeKick);
+    // a dead ball starts at the dead ball, not with the foul or the pass before it
+    let mut chain: Vec<usize> = chain.iter().copied().filter(|&i| i < shot && !direct).collect();
     chain.push(shot);
+    let corner = chain.iter().rposition(|&i| m.events[i].restart == Some(Restart::Corner)).filter(|k| chain.len() - k <= 5);
+    if let Some(k) = corner {
+        chain.drain(..k);
+    }
+    let set = if info.penalty {
+        SetPiece::Penalty
+    } else if direct {
+        SetPiece::FreeKick
+    } else if corner.is_some() {
+        SetPiece::Corner
+    } else {
+        SetPiece::Open
+    };
     let name = |e: &Event| m.player_name(e.side, e.player);
     let mut legs: Vec<Leg> = vec![];
     let mut steps: Vec<Step> = vec![];
     // where each player has to be, and when
     let mut keys: std::collections::HashMap<(usize, u64), Vec<(f32, [f32; 2])>> = Default::default();
     let mut kicks: std::collections::HashMap<(usize, u64), Vec<f32>> = Default::default();
-    let mut t = LEAD_IN;
+    let mut t = if direct { 2.0 } else { LEAD_IN };
     let (mut shot_t, mut hit_t, mut hit) = (0.0, 0.0, [0.0; 3]);
     let mut passes = 0;
     for (k, &i) in chain.iter().enumerate() {
@@ -221,10 +251,19 @@ fn bake(m: &Match, shot: usize, chain: &[usize], label: String) -> Option<Play> 
                 let dur = (d / 23.0).clamp(0.16, 1.3);
                 shot_t = t;
                 hit_t = t + dur;
+                if let (true, Some(w)) = (direct, who) {
+                    // the run-up
+                    let g = [goal_x, 34.0];
+                    let d = dist(p, g).max(1.0);
+                    let back = lerp2(p, g, -3.6 / d);
+                    let v = keys.entry(w).or_default();
+                    v.insert(0, (t - 0.95, back));
+                    v.insert(0, (0.0, back));
+                }
                 if let Some(w) = who {
                     kicks.entry(w).or_default().push(t);
                 }
-                steps.push(Step { t: t - 0.15, text: format!("{} {}", name(e), if heads { "heads it" } else { "shoots" }) });
+                steps.push(Step { t: t - 0.15, text: format!("{} {}", name(e), if heads { "heads it" } else if info.penalty { "takes the penalty" } else { "shoots" }) });
                 legs.push(Leg { t0: t, t1: hit_t, a: start, b: hit, arc: (d * 0.012).min(0.5), dribble: false });
                 let end = match info.outcome {
                     ShotOutcome::Goal => {
@@ -309,8 +348,8 @@ fn bake(m: &Match, shot: usize, chain: &[usize], label: String) -> Option<Play> 
             p
         })
         .collect();
-    let mut actors = cast(m, se, &ball, &keys, &kicks);
-    keepers(&mut actors, se.side.idx(), info.outcome, &ball, shot_t, hit_t, hit);
+    let mut actors = cast(m, se, &ball, &keys, &kicks, set, shot_t);
+    keepers(&mut actors, se.side.idx(), info, &ball, shot_t, hit_t, hit);
     settle(&mut actors, n);
     Some(Play {
         side: se.side.idx(),
@@ -320,6 +359,8 @@ fn bake(m: &Match, shot: usize, chain: &[usize], label: String) -> Option<Play> 
         scorer: name(se),
         label,
         xg: info.xg_headline(),
+        placed: info.goal_u.is_some() && info.goal_z.is_some(),
+        set,
         head: info.body == Body::Head,
         passes,
         steps,
@@ -335,7 +376,7 @@ fn bake(m: &Match, shot: usize, chain: &[usize], label: String) -> Option<Play> 
 type Keys = std::collections::HashMap<(usize, u64), Vec<(f32, [f32; 2])>>;
 
 /// Everybody on the pitch at the time of the shot, with a position for every sample.
-fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::collections::HashMap<(usize, u64), Vec<f32>>) -> Vec<Actor> {
+fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::collections::HashMap<(usize, u64), Vec<f32>>, set: SetPiece, shot_t: f32) -> Vec<Actor> {
     // the play as the shape of a team feels it: the ball, lagging by most of a second
     let mut lag = Vec::with_capacity(ball.len());
     let mut s = [ball[0][0], ball[0][1]];
@@ -350,6 +391,7 @@ fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::coll
         let on = |p: &&Player| p.on_t.is_finite() && p.on_t <= se.t && p.off_t.is_none_or(|o| o > se.t);
         let mut squad: Vec<&Player> = team.players.iter().filter(on).collect();
         squad.truncate(11);
+        let mut free = 0;
         for (slot, p) in squad.iter().enumerate() {
             // where this player spent the match, in their own attacking direction
             let mut sum = (0.0, 0.0, 0.0);
@@ -375,6 +417,13 @@ fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::coll
             let id = (side.idx(), p.id);
             let mine = keys.get(&id);
             let seed = (p.id % 97) as f32;
+            // a place in the line-up of a dead ball, in the attack's own direction
+            let post = if keeper || mine.is_some_and(|_| attacking) {
+                None
+            } else {
+                free += 1;
+                dead_ball(set, attacking, free - 1, [se.x as f32, se.y as f32]).map(|q| world(se.side, q[0] as f64, q[1] as f64))
+            };
             let pos = lag
                 .iter()
                 .enumerate()
@@ -392,7 +441,13 @@ fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::coll
                         x += (t * 0.5 + seed).sin() * 0.7;
                         y += (t * 0.4 + seed * 1.7).cos() * 0.7;
                     }
-                    let shape = world(side, x as f64, y.clamp(1.5, 66.5) as f64);
+                    let mut shape = world(side, x as f64, y.clamp(1.5, 66.5) as f64);
+                    if let Some(q) = post {
+                        // hold the line until the ball is struck, then go for it
+                        let after = smooth((t - shot_t) / 1.6) * if set == SetPiece::Corner { 0.0 } else { 0.35 };
+                        let b = [ball[i][0].clamp(0.0, 105.0), ball[i][1].clamp(0.0, 68.0)];
+                        shape = lerp2([q[0] + (t * 0.9 + seed).sin() * 0.25, q[1] + (t * 0.7 + seed * 1.7).cos() * 0.25], b, after);
+                    }
                     let Some(ks) = mine else { return shape };
                     // between two touches the way runs from one to the other; before the first and after the
                     // last it blends back into the shape at a running pace
@@ -423,37 +478,59 @@ fn cast(m: &Match, se: &Event, ball: &[[f32; 3]], keys: &Keys, kicks: &std::coll
 }
 
 /// The defending goalkeeper stays between the ball and the goal and goes for the shot.
-fn keepers(actors: &mut [Actor], att: usize, outcome: ShotOutcome, ball: &[[f32; 3]], shot_t: f32, hit_t: f32, hit: [f32; 3]) {
+fn keepers(actors: &mut [Actor], att: usize, shot: &ShotInfo, ball: &[[f32; 3]], shot_t: f32, hit_t: f32, hit: [f32; 3]) {
+    let outcome = shot.outcome;
     let Some(gk) = actors.iter_mut().find(|a| a.keeper && a.side != att) else { return };
     let goal = if att == 0 { [105.0, 34.0] } else { [0.0, 34.0] };
     let mut at = [goal[0] + if att == 0 { -2.0 } else { 2.0 }, 34.0];
+    let mut stood = None;
     for (i, p) in gk.pos.iter_mut().enumerate() {
         let t = i as f32 / FPS;
         if t <= shot_t {
             let b = ball[i];
             let d = dist([b[0], b[1]], goal).max(0.5);
             let off = (d * 0.085).clamp(1.0, 5.5).min(d * 0.6);
-            let want = lerp2(goal, [b[0], b[1]], off / d);
+            // on the line for a penalty
+            let want = lerp2(goal, [b[0], b[1]], if shot.penalty { 0.25 } else { off } / d);
             at = lerp2(at, want, 0.12);
         } else if matches!(outcome, ShotOutcome::Goal | ShotOutcome::Saved | ShotOutcome::Woodwork) {
             // beaten by a stride on a goal, there on a save
             let reach = if outcome == ShotOutcome::Goal { 0.62 } else { 0.9 };
             let span = (hit_t - shot_t).max(0.35);
             let k = smooth((t - shot_t - 0.05) / span);
-            let from = ball_keeper_start(ball, shot_t, goal);
+            let from = *stood.get_or_insert(at);
             at = [from[0], from[1] + ((hit[1] - from[1]).clamp(-3.0, 3.0)) * reach * k];
         }
         *p = at;
     }
     if matches!(outcome, ShotOutcome::Goal | ShotOutcome::Saved | ShotOutcome::Woodwork) {
-        gk.dive = Some((shot_t + 0.05, hit[1] - 34.0, hit[2]));
+        // measured from where the keeper stands: one who is already at the near post only leans
+        gk.dive = Some((shot_t + 0.05, hit[1] - stood.unwrap_or(goal)[1], hit[2]));
     }
 }
 
-fn ball_keeper_start(ball: &[[f32; 3]], shot_t: f32, goal: [f32; 2]) -> [f32; 2] {
-    let b = ball[((shot_t * FPS) as usize).min(ball.len() - 1)];
-    let d = dist([b[0], b[1]], goal).max(0.5);
-    lerp2(goal, [b[0], b[1]], (d * 0.085).clamp(1.0, 5.5).min(d * 0.6) / d)
+/// Where the `n`th free player of a side stands at a dead ball, in the attack's direction (goal at x = 105).
+fn dead_ball(set: SetPiece, attacking: bool, n: usize, ball: [f32; 2]) -> Option<[f32; 2]> {
+    let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+    let k = (n / 2) as f32;
+    match (set, attacking) {
+        // outside the area and the arc, both sides mixed along the edge
+        (SetPiece::Penalty, true) if n < 7 => Some([86.6 - (n % 3) as f32 * 0.9, 34.0 + side * (4.0 + k * 4.6)]),
+        (SetPiece::Penalty, true) => Some([58.0, 34.0 + side * (k - 2.0) * 9.0]),
+        (SetPiece::Penalty, false) if n < 9 => Some([87.4 - (n % 2) as f32 * 0.7, 34.0 + side * (6.2 + k * 4.4)]),
+        (SetPiece::Penalty, false) => Some([70.0, 34.0]),
+        (SetPiece::Corner, true) => [[99.5, 36.5], [98.0, 31.0], [96.0, 38.5], [95.0, 34.0], [99.0, 28.5], [87.5, 33.0], [86.0, 42.0], [60.0, 28.0], [57.0, 41.0], [97.0, 41.5]].get(n).copied(),
+        (SetPiece::Corner, false) => [[104.0, 37.8], [100.3, 37.2], [99.0, 32.0], [97.0, 39.3], [96.2, 34.8], [99.8, 29.4], [100.8, 34.0], [88.5, 34.5], [95.0, 30.5], [66.0, 35.0]].get(n).copied(),
+        (SetPiece::FreeKick, false) if n < 4 => {
+            // the wall: ten paces off, shoulder to shoulder on the line to the goal
+            let (dx, dy) = (105.0 - ball[0], 34.0 - ball[1]);
+            let d = (dx * dx + dy * dy).sqrt().max(10.0);
+            let (ux, uy) = (dx / d, dy / d);
+            let off = (n as f32 - 1.5) * 1.35;
+            Some([ball[0] + ux * 9.15 - uy * off, ball[1] + uy * 9.15 + ux * off])
+        }
+        _ => None,
+    }
 }
 
 /// Nobody runs through anybody: players closer than a metre step apart, then every way is smoothed.
@@ -486,6 +563,17 @@ fn settle(actors: &mut [Actor], n: usize) {
             let (lo, hi) = (i.saturating_sub(w), (i + w).min(src.len() - 1));
             let c = (hi - lo + 1) as f32;
             *p = std::array::from_fn(|k| src[lo..=hi].iter().map(|s| s[k]).sum::<f32>() / c);
+        }
+        // nobody off the ball outruns a sprinter, however fast the ball changes sides
+        if !a.involved && !a.keeper {
+            let most = 8.0 / FPS;
+            for i in 1..a.pos.len() {
+                let (p, q) = (a.pos[i - 1], a.pos[i]);
+                let d = dist(p, q);
+                if d > most {
+                    a.pos[i] = lerp2(p, q, most / d);
+                }
+            }
         }
     }
 }
