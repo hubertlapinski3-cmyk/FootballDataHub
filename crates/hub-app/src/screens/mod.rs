@@ -2,12 +2,19 @@
 
 pub mod browse;
 mod bvb;
+mod goals;
+mod home;
+mod search;
+pub use search::Finder;
+use hub::seg;
 mod hub;
-pub use hub::HubData;
+pub use goals::GoalPlay;
+pub use hub::{HubData, HubSlot, HubTab};
 mod scout;
 mod fantasy;
 mod tables;
 mod upcoming;
+pub use bvb::BvbData;
 pub use fantasy::FantasyUi;
 pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
@@ -39,25 +46,18 @@ impl App {
 
     /// Crest textures for native board rendering.
     pub fn crest_ids(&mut self, ctx: &egui::Context, m: usize) -> [Option<egui::TextureId>; 2] {
-        let mut out = [None, None];
-        for side in 0..2 {
-            let e = &self.lib.entries[m];
-            let key = format!("{}#{}", e.s.id, side);
-            if !self.crest_tex.contains_key(&key) {
-                if let Some(f) = &e.s.crest_files[side] {
-                    if let Ok(img) = image::open(e.dir.join(f)) {
-                        let t = ctx.load_texture(&key, crest_image(&img.to_rgba8()), CREST_TEX);
-                        self.crest_tex.insert(key.clone(), t);
-                    }
-                }
-            }
-            out[side] = self.crest_tex.get(&key).map(|t| t.id());
-            if out[side].is_none() {
-                let name = if side == 0 { self.lib.entries[m].s.home.clone() } else { self.lib.entries[m].s.away.clone() };
-                out[side] = self.club_tex(ctx, &name, None).map(|t| t.id());
+        [0, 1].map(|side| self.match_crest(ctx, m, side).map(|(t, _)| t.id()))
+    }
+
+    /// The crest a match was built with, else the club's own.
+    fn match_crest(&mut self, ctx: &egui::Context, m: usize, side: usize) -> Option<(egui::TextureHandle, f32)> {
+        let e = self.lib.entries[m].clone();
+        if let Some(f) = &e.s.crest_files[side] {
+            if let Some(t) = self.raster.crest(&format!("{}#{side}", e.s.id), || e.dir.join(f), self.now) {
+                return Some(t);
             }
         }
-        out
+        self.club_tex(ctx, if side == 0 { &e.s.home } else { &e.s.away }, None)
     }
 
     /// The scene file of a board for this window: the landscape original on a computer, the phone column in Compact
@@ -158,21 +158,26 @@ impl App {
         let items = [("Home", "home", Screen::Home), ("Matches", "list", Screen::Matches), ("BVB", "shield", Screen::Bvb), ("Scout", "scout", Screen::Scout), ("Fantasy", "star", Screen::Fantasy), ("Tables", "grid", Screen::Table), ("Compare", "compare", Screen::Compare), ("Settings", "gear", Screen::Settings)];
         // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
         let mut y = rect.top() + 88.0;
+        // the lime pill glides to the row that was chosen
+        let pill_y = glide(ui.ctx(), ui.scope_id().with("side_pill"), y + section as f32 * 42.0, ARRIVE);
+        let pill = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, pill_y), Vec2::new(rect.width() - 24.0, 40.0));
+        ui.painter().rect_filled(pill, 20.0, ACCENT);
         for (i, (label, icon, target)) in items.iter().enumerate() {
             let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 40.0));
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
-            let active = i == section;
-            if active {
-                // the active row is a lime pill with black icon and label
-                ui.painter().rect_filled(r, r.height() / 2.0, ACCENT);
-            } else if resp.hovered() || resp.is_pointer_button_down_on() {
-                ui.painter().rect_filled(r, r.height() / 2.0, BG_CONTROL);
+            // black icon and label while the pill is over the row
+            let active = (pill_y - y).abs() < 21.0;
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, *label));
+            let t = hover(ui, &resp);
+            if !active && t > 0.0 {
+                ui.painter().rect_filled(r, r.height() / 2.0, alpha(BG_CONTROL, (t * 255.0) as u8));
             }
             let c = if active { ON_PRIMARY } else { idle };
             crate::screens::browse::draw_icon_col(ui, egui::Rect::from_center_size(egui::pos2(r.left() + 24.0, r.center().y), Vec2::splat(18.0)), icon, c);
             let label_col = if active { ON_PRIMARY } else { ink };
             ui.painter().text(egui::pos2(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, *label, if active { semi(13.0) } else { body(13.0) }, label_col);
-            if resp.clicked() && !active {
+            if resp.clicked() && i != section {
                 if *target == Screen::Home {
                     self.go_home();
                 } else {
@@ -251,11 +256,26 @@ impl App {
         let preview_h = width * 0.66;
         let card_h = preview_h + 12.0 + card_text_h();
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+        // a card outside the window costs nothing: neither its file nor its drawing
+        if !ui.is_rect_visible(rect) {
+            return resp;
+        }
         ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
         let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        let sc = {
-            let path = self.scene_path(m, board);
-            self.scenes.get(&path)
+        let dir = self.lib.entries[m].dir.join("boards");
+        let ctx = ui.ctx().clone();
+        // the landscape original on a computer, the phone column where there is only that
+        let wide = if self.class != crate::layout::Class::Compact { self.scenes.soon(&dir.join(format!("{board}.wide.scene.json")), &ctx) } else { Some(None) };
+        let sc = match wide {
+            Some(None) => self.scenes.soon(&dir.join(format!("{board}.scene.json")), &ctx),
+            other => other,
+        };
+        let Some(sc) = sc else {
+            ui.painter().rect_filled(inner, 16.0, BG_BASE);
+            ui.painter().galley(egui::pos2(rect.left() + 14.0, inner.bottom() + 10.0), one_line(ui, title, semi(13.0), TEXT_PRIMARY, width - 28.0), TEXT_PRIMARY);
+            return resp;
         };
         match sc {
             Some(sc) => {
@@ -348,44 +368,37 @@ impl App {
         self.club_crest_in(ui, club, None, size);
     }
 
-    /// Texture of a club's fetched crest, loaded once.
-    pub fn club_tex(&mut self, ctx: &egui::Context, club: &str, country: Option<&str>) -> Option<egui::TextureHandle> {
-        let id = matchhub::crests::tm_id(club, country)?;
-        let k = format!("club:{id}");
-        if !self.crest_tex.contains_key(&k) {
-            let img = image::open(matchhub::crests::path(&self.root.join("crests"), id)).ok()?;
-            self.crest_tex.insert(k.clone(), ctx.load_texture(&k, crest_image(&img.to_rgba8()), CREST_TEX));
-        }
-        self.crest_tex.get(&k).cloned()
+    /// A club's fetched crest and how far it has faded in. The name is resolved once, the file is read once.
+    pub fn club_tex(&mut self, _ctx: &egui::Context, club: &str, country: Option<&str>) -> Option<(egui::TextureHandle, f32)> {
+        let known = self.club_ids.get(club).and_then(|v| v.iter().find(|(c, _)| c.as_deref() == country)).map(|(_, id)| *id);
+        let id = known.unwrap_or_else(|| {
+            let id = matchhub::crests::tm_id(club, country);
+            self.club_ids.entry(club.to_string()).or_default().push((country.map(str::to_string), id));
+            id
+        })?;
+        let root = &self.root;
+        self.raster.crest(&format!("club:{id}"), || matchhub::crests::path(&root.join("crests"), id), self.now)
     }
 
     pub fn club_crest_in(&mut self, ui: &mut Ui, club: &str, country: Option<&str>, size: f32) {
         match self.club_tex(&ui.ctx().clone(), club, country) {
-            Some(t) => crest_plate(ui, &t, size),
+            Some((t, a)) => crest_plate(ui, &t, size, a),
             None => shield(ui, club, size),
         }
     }
 
     /// Drop cached crest textures (after the crest folder changed).
     pub fn forget_crests(&mut self) {
-        self.crest_tex.retain(|k, _| !k.starts_with("club:"));
+        self.raster.forget_crests();
     }
 
     pub fn crest(&mut self, ui: &mut Ui, m: usize, side: usize, size: f32) {
-        let e = &self.lib.entries[m];
-        let name = if side == 0 { e.s.home.clone() } else { e.s.away.clone() };
-        let key = format!("{}#{}", e.s.id, side);
-        if !self.crest_tex.contains_key(&key) {
-            if let Some(f) = &e.s.crest_files[side] {
-                if let Ok(img) = image::open(e.dir.join(f)) {
-                    let t = ui.ctx().load_texture(&key, crest_image(&img.to_rgba8()), CREST_TEX);
-                    self.crest_tex.insert(key.clone(), t);
-                }
+        match self.match_crest(&ui.ctx().clone(), m, side) {
+            Some((t, a)) => crest_plate(ui, &t, size, a),
+            None => {
+                let e = self.lib.entries[m].clone();
+                shield(ui, if side == 0 { &e.s.home } else { &e.s.away }, size);
             }
-        }
-        match self.crest_tex.get(&key).cloned() {
-            Some(t) => crest_plate(ui, &t, size),
-            None => self.club_crest(ui, &name, size),
         }
     }
 
@@ -536,7 +549,7 @@ impl App {
 
     /// Crest textures of two clubs, for a ticket.
     pub fn club_crests(&mut self, ctx: &egui::Context, home: &str, away: &str) -> [Option<egui::TextureId>; 2] {
-        [self.club_tex(ctx, home, None).map(|t| t.id()), self.club_tex(ctx, away, None).map(|t| t.id())]
+        [home, away].map(|c| self.club_tex(ctx, c, None).map(|(t, _)| t.id()))
     }
 }
 
@@ -575,7 +588,11 @@ pub fn ticket(ui: &mut Ui, width: f32, t: &Ticket) -> egui::Response {
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let [top, low] = ticket_body(ui.painter(), rect, seam, t.tone, resp.hovered() || resp.has_focus());
+    // a ticket rises two points under the pointer
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let lift = hover(ui, &resp);
+    let rect = rect.translate(Vec2::new(0.0, if resp.is_pointer_button_down_on() { 0.0 } else { -3.0 * lift }));
+    let [top, low] = ticket_body(ui.painter(), rect, seam, t.tone, lift > 0.5);
     let (ink, quiet) = (t.tone.ink(), t.tone.quiet());
     let centred = |ui: &Ui, g: std::sync::Arc<egui::Galley>, x: f32, y: f32| {
         let at = egui::pos2(x - g.size().x / 2.0, y - g.size().y / 2.0);
@@ -753,7 +770,7 @@ pub fn style_ref() -> &'static str {
 }
 
 /// Crests are drawn far smaller than their files: mipmaps keep the edges smooth.
-const CREST_TEX: egui::TextureOptions = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+pub const CREST_TEX: egui::TextureOptions = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
 /// Space between a crest and the edge of its disc, as a share of the disc.
 const CREST_INSET: f32 = 0.08;
 /// Longest side of a crest texture.
@@ -792,11 +809,11 @@ pub fn crest_image(img: &image::RgbaImage) -> egui::ColorImage {
 
 /// A crest in full colour on a consistent silver disc, so dark crests (Schalke blue, Mainz red)
 /// read on the near-black canvas at table size and match-card size alike.
-pub fn crest_plate(ui: &mut Ui, tex: &egui::TextureHandle, size: f32) {
+pub fn crest_plate(ui: &mut Ui, tex: &egui::TextureHandle, size: f32, opacity: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
     let inner = rect.shrink(size * CREST_INSET);
-    ui.painter().image(tex.id(), inner, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT);
+    ui.painter().image(tex.id(), inner, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), NO_TINT.gamma_multiply(opacity));
 }
 
 /// Fallback club mark: a charcoal shield with the club's initials on the silver crest plate.

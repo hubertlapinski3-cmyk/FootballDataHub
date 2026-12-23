@@ -191,6 +191,9 @@ pub fn migrate_palette(root: &Path) {
     let _ = std::fs::write(&stamp, PALETTE_STAMP);
 }
 
+/// The match itself, saved beside its report: the hub draws its pitches, its chart and the goal replays from it.
+pub const PACKET_FILE: &str = "packet.json.gz";
+
 pub struct Library {
     pub root: PathBuf,
     /// shared, immutable match summaries: screens take cheap `Arc` handles, never deep copies
@@ -457,6 +460,7 @@ pub fn build_match(root: &Path, src: Source, online: bool, relay: Option<matchhu
     let _ = std::fs::remove_dir_all(&dir);
     matchhub::cancel::check()?;
     matchhub::write_output(&o, &dir, false)?;
+    std::fs::write(dir.join(PACKET_FILE), matchhub::catalog::encode_packet(&o.m)?)?;
     // actions.json and recap_input.json: what the recap video (video/) renders from
     let scout = current_scout();
     matchhub::recap::write(&o.m, &o.a, &o.theme, scout.as_deref(), &dir)?;
@@ -576,6 +580,23 @@ pub fn spawn_build(root: PathBuf, src: Source, online: bool, relay: Option<match
         }
         ctx.request_repaint();
     });
+}
+
+/// `dir_size` without the wait: measured on a worker at most every ten seconds, the last figure until then.
+pub fn dir_size_soon(p: &Path) -> u64 {
+    type Sizes = std::collections::HashMap<PathBuf, (std::time::Instant, u64)>;
+    static SIZES: std::sync::LazyLock<Mutex<Sizes>> = std::sync::LazyLock::new(Default::default);
+    let mut g = SIZES.lock().unwrap();
+    let last = g.get(p).copied();
+    if last.is_none_or(|(at, _)| at.elapsed().as_secs() >= 10) {
+        g.insert(p.to_path_buf(), (std::time::Instant::now(), last.map(|l| l.1).unwrap_or(0)));
+        let p = p.to_path_buf();
+        std::thread::spawn(move || {
+            let n = dir_size(&p);
+            SIZES.lock().unwrap().insert(p, (std::time::Instant::now(), n));
+        });
+    }
+    last.map(|l| l.1).unwrap_or(0)
 }
 
 pub fn dir_size(p: &Path) -> u64 {

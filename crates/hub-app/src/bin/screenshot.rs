@@ -145,7 +145,7 @@ impl Harness {
         }
         for _ in 0..200 {
             self.step(vec![]);
-            if !self.app.raster.is_pending() {
+            if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -157,7 +157,7 @@ impl Harness {
             }
             for _ in 0..200 {
                 self.step(vec![]);
-                if !self.app.raster.is_pending() {
+                if !self.app.raster.is_pending() && !self.app.hub_pending() && !self.app.scenes.is_pending() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -169,6 +169,18 @@ impl Harness {
         image::save_buffer(path, &px, w as u32, h as u32, image::ColorType::Rgba8).unwrap();
         eprintln!("wrote {path}");
     }
+}
+
+/// The other two pages of the hub: a goal replay stopped just before the ball goes in, and the board gallery.
+fn hub_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
+    h.app.hub_tab = hub_app::screens::HubTab::Goals;
+    let t = h.app.hub_data.as_ref().and_then(|d| d.2.get()).and_then(|d| d.plays.first()).map(|p| p.hit_t - 0.1).unwrap_or(0.0);
+    h.app.goal_play.t = t;
+    h.app.goal_play.playing = false;
+    h.shot(&o("3c_hub_goals.png"), 0.0);
+    h.app.hub_tab = hub_app::screens::HubTab::Boards;
+    h.shot(&o("3d_hub_boards.png"), 0.0);
+    h.app.hub_tab = hub_app::screens::HubTab::Overview;
 }
 
 fn rename_dortmund(app: &mut App) {
@@ -278,6 +290,7 @@ if pw.is_none() {
         h.app.stack = vec![Screen::Home, Screen::Hub(sample)];
         h.shot(&o("3_hub.png"), 0.0);
         h.shot(&o("3b_hub_scrolled.png"), 1500.0);
+        hub_pages(&mut h, &o);
         return;
     }
     h.app.stack = vec![Screen::Onboarding];
@@ -287,6 +300,7 @@ if pw.is_none() {
     h.app.stack = vec![Screen::Home, Screen::Hub(sample)];
     h.shot(&o("3_hub.png"), 0.0);
     h.shot(&o("3b_hub_scrolled.png"), 1400.0);
+    hub_pages(&mut h, &o);
     h.app.stack = vec![Screen::Home, Screen::Hub(sample), Screen::Viewer { m: sample, board: "08_box_entries_home".into() }];
     h.app.viewer = hub_app::ViewerState::fresh(-10.0);
     h.shot(&o("4_viewer.png"), 0.0);

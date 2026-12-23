@@ -10,8 +10,10 @@ pub mod layout;
 pub mod library;
 pub mod local_ingest;
 pub mod raster;
+pub mod replay;
 pub mod scene;
 pub mod screens;
+pub mod stage3d;
 pub mod style;
 
 use library::{Library, Shared};
@@ -198,13 +200,17 @@ pub struct App {
     /// the match recap video render (desktop)
     pub recap_job: recap_video::Shared,
     pub history_job: history_fetch::Shared,
+    pub bvb: Option<((data::Stamp, String, usize), std::sync::Arc<screens::BvbData>)>,
     pub fantasy: screens::FantasyUi,
     /// Compare boards recoloured to the series colours, by (scene file, slot)
     pub series_scenes: std::collections::HashMap<(PathBuf, usize), std::sync::Arc<matchhub::render::svg::Scene>>,
     /// window class of this frame: Compact (phone), Regular or Wide (computer)
     pub class: layout::Class,
     pub theme_text: String,
-    pub crest_tex: std::collections::HashMap<String, egui::TextureHandle>,
+    /// Transfermarkt id of each club name met so far, per country hint (None = the club is unknown)
+    /// saved pages in the import folder, and when they were listed
+    pub(crate) imports: (f64, std::sync::Arc<Vec<PathBuf>>),
+    pub club_ids: std::collections::HashMap<String, Vec<(Option<String>, Option<u32>)>>,
     pub last_dark: Option<bool>,
     #[cfg(target_os = "android")]
     pub android: Option<winit::platform::android::activity::AndroidApp>,
@@ -215,10 +221,24 @@ pub struct App {
     /// Why the last on-click build failed: shown on the Opening screen with Retry.
     pub build_error: Option<String>,
     pub report_cache: Option<(usize, std::sync::Arc<matchhub::narrative::Report>)>,
-    /// analysis.json + the packet of the match the hub is showing, loaded once per match
-    pub hub_data: Option<(usize, std::sync::Arc<crate::screens::HubData>)>,
+    /// the match the hub is showing (folder, build time) and what a worker reads for it
+    pub hub_data: Option<(PathBuf, String, screens::HubSlot)>,
+    pub hub_tab: screens::HubTab,
+    hub_tab_t0: f64,
+    pub finder: screens::Finder,
+    /// Settings: which of its three pages is open
+    pub settings_tab: usize,
+    /// Home: the players of the season, for the index they were taken from
+    pub(crate) form: (usize, Vec<(usize, f32)>),
+    /// the goal replay on the hub
+    pub goal_play: screens::GoalPlay,
+    pub stage: stage3d::Stage,
+    /// a real window with OpenGL draws the replay in 3D; tests and screenshots get the view from above
+    pub gl_stage: bool,
     pub manifest_cache: Option<(usize, serde_json::Value)>,
     pub scenes: scene::SceneCache,
+    /// which way the current screen came in: 1 deeper, -1 back, 0 a menu destination
+    nav_dir: f32,
     /// time the current screen appeared (drives staggered entrance motion)
     pub screen_t0: f64,
     pub now: f64,
@@ -249,7 +269,11 @@ impl App {
     pub fn new(ctx: &egui::Context, root: PathBuf) -> App {
         style::install_fonts(ctx);
         // the interface size comes from the window and Settings, so egui's own Ctrl +/- zoom stays out of it
-        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        ctx.options_mut(|o| {
+            o.zoom_with_keyboard = false;
+            // a notch of the wheel moves a good part of a card; egui's default needs a dozen for one screen
+            o.input_options.line_scroll_speed = 90.0;
+        });
         let _ = std::fs::create_dir_all(&root);
         let mut prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         // prefs saved before the repository had a default carry an empty one: fill it in, keep everything else
@@ -271,7 +295,7 @@ impl App {
             data.league = 1;
         }
         App {
-            raster: raster::Raster::new(ctx, 2),
+            raster: raster::Raster::new(ctx, 3),
             root,
             lib,
             prefs,
@@ -285,12 +309,14 @@ impl App {
             last_data_poll: 0.0,
             class: layout::Class::Compact,
             theme_text,
-            crest_tex: Default::default(),
+            club_ids: Default::default(),
+            imports: (-10.0, Default::default()),
             crest_job: Default::default(),
             auto_crests: false,
             crests_for: None,
             recap_job: Default::default(),
             history_job: Default::default(),
+            bvb: None,
             fantasy: Default::default(),
             series_scenes: Default::default(),
             last_dark: None,
@@ -302,9 +328,18 @@ impl App {
             build_error: None,
             report_cache: None,
             hub_data: None,
+            hub_tab: Default::default(),
+            hub_tab_t0: 0.0,
+            finder: Default::default(),
+            settings_tab: 0,
+            form: Default::default(),
+            goal_play: Default::default(),
+            stage: Default::default(),
+            gl_stage: false,
             manifest_cache: None,
             scenes: Default::default(),
             screen_t0: 0.0,
+            nav_dir: 0.0,
             now: 0.0,
             show_token: false,
             failed: None,
@@ -317,13 +352,30 @@ impl App {
         }
     }
 
+    /// Loads what the first match report and the first match hub would otherwise wait for, while the first
+    /// screen is being read. The real app calls it once; tests do without.
+    pub fn warm_up() {
+        std::thread::spawn(|| {
+            let _ = matchhub::entities::entities();
+            let _ = matchhub::embedded_models();
+        });
+        // asks the system for node and ffmpeg, which takes a while on Windows
+        #[cfg(not(target_os = "android"))]
+        std::thread::spawn(recap_video::missing_once);
+    }
+
     pub fn save_prefs(&self) {
         let _ = std::fs::write(self.root.join("prefs.json"), serde_json::to_string(&self.prefs).unwrap_or_default());
     }
     pub fn screen(&self) -> Screen {
         self.stack.last().cloned().unwrap_or(Screen::Home)
     }
+    /// How far the current screen has arrived (0 to 1).
+    fn arrived(&self) -> f32 {
+        if self.prefs.reduced_motion { 1.0 } else { style::ease_out((self.now - self.screen_t0) as f32 / style::ARRIVE) }
+    }
     pub fn push(&mut self, s: Screen) {
+        self.nav_dir = 1.0;
         if let Screen::Viewer { .. } = s {
             self.viewer = ViewerState::fresh(self.now);
         }
@@ -332,16 +384,19 @@ impl App {
     }
     pub fn back(&mut self) {
         if self.stack.len() > 1 {
+            self.nav_dir = -1.0;
             self.stack.pop();
             self.screen_t0 = self.now;
         }
     }
     pub fn go_home(&mut self) {
+        self.nav_dir = 0.0;
         self.stack = vec![Screen::Home];
         self.screen_t0 = self.now;
     }
     /// Switch between top-level tabs without growing the back stack.
     pub fn tab(&mut self, s: Screen) {
+        self.nav_dir = 0.0;
         self.stack = if s == Screen::Home { vec![Screen::Home] } else { vec![Screen::Home, s] };
         self.screen_t0 = self.now;
     }
@@ -350,10 +405,9 @@ impl App {
         if self.prefs.reduced_motion {
             return 1.0;
         }
-        // the same beat as every other transition (MOTION), one step per item
-        let t = ((self.now - self.screen_t0) as f32 - i as f32 * crate::style::MOTION) / (crate::style::MOTION * 3.0);
-        let t = t.clamp(0.0, 1.0);
-        1.0 - (1.0 - t).powi(3)
+        // a ripple, not a queue: the first dozen start 15 ms apart and the whole list stands after a third of a second
+        let t = ((self.now - self.screen_t0) as f32 - i.min(12) as f32 * 0.015) / (crate::style::MOTION * 1.2);
+        crate::style::ease_out(t)
     }
 
     /// Every couple of seconds, look for the catalog the nightly ingest rewrites: when it is newer than the
@@ -389,7 +443,6 @@ impl App {
         self.manifest_cache = None;
         self.scenes.clear();
         self.series_scenes.clear();
-        self.crest_tex.clear();
         self.raster.clear();
         let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
         self.toast(ctx, &format!("New data from the nightly run: {total} league matches on the device"));
@@ -428,7 +481,7 @@ impl App {
         let running = {
             let mut st = self.crest_job.lock().unwrap();
             if std::mem::take(&mut st.finished) {
-                self.crest_tex.retain(|k, _| !k.starts_with("club:"));
+                self.raster.forget_crests();
             }
             st.running
         };
@@ -471,6 +524,7 @@ impl App {
             _ => global,
         };
         style::set_force_dark(force);
+        style::set_still(self.prefs.reduced_motion);
         self.poll_system(&ctx);
         self.poll_data(&ctx);
         self.poll_crests(&ctx);
@@ -485,8 +539,20 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) && scr != Screen::Fantasy {
             self.tab(Screen::Fantasy);
         }
+        // Ctrl or Cmd K finds anything; Ctrl or Cmd and a number opens that line of the menu
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) && self.prefs.onboarded {
+            if self.finder.open { self.finder.open = false } else { self.open_search() }
+        }
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8];
+        let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Settings];
+        if let Some(i) = keys.iter().position(|k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
+            if self.prefs.onboarded && scr != menu[i] {
+                self.finder.open = false;
+                self.tab(menu[i].clone());
+            }
+        }
         // Android back button / desktop Escape
-        if ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)) && self.stack.len() > 1 {
+        if !self.finder.open && ctx.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape) || i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft))) && self.stack.len() > 1 {
             self.back();
         }
         // finished builds
@@ -562,7 +628,11 @@ impl App {
                     self.bottom_nav(ui, nav, &scr, dark);
                 }
             }
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+            // the new screen arrives: a short fade with a few points of travel in the direction of the move
+            let a = self.arrived();
+            let shift = if self.nav_dir == 0.0 { egui::vec2(0.0, 10.0) } else { egui::vec2(22.0 * self.nav_dir, 0.0) } * (1.0 - a);
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner.translate(shift)));
+            child.multiply_opacity(a);
             match scr {
                 Screen::Onboarding => self.onboarding(&mut child),
                 Screen::Home => self.home(&mut child),
@@ -583,6 +653,7 @@ impl App {
                 Screen::Settings => self.settings(&mut child),
             }
         });
+        self.search_panel(&ctx);
         // toast
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
@@ -794,6 +865,8 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
             let mut a = App::new(&cc.egui_ctx, root);
             a.android = Some(app);
             a.auto_crests = true;
+            a.gl_stage = cc.gl.is_some();
+            App::warm_up();
             Ok(Box::new(a))
         }),
     );

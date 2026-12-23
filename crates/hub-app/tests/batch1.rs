@@ -113,7 +113,15 @@ fn crests_resolve_from_the_data_folder_and_fall_back_to_the_shield() {
     assert_eq!(matchhub::crests::count(&dir.join("crests")), 1);
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, dir.clone());
-    // a texture for the fetched crest, none for the missing one
+    // the file is read on a worker: a texture follows for the fetched crest, none for the missing one
+    let _ = (app.club_tex(&ctx, "Arsenal", None), app.club_tex(&ctx, "Real Madrid", None));
+    for _ in 0..200 {
+        app.raster.poll(&ctx);
+        if !app.raster.is_pending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(app.club_tex(&ctx, "Arsenal", None).is_some());
     assert!(app.club_tex(&ctx, "Real Madrid", None).is_none());
     app.forget_crests();

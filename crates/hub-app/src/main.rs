@@ -7,6 +7,8 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("Data Hub", hub_app::native_options(), Box::new(move |cc| {
         let mut app = hub_app::App::new(&cc.egui_ctx, root);
         app.auto_crests = true;
+        app.gl_stage = cc.gl.is_some();
+        hub_app::App::warm_up();
         Ok(Box::new(app))
     }))
 }

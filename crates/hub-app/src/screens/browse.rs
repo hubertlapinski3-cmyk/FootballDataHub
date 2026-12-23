@@ -66,11 +66,13 @@ impl App {
     }
 
     /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
-    fn home_build_panel(&mut self, ui: &mut Ui) {
-                ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
-                ui.add_space(-14.0);
-                headline(ui, "Data-Hub", if self.class == crate::layout::Class::Compact { 60.0 } else { 80.0 });
-                ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
+    pub(super) fn home_build_panel(&mut self, ui: &mut Ui) {
+                if self.class == crate::layout::Class::Compact {
+                    ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
+                    ui.add_space(-14.0);
+                    headline(ui, "Data-Hub", 60.0);
+                    ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
+                }
                 let running = self.build.lock().unwrap().running;
                 if !cfg!(target_os = "android") {
                     // a computer has Ctrl/Cmd+V: one field over the full width, no Paste button
@@ -139,103 +141,6 @@ impl App {
                         });
                     });
                 }
-    }
-
-    /// Latest built matches, then the league strip with catalog matches: the right half of a wide Home.
-    /// Home: the newest built match as a score plate (crests, the score, the chances), the rest as rows.
-    fn home_latest(&mut self, ui: &mut Ui) {
-        section_title(ui, "Latest built matches", lt());
-        if self.lib.entries.is_empty() {
-            ui.label(RichText::new("No matches yet. Build one on the left or try the sample.").font(body(13.0)).color(sub()));
-            return;
-        }
-        let mut open = None;
-        // a grid of match cards, sized from the available width: a single match no longer stretches into a
-        // card three quarters of which is empty
-        let w = ui.available_width();
-        let cols = crate::layout::columns(w, 300.0, 16.0).clamp(1, 3);
-        let cw = crate::layout::column_w(w, cols, 16.0) - 42.0;
-        let n = self.lib.entries.len().min(6);
-        for row in (0..n).collect::<Vec<usize>>().chunks(cols) {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for &i in row {
-                    ui.vertical(|ui| {
-                        ui.set_width(cw + 42.0);
-                        pane_spacing(ui);
-                        if if i == 0 { self.match_card_featured(ui, i, cw) } else { self.match_card(ui, i, cw) } {
-                            open = Some(i);
-                        }
-                    });
-                }
-            });
-            ui.add_space(8.0);
-        }
-        if let Some(i) = open {
-            self.open_saved(&ui.ctx().clone(), i);
-        }
-    }
-
-    fn home_leagues(&mut self, ui: &mut Ui) {
-        section_title(ui, "Leagues", lt());
-        self.league_controls(ui, "home", false);
-        if self.data.league != 0 {
-            ui.add_space(8.0);
-            self.remote_list(ui, Some(12));
-            if ghost(ui, "All matches", lt()) {
-                self.push(Screen::Matches);
-            }
-        } else {
-            // "Saved" has nothing to list here: say what the strip is for and point at the full list
-            ui.add_space(8.0);
-            let n = self.lib.entries.len();
-            ui.label(RichText::new(if n == 0 { "No saved matches yet. Build one above, or pick a league to browse its fixtures.".to_string() } else { format!("{n} saved {} on this device. Pick a league to browse its fixtures.", if n == 1 { "match" } else { "matches" }) }).font(body(13.0)).color(sub()));
-            if n > 0 && ghost(ui, "All matches", lt()) {
-                self.push(Screen::Matches);
-            }
-        }
-    }
-
-    /// Home on a computer: the build panel and the weekly update in one column, the built matches and the
-    /// league browser in the other, so neither side is left half empty. Below Wide it is one column.
-    fn home_wide(&mut self, ui: &mut Ui) {
-        ScrollArea::vertical().id_salt("home_wide").show(ui, |ui| {
-            ui.set_max_width(ui.available_width());
-            ui.add_space(8.0);
-            let w = ui.available_width();
-            let two_col = self.class == crate::layout::Class::Wide && w >= 1000.0;
-            if two_col {
-                let gap = 32.0;
-                let left_w = (w * 0.32).clamp(340.0, 440.0);
-                let right_w = (w - left_w - gap).max(320.0);
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    ui.allocate_ui_with_layout(Vec2::new(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                        ui.set_width(left_w);
-                        pane_spacing(ui);
-                        ui.set_max_width(left_w);
-                        self.home_build_panel(ui);
-                        self.weekly_card(ui);
-                        self.home_latest(ui);
-                    });
-                    ui.allocate_ui_with_layout(Vec2::new(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                        ui.set_width(right_w);
-                        pane_spacing(ui);
-                        ui.set_max_width(right_w);
-                        self.home_leagues(ui);
-                        self.upcoming_strip(ui, None);
-                    });
-                });
-            } else {
-                // Regular and Compact: the same cards in one column, never a narrow side with dead space
-                self.home_build_panel(ui);
-                self.weekly_card(ui);
-                self.upcoming_strip(ui, None);
-                self.home_latest(ui);
-                self.home_leagues(ui);
-            }
-            ui.add_space(24.0);
-        });
     }
 
     // ------------------------------------------------------------------ 2 home
@@ -327,7 +232,15 @@ impl App {
         self.root.join("import")
     }
 
-    fn import_files(&self) -> Vec<std::path::PathBuf> {
+    /// The saved pages in the import folder, listed again every two seconds.
+    fn import_files(&mut self) -> std::sync::Arc<Vec<std::path::PathBuf>> {
+        if self.now - self.imports.0 > 2.0 {
+            self.imports = (self.now, std::sync::Arc::new(self.list_imports()));
+        }
+        self.imports.1.clone()
+    }
+
+    fn list_imports(&self) -> Vec<std::path::PathBuf> {
         let d = self.import_dir();
         let _ = std::fs::create_dir_all(&d);
         let mut v: Vec<std::path::PathBuf> = std::fs::read_dir(&d)
@@ -349,6 +262,13 @@ impl App {
             ui.add_space(8.0);
             if self.data.league != 0 {
                 // league matches from the catalog: downloaded on demand, built on the device
+                if self.class != crate::layout::Class::Compact {
+                    if self.build.lock().unwrap().running {
+                        self.build_status(ui, lt());
+                        ui.add_space(8.0);
+                    }
+                    return self.match_days(ui);
+                }
                 ScrollArea::vertical().id_salt("remote_matches").show(ui, |ui| {
                     ui.set_max_width(ui.available_width());
                     if self.build.lock().unwrap().running {
@@ -420,7 +340,6 @@ impl App {
             if let Some(i) = del {
                 self.lib.delete(i);
                 self.raster.clear();
-                self.crest_tex.clear();
                 self.report_cache = None;
                 self.manifest_cache = None;
             }
@@ -1100,173 +1019,181 @@ impl App {
             }
             ScrollArea::vertical().id_salt("settings").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-                section_title(ui, "Data sources", lt());
-                for (n, d) in [
-                    ("Opta via WhoScored", "Primary event stream: every on-ball event with coordinates and qualifiers."),
-                    ("FotMob · SofaScore", "Team colours, crests, per-shot xG and xGOT (best effort, recorded as fallbacks)."),
-                    ("Transfermarkt", "Squad master data where available; ages come from WhoScored."),
-                    ("StatsBomb Open Data", "Training data for the in-house xG, PSxG, xT and VAEP models. Attributed on those boards."),
-                    ("ClubElo · football-data.co.uk · Understat", "Context and calibration sources supported by the pipeline."),
-                ] {
-                    ui.label(RichText::new(n).font(semi(13.0)).color(fg()));
-                    ui.label(RichText::new(d).font(body(12.0)).color(sub()));
+                let labels = if ui.available_width() < 420.0 { ["Look", "Data", "Storage"] } else { ["Look and motion", "Match data", "Storage and sources"] };
+                if let Some(i) = tab_row(ui, &labels, self.settings_tab) {
+                    self.settings_tab = i;
                 }
-                section_title(ui, "Personal use", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let mut v = self.prefs.personal_fetch;
-                    if ui.checkbox(&mut v, RichText::new("Allow fetching from WhoScored, FotMob and SofaScore on this device").font(body(13.0))).changed() {
-                        self.prefs.personal_fetch = v;
-                        self.save_prefs();
-                    }
-                    ui.label(RichText::new("These sites' terms generally prohibit automated scraping and redistribution. Keep this for personal use, one polite request per match, cached afterwards. If WhoScored shows a bot wall, save the page in a browser and import it instead.").font(body(12.0)).color(sub()));
-                });
-                section_title(ui, "Scrape relay (GitHub Actions)", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new("WhoScored blocks plain requests, so links are scraped by a headless browser in your repository's scrape-whoscored workflow (built on ricardoherediaj/football-analytics-tutorials). The app reads finished matches from the repo and, with a token, starts the run itself.").font(body(12.0)).color(sub()));
-                    ui.label(RichText::new("Repository (owner/name)").font(semi(13.0)));
-                    ui.horizontal_wrapped(|ui| {
-                        let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
-                        let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 8.0 };
-                        let rr = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_repo).desired_width(fw.max(80.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
-                        if rr.gained_focus() {
-                            rr.scroll_to_me(Some(Align::Center));
+                match self.settings_tab {
+                    0 => {
+                        #[cfg(not(target_os = "android"))]
+                        {
+                            section_title(ui, "Interface size", lt());
+                            card(lt()).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal_wrapped(|ui| {
+                                    for pct in [0u32, 100, 125, 150, 175, 200] {
+                                        let label = if pct == 0 { "Fit the window".to_string() } else { format!("{pct}%") };
+                                        if chip(ui, &label, self.prefs.ui_scale == pct, lt()) {
+                                            self.prefs.ui_scale = pct;
+                                            self.save_prefs();
+                                        }
+                                    }
+                                });
+                                ui.label(RichText::new("Enlarges the whole app. Fit the window follows the size of the window, so a large monitor is filled without tiny text.").font(body(12.0)).color(sub()));
+                            });
                         }
-                        if rr.lost_focus() {
-                            self.save_prefs();
-                        }
-                        if let Some(t) = self.paste_pill(ui) {
-                            // accept a pasted GitHub link: keep owner/name
-                            let t = t.trim().trim_end_matches('/').trim_end_matches(".git");
-                            let t = t.split("github.com/").last().unwrap_or(t);
-                            self.prefs.relay_repo = t.split('/').take(2).collect::<Vec<_>>().join("/");
-                            self.save_prefs();
-                        }
-                    });
-                    ui.label(RichText::new("Token (fine-grained: Actions read/write + Contents read on that repo only)").font(semi(13.0)));
-                    ui.horizontal_wrapped(|ui| {
-                        let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
-                        let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 96.0 };
-                        let r = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_token).password(!self.show_token).desired_width(fw.max(60.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
-                        if r.gained_focus() {
-                            r.scroll_to_me(Some(Align::Center));
-                        }
-                        if r.lost_focus() {
-                            self.save_prefs();
-                        }
-                        if let Some(t) = self.paste_pill(ui) {
-                            self.prefs.relay_token = t.trim().to_string();
-                            self.save_prefs();
-                        }
-                        if chip(ui, if self.show_token { "Hide" } else { "Show" }, false, lt()) {
-                            self.show_token = !self.show_token;
-                        }
-                    });
-                    ui.label(RichText::new("Stored only in this app's private storage, never in the repository. Without a token the app still reads matches you scrape by hand (Actions > scrape-whoscored > Run workflow).").font(body(12.0)).color(sub()));
-                    if ghost(ui, "Save relay", lt()) {
-                        self.save_prefs();
-                        self.toast(ui.ctx(), if self.prefs.relay().is_some() { "Relay saved" } else { "Relay disabled (enter owner/name)" });
-                    }
-                });
-                section_title(ui, "League data", lt());
-                self.league_data_card(ui);
-                self.crest_card(ui);
-                self.history_card(ui);
-                self.ppda_card(ui);
-                section_title(ui, "Theme", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        if chip(ui, "Black / Lime", true, lt()) {
-                            self.prefs.theme = "dark".to_string();
-                            self.prefs.screen_theme.clear();
-                            self.save_prefs();
-                        }
-                    });
-                    ui.label(RichText::new("One design everywhere: near-black canvas, charcoal cards, neon lime for what is selected. Print and PDF exports stay light on paper. Older theme choices in saved settings resolve to this design.").font(body(12.0)).color(sub()));
-                });
-                #[cfg(not(target_os = "android"))]
-                {
-                    section_title(ui, "Interface size", lt());
-                    card(lt()).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal_wrapped(|ui| {
-                            for pct in [0u32, 100, 125, 150, 175, 200] {
-                                let label = if pct == 0 { "Fit the window".to_string() } else { format!("{pct}%") };
-                                if chip(ui, &label, self.prefs.ui_scale == pct, lt()) {
-                                    self.prefs.ui_scale = pct;
-                                    self.save_prefs();
+                        section_title(ui, "Text size", lt());
+                        card(lt()).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                for pct in [0u32, 100, 115, 130, 150] {
+                                    let label = if pct == 0 { format!("System ({}%)", self.sys_text_scale) } else { format!("{pct}%") };
+                                    if chip(ui, &label, self.prefs.text_scale == pct, lt()) {
+                                        self.prefs.text_scale = pct;
+                                        self.save_prefs();
+                                    }
                                 }
-                            }
+                            });
+                            ui.label(RichText::new(if cfg!(target_os = "android") { "System follows Android's font size. Applies to every screen; boards keep their own type and zoom with pinch." } else { "Text only. Applies to every screen; boards keep their own type." }).font(body(12.0)).color(sub()));
                         });
-                        ui.label(RichText::new("Enlarges the whole app. Fit the window follows the size of the window, so a large monitor is filled without tiny text.").font(body(12.0)).color(sub()));
-                    });
-                }
-                section_title(ui, "Text size", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        for pct in [0u32, 100, 115, 130, 150] {
-                            let label = if pct == 0 { format!("System ({}%)", self.sys_text_scale) } else { format!("{pct}%") };
-                            if chip(ui, &label, self.prefs.text_scale == pct, lt()) {
-                                self.prefs.text_scale = pct;
+                        section_title(ui, "Motion", lt());
+                        card(lt()).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let mut v = self.prefs.reduced_motion;
+                            if ui.checkbox(&mut v, RichText::new("Reduce motion (no entrance animations on boards and lists)").font(body(13.0))).changed() {
+                                self.prefs.reduced_motion = v;
                                 self.save_prefs();
                             }
+                        });
+                        section_title(ui, "Pressing", lt());
+                        self.ppda_card(ui);
+                    }
+                    1 => {
+                        section_title(ui, "League data", lt());
+                        self.league_data_card(ui);
+                        self.crest_card(ui);
+                        self.history_card(ui);
+                        section_title(ui, "Personal use", lt());
+                        card(lt()).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let mut v = self.prefs.personal_fetch;
+                            if ui.checkbox(&mut v, RichText::new("Allow fetching from WhoScored, FotMob and SofaScore on this device").font(body(13.0))).changed() {
+                                self.prefs.personal_fetch = v;
+                                self.save_prefs();
+                            }
+                            ui.label(RichText::new("These sites' terms generally prohibit automated scraping and redistribution. Keep this for personal use, one polite request per match, cached afterwards. If WhoScored shows a bot wall, save the page in a browser and import it instead.").font(body(12.0)).color(sub()));
+                        });
+                        section_title(ui, "Scrape relay (GitHub Actions)", lt());
+                        card(lt()).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new("WhoScored blocks plain requests, so links are scraped by a headless browser in your repository's scrape-whoscored workflow (built on ricardoherediaj/football-analytics-tutorials). The app reads finished matches from the repo and, with a token, starts the run itself.").font(body(12.0)).color(sub()));
+                            ui.label(RichText::new("Repository (owner/name)").font(semi(13.0)));
+                            ui.horizontal_wrapped(|ui| {
+                                let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
+                                let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 8.0 };
+                                let rr = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_repo).desired_width(fw.max(80.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
+                                if rr.gained_focus() {
+                                    rr.scroll_to_me(Some(Align::Center));
+                                }
+                                if rr.lost_focus() {
+                                    self.save_prefs();
+                                }
+                                if let Some(t) = self.paste_pill(ui) {
+                                    // accept a pasted GitHub link: keep owner/name
+                                    let t = t.trim().trim_end_matches('/').trim_end_matches(".git");
+                                    let t = t.split("github.com/").last().unwrap_or(t);
+                                    self.prefs.relay_repo = t.split('/').take(2).collect::<Vec<_>>().join("/");
+                                    self.save_prefs();
+                                }
+                            });
+                            ui.label(RichText::new("Token (fine-grained: Actions read/write + Contents read on that repo only)").font(semi(13.0)));
+                            ui.horizontal_wrapped(|ui| {
+                                let pill_w = if cfg!(target_os = "android") { 92.0 * text_scale_pct() as f32 / 100.0 } else { 0.0 };
+                                let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 96.0 };
+                                let r = ui.add(egui::TextEdit::singleline(&mut self.prefs.relay_token).password(!self.show_token).desired_width(fw.max(60.0)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric(16, 0)).min_size(Vec2::new(0.0, 48.0)));
+                                if r.gained_focus() {
+                                    r.scroll_to_me(Some(Align::Center));
+                                }
+                                if r.lost_focus() {
+                                    self.save_prefs();
+                                }
+                                if let Some(t) = self.paste_pill(ui) {
+                                    self.prefs.relay_token = t.trim().to_string();
+                                    self.save_prefs();
+                                }
+                                if chip(ui, if self.show_token { "Hide" } else { "Show" }, false, lt()) {
+                                    self.show_token = !self.show_token;
+                                }
+                            });
+                            ui.label(RichText::new("Stored only in this app's private storage, never in the repository. Without a token the app still reads matches you scrape by hand (Actions > scrape-whoscored > Run workflow).").font(body(12.0)).color(sub()));
+                            if ghost(ui, "Save relay", lt()) {
+                                self.save_prefs();
+                                self.toast(ui.ctx(), if self.prefs.relay().is_some() { "Relay saved" } else { "Relay disabled (enter owner/name)" });
+                            }
+                        });
+                    }
+                    _ => {
+                        section_title(ui, "Cache", lt());
+                        let cache = self.root.join("cache");
+                        let mdir = self.root.join("matches");
+                        ui.label(format!("Source cache: {:.1} MB   ·   Built matches: {:.1} MB", library::dir_size_soon(&cache) as f64 / 1e6, library::dir_size_soon(&mdir) as f64 / 1e6));
+                        ui.horizontal_wrapped(|ui| {
+                            if ghost(ui, "Clear source cache", lt()) {
+                                let _ = std::fs::remove_dir_all(&cache);
+                                self.toast(ui.ctx(), "Source cache cleared");
+                            }
+                            let armed = self.confirm_delete == Some(usize::MAX);
+                            if armed && ghost(ui, "Keep them", lt()) {
+                                self.confirm_delete = None;
+                            }
+                            let wipe = ui.add(egui::Button::new(RichText::new(if armed { "Delete for good" } else { "Delete all matches" }).font(semi(13.0)).color(if armed { ON_ACCENT } else { RATING_LOW })).fill(if armed { RATING_LOW } else { BG_CONTROL }).corner_radius(PILL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked();
+                            if wipe && !armed {
+                                self.confirm_delete = Some(usize::MAX);
+                            } else if wipe {
+                                self.confirm_delete = None;
+                                let _ = std::fs::remove_dir_all(&mdir);
+                                self.lib.reload();
+                                self.raster.clear();
+                                self.report_cache = None;
+                                self.toast(ui.ctx(), "All built matches deleted");
+                            }
+                        });
+                        section_title(ui, "Theme overrides (theme_overrides.toml)", lt());
+                        ui.add(egui::TextEdit::multiline(&mut self.theme_text).font(egui::TextStyle::Monospace).desired_rows(10).desired_width(f32::INFINITY));
+                        if ghost(ui, "Save overrides", lt()) {
+                            match toml_check(&self.theme_text) {
+                                Ok(()) => {
+                                    let _ = std::fs::write(self.root.join("theme_overrides.toml"), &self.theme_text);
+                                    self.toast(ui.ctx(), "Saved. Applies to the next build.");
+                                }
+                                Err(e) => self.toast(ui.ctx(), &format!("Invalid TOML: {e}")),
+                            }
                         }
-                    });
-                    ui.label(RichText::new(if cfg!(target_os = "android") { "System follows Android's font size. Applies to every screen; boards keep their own type and zoom with pinch." } else { "Text only. Applies to every screen; boards keep their own type." }).font(body(12.0)).color(sub()));
-                });
-                section_title(ui, "Motion", lt());
-                card(lt()).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let mut v = self.prefs.reduced_motion;
-                    if ui.checkbox(&mut v, RichText::new("Reduce motion (no entrance animations on boards and lists)").font(body(13.0))).changed() {
-                        self.prefs.reduced_motion = v;
-                        self.save_prefs();
-                    }
-                });
-                section_title(ui, "Cache", lt());
-                let cache = self.root.join("cache");
-                let mdir = self.root.join("matches");
-                ui.label(format!("Source cache: {:.1} MB   ·   Built matches: {:.1} MB", library::dir_size(&cache) as f64 / 1e6, library::dir_size(&mdir) as f64 / 1e6));
-                ui.horizontal_wrapped(|ui| {
-                    if ghost(ui, "Clear source cache", lt()) {
-                        let _ = std::fs::remove_dir_all(&cache);
-                        self.toast(ui.ctx(), "Source cache cleared");
-                    }
-                    if ui.add(egui::Button::new(RichText::new("Delete all matches").color(ON_ACCENT)).fill(RATING_LOW).corner_radius(CONTROL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked() {
-                        let _ = std::fs::remove_dir_all(&mdir);
-                        self.lib.reload();
-                        self.raster.clear();
-                        self.crest_tex.clear();
-                        self.report_cache = None;
-                        self.toast(ui.ctx(), "All built matches deleted");
-                    }
-                });
-                section_title(ui, "Theme overrides (theme_overrides.toml)", lt());
-                ui.add(egui::TextEdit::multiline(&mut self.theme_text).font(egui::TextStyle::Monospace).desired_rows(10).desired_width(f32::INFINITY));
-                if ghost(ui, "Save overrides", lt()) {
-                    match toml_check(&self.theme_text) {
-                        Ok(()) => {
-                            let _ = std::fs::write(self.root.join("theme_overrides.toml"), &self.theme_text);
-                            self.toast(ui.ctx(), "Saved. Applies to the next build.");
+                        section_title(ui, "Data sources", lt());
+                        for (n, d) in [
+                            ("Opta via WhoScored", "Primary event stream: every on-ball event with coordinates and qualifiers."),
+                            ("FotMob · SofaScore", "Team colours, crests, per-shot xG and xGOT (best effort, recorded as fallbacks)."),
+                            ("Transfermarkt", "Squad master data where available; ages come from WhoScored."),
+                            ("StatsBomb Open Data", "Training data for the in-house xG, PSxG, xT and VAEP models. Attributed on those boards."),
+                            ("ClubElo · football-data.co.uk · Understat", "Context and calibration sources supported by the pipeline."),
+                        ] {
+                            ui.label(RichText::new(n).font(semi(13.0)).color(fg()));
+                            ui.label(RichText::new(d).font(body(12.0)).color(sub()));
                         }
-                        Err(e) => self.toast(ui.ctx(), &format!("Invalid TOML: {e}")),
+                        section_title(ui, "Fallback notes (latest match)", lt());
+                        if let Some(e) = self.lib.entries.first() {
+                            for f in e.s.fallbacks.iter().chain(e.s.theme_decisions.iter()) {
+                                ui.label(RichText::new(format!("• {f}")).font(body(12.0)).color(sub()));
+                            }
+                        }
+                        section_title(ui, "Metric version log", lt());
+                        ui.label(RichText::new(format!("App metric_version {}", matchhub::METRIC_VERSION)).font(body(12.0)));
+                        for e in &self.lib.entries {
+                            ui.label(RichText::new(format!("{} v {} · metric {} · built {}", e.s.home, e.s.away, e.s.metric_version, &e.s.built_at[..16.min(e.s.built_at.len())])).font(body(12.0)).color(sub()));
+                        }
+                        ui.label(RichText::new(format!("Import folder: {}", self.import_dir().display())).font(body(12.0)).color(sub()));
                     }
                 }
-                section_title(ui, "Fallback notes (latest match)", lt());
-                if let Some(e) = self.lib.entries.first() {
-                    for f in e.s.fallbacks.iter().chain(e.s.theme_decisions.iter()) {
-                        ui.label(RichText::new(format!("• {f}")).font(body(12.0)).color(sub()));
-                    }
-                }
-                section_title(ui, "Metric version log", lt());
-                ui.label(RichText::new(format!("App metric_version {}", matchhub::METRIC_VERSION)).font(body(12.0)));
-                for e in &self.lib.entries {
-                    ui.label(RichText::new(format!("{} v {} · metric {} · built {}", e.s.home, e.s.away, e.s.metric_version, &e.s.built_at[..16.min(e.s.built_at.len())])).font(body(12.0)).color(sub()));
-                }
-                ui.label(RichText::new(format!("Import folder: {}", self.import_dir().display())).font(body(12.0)).color(sub()));
                 ui.add_space(32.0);
             });
         });

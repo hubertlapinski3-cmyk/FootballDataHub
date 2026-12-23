@@ -22,6 +22,7 @@ pub const BG_SURFACE: Color32 = rgb(0x151713); // cards, popups: charcoal one st
 pub const BG_SIDEBAR: Color32 = rgb(0x0E100D); // navigation panel, windows, menus
 pub const BG_CONTROL: Color32 = rgb(0x232620); // inactive chips, tabs and controls
 pub const BG_HOVER: Color32 = rgb(0x2A2E27); // hover fills, quiet selected fills
+pub const BG_LIFT: Color32 = blend(TEXT_PRIMARY, BG_CONTROL, 10); // a control under the pointer
 pub const BG_SELECTED: Color32 = blend(ACCENT, BG_BASE, 18); // a chosen row: lime sunk into the canvas
 pub const BORDER_SUBTLE: Color32 = rgb(0x2E332B); // the 1px hairline on every card and divider
 pub const SILVER: Color32 = rgb(0xD9DDD3); // secondary surface: crest plates, featured strip
@@ -48,6 +49,18 @@ pub const SERIES_B: Color32 = rgb(0xFF6B5E);
 pub const SERIES_C: Color32 = rgb(0xB48CE0);
 pub const SERIES_D: Color32 = rgb(0xE8B34B);
 pub const SERIES_E: Color32 = rgb(0x4FD1A5);
+// the 3D stage of a goal replay (`stage3d`): floodlit grass in a dark ground
+pub const STAGE_GRASS: Color32 = rgb(0x2C6B32);
+pub const STAGE_GRASS_2: Color32 = rgb(0x337A39);
+pub const STAGE_LINE: Color32 = rgb(0xEEF3E8);
+pub const STAGE_BALL: Color32 = rgb(0xFBFBF8);
+pub const STAGE_FAR: Color32 = BG_BASE;
+pub const STAGE_RIM: Color32 = rgb(0x8FB4A0); // floodlight along the edges of the players
+pub const STAGE_SKIN: Color32 = rgb(0xD9A47C); // one tone for every figure: nobody's likeness
+pub const STAGE_HAIR: Color32 = rgb(0x2B211D);
+pub const STAGE_BOOT: Color32 = rgb(0x1B1D1A);
+pub const STAGE_KEEPER: [Color32; 2] = [SERIES_D, SERIES_E];
+pub const STAGE_KEEPER_SHORTS: Color32 = rgb(0x24272B);
 // rating scale and results, on black
 pub const RATING_LOW: Color32 = rgb(0xFF6B5E);
 pub const RATING_MID: Color32 = rgb(0xF2B84B);
@@ -92,6 +105,54 @@ pub const PILL_RADIUS: u8 = 28;
 /// One motion duration for the whole app: hovers, fades and list entrances share it, so nothing
 /// moves at its own speed. Entering lists take three of these, one per item, and stop.
 pub const MOTION: f32 = 0.12;
+/// How long a screen takes to arrive after a click, and the menu pill to reach its new row.
+pub const ARRIVE: f32 = 0.16;
+
+static STILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Settings > Reduce motion: every helper below then jumps to its end state.
+pub fn set_still(v: bool) {
+    STILL.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn still() -> bool {
+    STILL.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Fast start, soft landing: the one easing curve of the app.
+pub fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+/// `target` followed smoothly: a new target is reached in `time` seconds from wherever the value is now.
+pub fn glide(ctx: &egui::Context, id: egui::Id, target: f32, time: f32) -> f32 {
+    if still() {
+        return target;
+    }
+    let now = ctx.input(|i| i.time);
+    let (from, to, t0) = ctx.data(|d| d.get_temp::<(f32, f32, f64)>(id)).unwrap_or((target, target, now - 10.0));
+    let at = |t0: f64| ease_out((now - t0) as f32 / time);
+    let v = from + (to - from) * at(t0);
+    if to != target || t0 > now {
+        ctx.data_mut(|d| d.insert_temp(id, (v, target, now)));
+        ctx.request_repaint();
+        return v;
+    }
+    if now - t0 < time as f64 {
+        ctx.request_repaint();
+    } else if from != to || t0 == now - 10.0 {
+        ctx.data_mut(|d| d.insert_temp(id, (to, to, t0)));
+    }
+    v
+}
+/// 0 to 1 while the pointer rests on `r`, eased both ways.
+pub fn hover(ui: &Ui, r: &egui::Response) -> f32 {
+    let on = r.hovered() || r.has_focus();
+    if still() { on as u8 as f32 } else { ui.ctx().animate_bool_with_time_and_easing(r.id.with("hover"), on, 0.10, ease_out) }
+}
+/// `hover` for a widget that is about to be added: reads what it was last frame, so its fill can follow the pointer.
+fn hover_next(ui: &Ui) -> (f32, bool) {
+    let id = ui.next_auto_id();
+    let (on, down) = ui.ctx().read_response(id).map(|r| (r.hovered() || r.has_focus(), r.is_pointer_button_down_on())).unwrap_or_default();
+    let t = if still() { on as u8 as f32 } else { ui.ctx().animate_bool_with_time_and_easing(id.with("hover"), on, 0.10, ease_out) };
+    (t, down)
+}
 pub const BUTTON_RADIUS: u8 = PILL_RADIUS;
 /// Cards are flat on black: a hairline separates them, nothing casts a shadow.
 pub const CARD_SHADOW: Shadow = Shadow::NONE;
@@ -476,49 +537,55 @@ pub fn glass() -> Frame {
 /// Pressed-state feedback for custom tappable surfaces (no layout shift): lime wash / lime hairline.
 pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
     let _ = dark;
+    let t = hover(ui, r);
     if r.is_pointer_button_down_on() {
         ui.painter().rect_filled(r.rect, radius, alpha(accent(), 38));
-    } else if r.hovered() {
-        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, accent()), egui::StrokeKind::Inside);
     }
+    if t > 0.0 {
+        ui.painter().rect_stroke(r.rect, radius, Stroke::new(1.0, alpha(accent(), (t * 255.0) as u8)), egui::StrokeKind::Inside);
+        if r.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+}
+
+/// Fill of a charcoal control: it warms under the pointer and sinks while pressed.
+fn quiet_fill(t: f32, down: bool) -> Color32 {
+    if down { BG_SELECTED } else { blend(BG_LIFT, BG_CONTROL, (t * 100.0) as u32) }
 }
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (accent(), ON_PRIMARY) } else { (BG_CONTROL, TEXT_MUTED) };
+    let (t, down) = if enabled { hover_next(ui) } else { (0.0, false) };
+    let lit = blend(ACCENT, TEXT_PRIMARY, 100 - (t * 30.0) as u32);
+    let (fill, text) = if !enabled { (BG_CONTROL, TEXT_MUTED) } else if down { (blend(ACCENT, BG_BASE, 82), ON_PRIMARY) } else { (lit, ON_PRIMARY) };
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     let r = ui.add_enabled(enabled, btn);
-    // an explicit fill and stroke win over the widget visuals, so the states are drawn here
-    if enabled && r.hovered() && !r.is_pointer_button_down_on() {
-        ui.painter().rect_stroke(r.rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, alpha(text, 110)), egui::StrokeKind::Inside);
-    }
-    r.clicked()
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
     // secondary action: charcoal pill with a hairline, white label
     let _ = dark;
-    let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(TEXT_PRIMARY)).fill(BG_CONTROL).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
-    let r = ui.add(btn);
-    if r.is_pointer_button_down_on() {
-        ui.painter().rect_filled(r.rect, CornerRadius::same(PILL_RADIUS), alpha(ACCENT, 28));
-    } else if r.hovered() {
-        ui.painter().rect_stroke(r.rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
-    }
-    r.clicked()
+    let (t, down) = hover_next(ui);
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(TEXT_PRIMARY)).fill(quiet_fill(t, down)).stroke(Stroke::new(1.0, blend(ACCENT, BORDER_SUBTLE, (t * 100.0) as u32))).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
+    ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Selectable chip, the one chip style: inactive is charcoal with a hairline and secondary text;
 /// active is a lime fill with black text. Always a pill.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let _ = dark;
-    let (fill, text, stroke) = if active {
-        (ACCENT, ON_PRIMARY, Stroke::new(1.0, ACCENT))
-    } else {
-        (BG_CONTROL, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE))
-    };
+    let (t, down) = hover_next(ui);
+    let id = ui.next_auto_id().with("on");
+    // the lime of the chosen chip fades in and out, so a filter change reads as one move
+    let on = if still() { active as u8 as f32 } else { ui.ctx().animate_bool_with_time_and_easing(id, active, MOTION, ease_out) };
+    let pct = (on * 100.0) as u32;
+    let fill = blend(ACCENT, quiet_fill(t, down), pct);
+    let text = if on > 0.5 { ON_PRIMARY } else { blend(TEXT_PRIMARY, TEXT_SECONDARY, (t * 100.0) as u32) };
+    let stroke = Stroke::new(1.0, blend(ACCENT, BORDER_SUBTLE, pct.max((t * 60.0) as u32)));
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::SMALL)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
-    ui.add(btn).clicked()
+    ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Static metric chip, e.g. "npxG 2.51 – 1.30": charcoal pill, quiet label, condensed figure.
@@ -577,7 +644,7 @@ pub fn headline(ui: &mut Ui, t: &str, size: f32) {
 pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
     let mut back = false;
     let small = ui.available_width() < 560.0;
-    let (h, over, size) = if small { (64.0, 13.0, 32.0) } else { (96.0, 20.0, 52.0) };
+    let (h, over, size) = if small { (64.0, 13.0, 32.0) } else { (76.0, 14.0, 42.0) };
     let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), h));
     ui.painter().rect_filled(band, 0.0, BG_BASE);
     ui.horizontal(|ui| {
@@ -610,23 +677,24 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     let k = r.center();
     let st = Stroke::new(2.0, c);
     let p = ui.painter();
-    p.circle_filled(k, 22.0, if resp.is_pointer_button_down_on() { BG_HOVER } else { BG_CONTROL });
-    if resp.hovered() {
-        p.circle_stroke(k, 22.0, Stroke::new(1.0, ACCENT));
-    }
+    let t = hover(ui, &resp);
+    p.circle_filled(k, 22.0, quiet_fill(t, resp.is_pointer_button_down_on()));
+    p.circle_stroke(k, 21.5, Stroke::new(1.0, blend(ACCENT, BORDER_SUBTLE, (t * 100.0) as u32)));
+    // the arrow leans the way it goes
+    let k = k - Vec2::new(2.0 * t, 0.0);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x + 9.0, k.y)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y + 7.0)], st);
     if resp.has_focus() {
         p.circle_stroke(k, 22.0, Stroke::new(2.0, accent()));
     }
-    resp.on_hover_text("Back")
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Back (Esc)")
 }
 
 /// Section headline: lime tick, then serif. Long titles truncate.
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     let _ = dark;
-    ui.add_space(28.0);
+    ui.add_space(20.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let (tick, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0), Sense::hover());
@@ -679,11 +747,19 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
             ui.new_child(egui::UiBuilder::new().layout(egui::Layout::left_to_right(egui::Align::Center)))
         };
         row.spacing_mut().item_spacing.x = 4.0;
+        if even {
+            // one lime thumb that slides to the chosen tab
+            let x = glide(ui.ctx(), ui.scope_id().with(("thumb", labels.len())), active as f32, ARRIVE);
+            let r = egui::Rect::from_min_size(egui::pos2(track.left() + 4.0 + x * cell, track.top() + 4.0), Vec2::new(cell - 4.0, h));
+            ui.painter().rect_filled(r, h / 2.0, ACCENT);
+        }
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
-            let (fill, col) = if on { (ACCENT, ON_PRIMARY) } else { (BG_CONTROL, TEXT_SECONDARY) };
+            let (t, _) = hover_next(&row);
+            let col = if on { ON_PRIMARY } else { blend(TEXT_PRIMARY, TEXT_SECONDARY, (t * 100.0) as u32) };
+            let fill = if even { Color32::TRANSPARENT } else if on { ACCENT } else { BG_CONTROL };
             let w = if even { cell - 4.0 } else { 0.0 };
-            let r = row.add(egui::Button::new(RichText::new(*l).font(semi(scale::BODY)).color(col)).fill(fill).stroke(Stroke::NONE).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(w, h)));
+            let r = row.add(egui::Button::new(RichText::new(*l).font(semi(scale::BODY)).color(col)).fill(fill).stroke(Stroke::NONE).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(w, h))).on_hover_cursor(egui::CursorIcon::PointingHand);
             if r.clicked() {
                 hit = Some(i);
             }

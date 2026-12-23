@@ -78,6 +78,11 @@ pub struct DataState {
     pub today: Option<NaiveDate>,
     /// mtime of catalog.json when it was last read: the nightly run rewrites it under the app
     catalog_stamp: Option<std::time::SystemTime>,
+    /// the last leaderboard and what it was made for: sorting 2,500 season rows is not a job for every frame
+    board: std::cell::RefCell<Option<(BoardKey, Arc<Vec<usize>>)>>,
+    /// league tables by season, competition and PPDA definition
+    tables: std::cell::RefCell<std::collections::HashMap<(usize, String, String, usize), Arc<Vec<matchhub::tables::TableRow>>>>,
+    seasons: std::cell::RefCell<Option<Arc<Vec<String>>>>,
     scenes: std::collections::HashMap<(Option<League>, u64), Arc<matchhub::render::svg::Scene>>,
     team_scenes: std::collections::HashMap<(String, String, String, String), Arc<matchhub::render::svg::Scene>>,
 }
@@ -99,7 +104,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, scenes: Default::default(), team_scenes: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), scenes: Default::default(), team_scenes: Default::default() };
         d.reload();
         d.catalog_stamp = d.catalog_mtime();
         d
@@ -131,6 +136,9 @@ impl DataState {
         self.feeds = self.store.load_feeds().map(Arc::new);
         self.scenes.clear();
         self.team_scenes.clear();
+        self.board.replace(None);
+        self.tables.borrow_mut().clear();
+        self.seasons.replace(None);
         crate::library::set_scout(self.index.clone());
     }
     pub fn switch_mode(&mut self, mode: &str) {
@@ -203,25 +211,79 @@ impl DataState {
             None => self.index.clone(),
         }
     }
-    /// Leaderboard rows for the current filters, sorted by the chosen column.
+    /// Changes whenever any of the loaded season files does: what a screen worked out from them is then stale.
+    pub fn stamp(&self) -> Stamp {
+        fn p<T>(a: &Option<Arc<T>>) -> usize {
+            a.as_ref().map(|a| Arc::as_ptr(a) as usize).unwrap_or(0)
+        }
+        [p(&self.catalog), p(&self.index), p(&self.team_rows), p(&self.feeds)]
+    }
+    /// The league table of a season, worked out once.
+    pub fn table(&self, season: &str, league: &str, ppda: usize) -> Arc<Vec<matchhub::tables::TableRow>> {
+        let Some(t) = &self.team_rows else { return Default::default() };
+        let key = (Arc::as_ptr(t) as usize, season.to_string(), league.to_string(), ppda);
+        self.tables.borrow_mut().entry(key).or_insert_with(|| Arc::new(matchhub::tables::table(&t.rows, season, league, ppda))).clone()
+    }
+    /// One club's line of `table`.
+    pub fn profile(&self, season: &str, league: &str, team: &str, ppda: usize) -> Option<matchhub::tables::TableRow> {
+        let hit = self.table(season, league, ppda).iter().find(|r| r.team == team).cloned();
+        hit.or_else(|| matchhub::tables::profile(&self.team_rows.as_ref()?.rows, season, league, team, ppda))
+    }
+    /// The seasons that have rows, newest first.
+    pub fn all_seasons(&self) -> Arc<Vec<String>> {
+        self.seasons.borrow_mut().get_or_insert_with(|| Arc::new(self.team_rows.as_ref().map(|t| t.seasons()).unwrap_or_default())).clone()
+    }
+    /// Positions in the scouting index of the leaderboard rows for the current filters, sorted by the chosen
+    /// column; worked out again only when a filter, the sort or the index changes.
+    pub fn leaderboard_order(&self) -> Arc<Vec<usize>> {
+        let Some(ix) = self.scout_index() else { return Default::default() };
+        let key = BoardKey { index: Arc::as_ptr(&ix) as usize, league: self.s_league, role: self.s_role, min: self.s_min, query: self.s_query.trim().to_lowercase(), sort: self.s_sort, desc: self.s_desc };
+        if let Some((k, v)) = &*self.board.borrow() {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let v = Arc::new(self.sorted_board(&ix));
+        self.board.replace(Some((key, v.clone())));
+        v
+    }
+    /// The leaderboard as rows of their own.
     pub fn leaderboard(&self) -> Vec<ScoutPlayerRow> {
         let Some(ix) = self.scout_index() else { return vec![] };
+        self.leaderboard_order().iter().map(|i| ix.players[*i].clone()).collect()
+    }
+    fn sorted_board(&self, ix: &ScoutIndex) -> Vec<usize> {
         let q = self.s_query.trim().to_lowercase();
         let floor = self.minutes()[self.s_min.min(2)];
-        let mut v: Vec<ScoutPlayerRow> = ix
+        let mut v: Vec<(usize, &ScoutPlayerRow)> = ix
             .players
             .iter()
-            .filter(|p| self.scout_role().map(|r| p.role == Some(r)).unwrap_or(true) && (self.scout_competition().is_some() || self.scout_filter().matches(&p.league)) && p.minutes >= floor)
-            .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q))
-            .cloned()
+            .enumerate()
+            .filter(|(_, p)| self.scout_role().map(|r| p.role == Some(r)).unwrap_or(true) && (self.scout_competition().is_some() || self.scout_filter().matches(&p.league)) && p.minutes >= floor)
+            .filter(|(_, p)| q.is_empty() || p.name.to_lowercase().contains(&q) || p.team.to_lowercase().contains(&q))
             .collect();
         let label = COLUMNS_WIDE[self.s_sort.min(COLUMNS_WIDE.len() - 1)].1;
-        v.sort_by(|a, b| {
+        v.sort_by(|(_, a), (_, b)| {
             let o = a.value(label).partial_cmp(&b.value(label)).unwrap_or(std::cmp::Ordering::Equal);
             (if self.s_desc { o.reverse() } else { o }).then(a.id.cmp(&b.id))
         });
-        v
+        v.into_iter().map(|(i, _)| i).collect()
     }
+}
+
+/// Identity of the loaded season files (see `DataState::stamp`).
+pub type Stamp = [usize; 4];
+
+/// What a leaderboard depends on.
+#[derive(PartialEq)]
+struct BoardKey {
+    index: usize,
+    league: usize,
+    role: usize,
+    min: usize,
+    query: String,
+    sort: usize,
+    desc: bool,
 }
 
 /// The first Tuesday after a date (tests and screenshots pick "today" from the data).
@@ -326,7 +388,7 @@ impl App {
 
     /// Whether the Tuesday update should be offered: one per week, from Tuesday on, when the source is usable.
     pub fn weekly_due(&self) -> bool {
-        let usable = if self.data.mode == MODE_MAC { crate::local_ingest::status(&self.root).ready } else { self.data_remote().is_some() };
+        let usable = if self.data.mode == MODE_MAC { crate::local_ingest::status_soon(&self.root).ready } else { self.data_remote().is_some() };
         usable && !self.data.task.lock().unwrap().running && weekly::is_due(self.data.today(), self.last_weekly())
     }
 

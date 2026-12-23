@@ -11,20 +11,70 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+type Loaded = (PathBuf, u64, Option<Arc<Scene>>);
+
 #[derive(Default)]
 pub struct SceneCache {
     map: HashMap<PathBuf, Option<Arc<Scene>>>,
+    /// files a worker is reading, for `soon`
+    waiting: HashSet<PathBuf>,
+    worker: Option<(std::sync::mpsc::Sender<(PathBuf, u64)>, std::sync::mpsc::Receiver<Loaded>)>,
+    /// counts `clear`: what was read before it is dropped
+    round: u64,
+}
+
+fn read_scene(path: &Path) -> Option<Arc<Scene>> {
+    std::fs::read(path).ok().and_then(|s| serde_json::from_slice::<Scene>(&s).ok()).map(Arc::new)
 }
 
 impl SceneCache {
     pub fn get(&mut self, path: &Path) -> Option<Arc<Scene>> {
         self.map
             .entry(path.to_path_buf())
-            .or_insert_with(|| std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Scene>(&s).ok()).map(Arc::new))
+            .or_insert_with(|| read_scene(path))
             .clone()
+    }
+    /// The scene without the wait: `None` while a worker reads it, `Some(None)` when there is no such file.
+    pub fn soon(&mut self, path: &Path, ctx: &egui::Context) -> Option<Option<Arc<Scene>>> {
+        if let Some((_, rx)) = &self.worker {
+            while let Ok((p, round, sc)) = rx.try_recv() {
+                if round == self.round {
+                    self.waiting.remove(&p);
+                    self.map.insert(p, sc);
+                }
+            }
+        }
+        if let Some(sc) = self.map.get(path) {
+            return Some(sc.clone());
+        }
+        let (tx, _) = self.worker.get_or_insert_with(|| {
+            let (tx, jobs) = std::sync::mpsc::channel::<(PathBuf, u64)>();
+            let (done, rx) = std::sync::mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                while let Ok((p, round)) = jobs.recv() {
+                    let sc = read_scene(&p);
+                    if done.send((p, round, sc)).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+            (tx, rx)
+        });
+        if self.waiting.insert(path.to_path_buf()) {
+            let _ = tx.send((path.to_path_buf(), self.round));
+        }
+        None
+    }
+    /// A worker still reads scenes.
+    pub fn is_pending(&self) -> bool {
+        !self.waiting.is_empty()
     }
     pub fn clear(&mut self) {
         self.map.clear();
+        self.waiting.clear();
+        self.round += 1;
     }
 }
 

@@ -1159,8 +1159,16 @@ impl CatalogStore {
     /// Where a packet already lives on this device: the data-branch layout of a local ingest
     /// (`matches/<league>/<id>.json.gz` under the store) or the download cache.
     pub fn cached_packet(&self, m: &CatalogMatch) -> Option<PathBuf> {
+        self.packet_paths(m).into_iter().find(|p| p.exists() && read_packet(p).is_ok())
+    }
+    /// Where a packet would be, without opening it: cheap enough for the interface thread. The build that
+    /// follows reads the file and fetches it again when it is damaged.
+    pub fn packet_file(&self, m: &CatalogMatch) -> Option<PathBuf> {
+        self.packet_paths(m).into_iter().find(|p| std::fs::metadata(p).map(|d| d.len() > 0).unwrap_or(false))
+    }
+    fn packet_paths(&self, m: &CatalogMatch) -> [PathBuf; 2] {
         let rel = m.url.trim_start_matches('/');
-        [self.dir.join(rel), self.dir.join("packets").join(rel.replace('/', "_"))].into_iter().find(|p| p.exists() && read_packet(p).is_ok())
+        [self.dir.join(rel), self.dir.join("packets").join(rel.replace('/', "_"))]
     }
     /// Local path of a packet, downloading it when it is not on the device yet.
     pub fn packet(&self, remote: &Remote, m: &CatalogMatch) -> Result<PathBuf> {

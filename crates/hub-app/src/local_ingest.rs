@@ -17,6 +17,7 @@ use std::process::{Command, Stdio};
 /// What the app calls the machine it runs on: "Fetch on this Mac", "Fetch on this PC".
 pub const COMPUTER: &str = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
 
+#[derive(Clone)]
 pub struct Status {
     pub ready: bool,
     pub python: Option<PathBuf>,
@@ -94,6 +95,20 @@ pub fn status(root: &Path) -> Status {
         format!("Ready: uses the Chrome installed on this {COMPUTER}")
     };
     Status { ready: python.is_some() && have_scraper && scripts.is_some() && chrome, python, scripts, chrome, message }
+}
+
+/// `status`, looked up at most every three seconds: it stats a dozen files, and the sidebar asks on every frame.
+pub fn status_soon(root: &Path) -> Status {
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Status)>> = std::sync::Mutex::new(None);
+    let mut g = LAST.lock().unwrap();
+    match &*g {
+        Some((at, r, s)) if r == root && at.elapsed().as_secs_f32() < 3.0 => s.clone(),
+        _ => {
+            let s = status(root);
+            *g = Some((std::time::Instant::now(), root.to_path_buf(), s.clone()));
+            s
+        }
+    }
 }
 
 /// The command that fetches raw match files: program, arguments and the scraper's import path.

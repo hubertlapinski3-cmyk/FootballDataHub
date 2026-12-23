@@ -5,7 +5,7 @@
 use super::*;
 use matchhub::catalog::{CatalogMatch, ScoutPlayerRow, TeamMatchRow};
 use matchhub::sources::espn::Fixture;
-use matchhub::tables::{self, TableRow};
+use matchhub::tables::TableRow;
 
 pub fn is_dortmund(name: &str) -> bool {
     let n = name.trim().to_lowercase();
@@ -36,7 +36,7 @@ pub fn expected_points(xg: f64, xga: f64) -> f64 {
     3.0 * win + draw
 }
 
-struct BvbData {
+pub struct BvbData {
     team: String,
     season: String,
     place: usize,
@@ -51,12 +51,25 @@ struct BvbData {
 }
 
 impl App {
-    fn bvb_data(&self) -> BvbData {
+    /// Everything the tab shows, worked out once per set of season files.
+    fn bvb_data(&mut self) -> std::sync::Arc<BvbData> {
+        let key = (self.data.stamp(), self.data.season(), self.ppda_variant().idx());
+        match &self.bvb {
+            Some((k, d)) if *k == key => d.clone(),
+            _ => {
+                let d = std::sync::Arc::new(self.read_bvb());
+                self.bvb = Some((key, d.clone()));
+                d
+            }
+        }
+    }
+
+    fn read_bvb(&self) -> BvbData {
         let season = self.data.season();
         let pv = self.ppda_variant().idx();
         let empty_rows: Vec<TeamMatchRow> = Vec::new();
         let rows: &[TeamMatchRow] = self.data.team_rows.as_ref().map(|t| t.rows.as_slice()).unwrap_or(&empty_rows);
-        let table = tables::table(rows, &season, "bundesliga", pv);
+        let table = (*self.data.table(&season, "bundesliga", pv)).clone();
         let place = table.iter().position(|r| is_dortmund(&r.team)).map(|i| i + 1).unwrap_or(0);
         let row = table.iter().find(|r| is_dortmund(&r.team)).cloned();
         let team = row.as_ref().map(|r| r.team.clone()).unwrap_or_else(|| "Borussia Dortmund".into());

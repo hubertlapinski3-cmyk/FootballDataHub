@@ -85,7 +85,7 @@ impl App {
         let s = &self.lib.entries[i].s;
         if !s.wide_boards && !self.build.lock().unwrap().running {
             let m = self.data.catalog.as_ref().and_then(|c| c.leagues.iter().flat_map(|l| &l.matches).find(|m| m.id == s.id).cloned());
-            if let Some(m) = m.filter(|m| self.data.store.cached_packet(m).is_some()) {
+            if let Some(m) = m.filter(|m| self.data.store.packet_file(m).is_some()) {
                 return self.open_remote(ctx, &m);
             }
         }
@@ -96,7 +96,7 @@ impl App {
     /// from its packet and opens the hub when the boards are ready.
     pub fn open_remote(&mut self, ctx: &egui::Context, m: &CatalogMatch) {
         let store = self.data.store.dir.clone();
-        let packet = self.data.store.cached_packet(m);
+        let packet = self.data.store.packet_file(m);
         let stamp = packet.as_deref().map(library::packet_stamp).unwrap_or_default();
         if let Some(i) = self.lib.entries.iter().position(|e| e.s.id == m.id) {
             if !stamp.is_empty() && self.lib.entries[i].s.packet_stamp == stamp && self.lib.entries[i].s.wide_boards {
@@ -273,7 +273,7 @@ impl App {
             self.history_job.lock().unwrap().finished = false;
             self.data.reload();
         }
-        let seasons = self.data.team_rows.as_ref().map(|t| t.seasons().len()).unwrap_or(0);
+        let seasons = self.data.all_seasons().len();
         ui.add_space(12.0);
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -390,7 +390,7 @@ impl App {
                 ui.label(RichText::new(e.chars().take(240).collect::<String>()).font(body(12.0)).color(sub()));
             }
             if mac {
-                let st = crate::local_ingest::status(&self.root);
+                let st = crate::local_ingest::status_soon(&self.root);
                 ui.label(RichText::new(&st.message).font(body(12.0)).color(sub()));
                 if !st.ready && st.chrome && st.scripts.is_some() && ghost(ui, "Set up", lt()) {
                     let Some(task) = ({
@@ -489,7 +489,7 @@ impl App {
         ui.label(RichText::new("Minimum minutes").font(bold(12.0)).color(TEXT_SECONDARY));
         Self::scout_chips(ui, "min", &min_refs, &mut self.data.s_min);
 
-        let rows = self.data.leaderboard();
+        let rows = self.data.leaderboard_order();
         let total = rows.len();
         ui.add_space(8.0);
         ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
@@ -521,7 +521,7 @@ impl App {
                 ui.set_width(name_w);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(name_w, 40.0), Sense::hover());
                 ui.painter().text(egui::pos2(r.left() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, "Player", semi(12.0), TEXT_SECONDARY);
-                for (zi, p) in rows.iter().take(shown).enumerate() {
+                for (zi, p) in rows.iter().take(shown).map(|i| &ix.players[*i]).enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(name_w, row_h), Sense::click());
                     zebra(ui, r, zi);
                     let pt = ui.painter();
@@ -567,7 +567,7 @@ impl App {
                             }
                         }
                     });
-                    for (zi, p) in rows.iter().take(shown).enumerate() {
+                    for (zi, p) in rows.iter().take(shown).map(|i| &ix.players[*i]).enumerate() {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w + 20.0, row_h), Sense::click());
@@ -678,7 +678,7 @@ impl App {
         Self::scout_chips(ui, "league", &league_labels, &mut self.data.s_league);
         let h = ui.available_height();
         let table_w = ui.available_width();
-        let rows = self.data.leaderboard();
+        let rows = self.data.leaderboard_order();
         let total = rows.len();
         ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
@@ -713,9 +713,10 @@ impl App {
                 x += w;
             }
             ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
-            ScrollArea::vertical().id_salt("scout_rows").max_height((h - 90.0).max(200.0)).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("scout_rows").max_height((h - 90.0).max(200.0)).show_rows(ui, row_h, total, |ui, range| {
                 ui.set_width(table_w);
-                for (zi, p) in rows.iter().take(self.data.s_rows.max(120)).enumerate() {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (zi, p) in rows.iter().map(|i| &ix.players[*i]).enumerate().skip(range.start).take(range.len()) {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(table_w, row_h), Sense::click());
                     zebra(ui, r, zi);
                     if resp.hovered() {

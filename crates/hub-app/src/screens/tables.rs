@@ -90,7 +90,7 @@ impl App {
 
     /// One combo box for the season: the seasons that have rows, newest first (history from 2000-01).
     fn season_picker(&mut self, ui: &mut Ui, t: &matchhub::catalog::TeamMatches) {
-        let seasons = t.seasons();
+        let seasons = self.data.all_seasons();
         if seasons.len() < 2 {
             return;
         }
@@ -98,7 +98,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Season").font(bold(12.0)).color(TEXT_SECONDARY));
             egui::ComboBox::from_id_salt("table_season").selected_text(RichText::new(&cur).color(TEXT_PRIMARY)).height(320.0).show_ui(ui, |ui| {
-                for s in &seasons {
+                for s in seasons.iter() {
                     if ui.selectable_label(*s == cur, s).clicked() {
                         self.data.t_season = if *s == t.season { String::new() } else { s.clone() };
                     }
@@ -143,7 +143,7 @@ impl App {
                 let slug = League::TOP5[self.data.t_league.min(League::TOP5.len() - 1)].slug();
                 let pv = self.ppda_variant();
                 let season = self.data.season();
-                let mut rows = tables::table(&t.rows, &season, slug, pv.idx());
+                let mut rows = (*self.data.table(&season, slug, pv.idx())).clone();
                 let rank: std::collections::HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.team.clone(), i + 1)).collect();
                 let box_only = rows.iter().all(|r| !r.has_events());
                 // a column whose every cell would read a dash is hidden, not drawn: eight box columns always,
@@ -309,11 +309,11 @@ impl App {
             };
             let pv = self.ppda_variant();
             let season = self.data.season();
-            let Some(p) = tables::profile(&t.rows, &season, league, team, pv.idx()) else {
+            let Some(p) = self.data.profile(&season, league, team, pv.idx()) else {
                 return self.no_team_data(ui);
             };
             let log: Vec<TeamMatchRow> = tables::match_log(&t.rows, &season, league, team).into_iter().cloned().collect();
-            let table = tables::table(&t.rows, &season, league, pv.idx());
+            let table = self.data.table(&season, league, pv.idx());
             let place = table.iter().position(|r| r.team == team).map(|i| i + 1).unwrap_or(0);
             ScrollArea::vertical().id_salt(("team_season", team.to_string())).show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
@@ -463,7 +463,7 @@ impl App {
         };
         let season_body = |me: &mut App, ui: &mut Ui| {
             let (l, r) = (me.compare.s_left.clone().unwrap(), me.compare.s_right.clone().unwrap());
-            let (Some(a), Some(b)) = (tables::profile(&t.rows, &season, &l.0, &l.1, pv.idx()), tables::profile(&t.rows, &season, &r.0, &r.1, pv.idx())) else { return };
+            let (Some(a), Some(b)) = (me.data.profile(&season, &l.0, &l.1, pv.idx()), me.data.profile(&season, &r.0, &r.1, pv.idx())) else { return };
             ui.add_space(8.0);
             ui.set_max_width(ui.available_width() - 6.0);
             me.versus_header(ui, &l.1, &r.1, 22.0, Some((&l.1, &r.1)));
@@ -492,7 +492,7 @@ impl App {
                 }
             }
             // radar: rank among every club with rows, per axis
-            let every: Vec<[Option<f64>; 8]> = clubs.iter().filter_map(|c| tables::profile(&t.rows, &season, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();
+            let every: Vec<[Option<f64>; 8]> = clubs.iter().filter_map(|c| me.data.profile(&season, &c.0, &c.1, pv.idx())).map(|p| radar_axes(&p)).collect();
             let frac = |t: &TableRow| -> [f64; 8] {
                 let me = radar_axes(t);
                 // an axis the club has no data for stays empty; the others rank among the clubs that have it
