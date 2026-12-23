@@ -113,7 +113,7 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
   rest of the first row silver, all others charcoal (`Tone::at`). The beaten side's score is the quieter one.
 - Won, drawn and lost are one bar whose parts are as wide as their share (`style::outcome_tiles`).
 - A setting that is on or off is a switch (`style::switch`), never a bare checkbox.
-- The fantasy eleven stands on a dark pitch as shirts carrying projected points; lime shirts are the Stars.
+- The fantasy eleven stands on a dark pitch as portraits, or shirts for whom there is none, with projected points; a lime ring or shirt marks the Stars.
 - Inputs: charcoal pill, hairline, white text, TEXT_MUTED hint.
 - Tables: aligned columns with headers over tabular numbers, zebra rows, hover BG_HOVER, points in
   lime. On narrow screens the club/player column stays frozen while the stat columns scroll left–right
