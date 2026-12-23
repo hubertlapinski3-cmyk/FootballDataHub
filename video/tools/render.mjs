@@ -23,7 +23,7 @@ const must = (r) => { if (r.status) throw new Error(String(r.stderr)); return St
 await run(["bundle", "src/index.ts", `--out-dir=${bundle}`, "--log=error"]);
 let [from, to] = opt("frames", "").split("-").map(Number);
 if (!opt("frames")) {
-  const list = must(spawnSync(process.execPath, [cli, "compositions", bundle, `--props=${props}`, ...common]));
+  const list = must(spawnSync(process.execPath, [cli, "compositions", bundle, `--props=${props}`, ...common.map((a) => (a === "--log=error" ? "--log=info" : a))]));
   const n = list.match(new RegExp(`^${id}\\s+\\d+\\s+\\d+x\\d+\\s+(\\d+)`, "m"));
   if (!n) throw new Error(`no composition ${id} in:\n${list}`);
   [from, to] = [0, +n[1] - 1];
