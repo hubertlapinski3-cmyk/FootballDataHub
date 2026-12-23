@@ -79,7 +79,7 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
       <Stage input={input} T={T} frame={f} onInfo={setInfo} />
       {tag ? <NameTag fmt={fmt} x={tag.x} y={tag.y} text={tag.text} color={tag.color} op={tag.op} /> : null}
       {seg.kind === "hook" ? <HookTitle fmt={fmt} u={u} out={seg.dur - 0.25} slug={m.matchday ? `${m.competition}, matchday ${m.matchday}` : `${m.competition}, ${new Date(m.date + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`} home={m.home} away={m.away} score={m.score} headline={input.copy.headline} /> : null}
-      {seg.kind === "action" && ka ? <Story fmt={fmt} u={u} out={seg.dur - 0.45} label={`${ka.own_goal ? "Own goal" : KIND[ka.kind]}, ${ka.minute}'`} title={copy?.caption ?? team.name} color={color} /> : null}
+      {seg.kind === "action" && ka ? <Story high fmt={fmt} u={u} out={seg.dur - 0.45} label={`${ka.own_goal ? "Own goal" : KIND[ka.kind]}, ${ka.minute}'`} title={copy?.caption ?? team.name} color={color} /> : null}
       {seg.kind === "finish" && ka && fin ? (
         <Shout fmt={fmt} u={u - fin.tEnd - 0.08} text={fin.own ? "OWN GOAL!" : fin.outcome === "goal" ? "GOAL!" : missed} color={fin.outcome === "goal" ? (lum(color) > 0.08 ? color : "#ffffff") : "#ffffff"} edge={fin.outcome === "goal" && lum(color) < 0.55 && lum(color) > 0.08 ? "#ffffff" : "#0a0b09"} sub={fin.outcome === "goal" && who ? `${shortName(who)} ${ka.score_after ? ka.score_after.join("-") : ""}` : undefined} />
       ) : null}
@@ -93,7 +93,7 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
       {seg.kind === "potm" ? <Story photo={pp.portrait} credit={pp.portraitCredit} fmt={fmt} u={u} at={0.3} out={seg.dur - 0.25} label="Player of the match" title={pp.name} sub={pm.outlier ? `Better than ${pm.outlier.pct}% of ${pm.outlier.baseline} for ${pm.outlier.metric}` : m[pp.side].name} chips={pm.stats} color={m[pp.side].kit.shirt} /> : null}
       {seg.kind === "end" ? <EndCard fmt={fmt} u={u} home={m.home} away={m.away} score={m.score} scorers={scorers} credit={input.credit ?? "Data: WhoScored / Opta. Movement reconstructed from match data."} /> : null}
       {ka ? <Scorebug fmt={fmt} home={m.home} away={m.away} score={scoreAt(input, tl, T)} minute={`${ka.minute}'`} pulse={pulse} /> : null}
-      {seg.kind === "action" || (seg.kind === "finish" && fin && u < fin.tEnd) ? <Reconstructed fmt={fmt} /> : null}
+      {seg.kind === "action" || (seg.kind === "finish" && fin && u < fin.tEnd) ? <Reconstructed fmt={fmt} high={seg.kind === "action"} /> : null}
       <Wipe fmt={fmt} x={wx} colors={wc} />
       {input.voice ? <Captions chunks={chunks} t={T} width={1080 * fmt.k} height={fmt.h} y={fmt.capY} until={tl.total - 0.2} /> : null}
       {cues.map((c, i) => (

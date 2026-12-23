@@ -11,6 +11,8 @@ export type Plan = {
   att: Side;
   dur: number;
   lead: number;
+  /** clip speed over match speed, 1 to 1.3 */
+  rate: number;
   ball: BallSeg[];
   keys: Record<string, Array<{ t: number; p: XY }>>;
   pucks: string[];
@@ -53,9 +55,8 @@ export const motionKind: (kind: string) => MotionKind;
 export const onPitch: (input: RecapInput, minute: number) => { home: Player[]; away: Player[] };
 export const planAction: (input: RecapInput, ka: KeyAction) => Plan;
 export const ballAt: (plan: Plan, t: number) => [number, number, number];
-export const offball: (input: RecapInput, plan: Plan, p: Player, t: number) => XY;
 export const puckAt: (input: RecapInput, plan: Plan, id: string, t: number) => { p: XY; on: boolean };
-export const boardAt: (input: RecapInput, plan: Plan, t: number, minGap?: number) => Array<{ id: string; p: XY; on: boolean }>;
+export const boardAt: (input: RecapInput, plan: Plan, t: number) => Array<{ id: string; p: XY; on: boolean }>;
 export const trailTo: (plan: Plan, t: number, step?: number) => Array<[number, number, number]>;
 export const GOAL_HALF: number;
 export const BAR: number;

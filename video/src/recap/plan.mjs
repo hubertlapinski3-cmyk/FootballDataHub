@@ -10,6 +10,8 @@
 // y grows toward the attacker's LEFT (Opta and StatsBomb alike once in that frame): anything that draws a plan has to put
 // larger y on the left of a player running toward x = 105, or every move comes out mirrored.
 
+import { crew } from "./crew.mjs";
+
 export const L = 105, W = 68;
 export const FPS = 30;
 const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -44,13 +46,22 @@ const frameRow = (input, row, att) => {
  * The rows of a key action's chain, in order. The provider files an own goal under the man who scored it, on the wrong side:
  * here it becomes a shot of the team it counts for, at the end they attack, still struck by him.
  */
-const rowsOf = (input, ka) =>
-  ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean).map((r) => {
+const rowsOf = (input, ka) => {
+  const rows = ka.chain.map((id) => input.actions.find((r) => String(r.id) === String(id))).filter(Boolean).map((r) => {
     if (!r.own_goal) return r;
     const near = (input.match.coords || "attacking") !== "attacking" || r.x >= L / 2;
     const [x, y] = near ? [r.x, r.y] : flip([r.x, r.y]);
     return { ...r, kind: "shot", side: r.side === "home" ? "away" : "home", x, y, end_x: null, end_y: null, goal: true, outcome: "goal", goal_u: cl((y - W / 2) / 12, -0.7, 0.7), goal_z: 0.12, penalty: false, restart: undefined };
   });
+  // one move, not two: what happened before a long stop, or more than 14 seconds before the end, is another story
+  const last = rows[rows.length - 1];
+  let from = 0;
+  rows.forEach((r, i) => {
+    if (i && r.t != null && rows[i - 1].t != null && (r.t - rows[i - 1].t > 8 || (r.period ?? 0) !== (rows[i - 1].period ?? 0))) from = i;
+    else if (i < rows.length - 1 && r.t != null && last.t != null && last.t - r.t > 14) from = i + 1;
+  });
+  return rows.slice(from);
+};
 /** players on the pitch at `minute`: those with a formation slot whose `on` span covers it, at most 11 a side */
 export const onPitch = (input, minute) => {
   const out = { home: [], away: [] };
@@ -61,78 +72,113 @@ export const onPitch = (input, minute) => {
   }
   return out;
 };
-const slotIn = (p, att) => (p.side === att ? p.slot : flip(p.slot));
 
 // ------------------------------------------------------------------ one key action -> a motion plan
-const LEAD = 0.65; // push-in before the first touch
+const LEAD = 1.3; // the teams are already moving when the first touch comes
+/** a pass at a believable pace, seconds */
+const flight = (m) => cl(m / cl(11 + m * 0.33, 12, 22), 0.25, 2);
 /**
- * Turn one key action (recap.key_actions[i]) into keyframes: ball segments, puck keys for the players in the chain,
- * the list of pucks on the board, and the clip length. Off-ball pucks are not keyed: offball() places them from
- * their formation slot and the ball, which reads as a coach's board, not as tracking data.
+ * Turn one key action (recap.key_actions[i]) into a plan in clip seconds. Touches keep the time between them that they
+ * had in the match (a long move runs up to 1.3 times faster): that is what makes the running look like football.
+ * `ball` is the ball in segments, `keys` the touches of the men in the chain, `pucks` the 22 on the board. Everyone's
+ * movement comes from crew.mjs, worked out once when it is first asked for.
  */
-export const planAction = (input, ka) => {
+const makePlan = (input, ka) => {
   const rows = rowsOf(input, ka);
   if (!rows.length) throw new Error(`key action ${ka.id}: no chain rows found in actions`);
   // the clip attacks with the team that had the ball when the chain began (a save or a tackle ends the other team's attack)
   const att = rows[0].side;
   const ev = rows.map((r) => ({ row: r, kind: motionKind(r.kind), ...frameRow(input, r, att) }));
+  // ---- match time of every touch; rows without a time get one from the distance
+  const at = [0];
+  for (let i = 1; i < ev.length; i++) {
+    const a = ev[i - 1], b = ev[i], real = b.row.t != null && a.row.t != null ? b.row.t - a.row.t : NaN, m = dist(a.p0, b.p0);
+    const least = a.kind === "pass" ? Math.min(0.35, m / 25) : m / 9;
+    at.push(at[i - 1] + (real >= 0 ? Math.max(real, least * 0.6) : a.kind === "pass" ? flight(m) + 0.3 : Math.max(0.4, m / 6)));
+  }
+  const rate = cl(at[at.length - 1] / 9, 1, 1.3), starts = at.map((t) => LEAD + t / rate);
   const ball = []; // { t0, t1, a, b, arc, kind }
   const keys = {}; // player id -> [{ t, p }]
-  const key = (id, t, p) => { if (id == null) return; (keys[id] = keys[id] || []).push({ t, p }); };
-  const starts = []; // clip time at which each chain row begins
-  let t = LEAD, prev = ev[0].p0, goalAt = null, shotEnd = null;
+  const pins = []; // { id, t, p }
+  const pin = (id, t, p) => { if (id != null && !pins.some((q) => q.id === id && Math.abs(q.t - t) < 0.12)) pins.push({ id, t, p }); };
+  const key = (id, t, p) => { if (id == null) return; (keys[id] = keys[id] || []).push({ t, p }); pin(id, t, p); };
+  /** the ball at a man's feet: he is wherever it is */
+  const dribble = (id, t0, t1, a, b) => {
+    if (t1 - t0 < 0.02) return;
+    ball.push({ t0, t1, a, b, arc: 0, kind: "roll" });
+    if (dist(a, b) > 1.5) for (let t = t0 + 0.2; t < t1 - 0.05; t += 0.2) pin(id, t, [mix(a[0], b[0], (t - t0) / (t1 - t0)), mix(a[1], b[1], (t - t0) / (t1 - t0))]);
+  };
+  let goalAt = null, shotEnd = null, t = LEAD;
   ev.forEach((e, i) => {
-    starts.push(t);
-    const r = e.row;
-    const nxt = ev[i + 1];
-    if (dist(prev, e.p0) > 1.5) {
-      // the ball runs on to where the next touch is: the player meets it there
-      const d = cl(dist(prev, e.p0) / 14, 0.2, 0.8);
-      ball.push({ t0: t, t1: t + d, a: prev, b: e.p0, arc: 0, kind: "roll" });
-      t += d;
+    const r = e.row, nxt = ev[i + 1], t0 = starts[i], next = nxt ? starts[i + 1] : Infinity;
+    let end = e.p1 || e.p0, d = 0.3, arc = 0;
+    key(r.player, t0, e.p0);
+    if (e.kind === "carry") {
+      end = nxt ? nxt.p0 : end;
+      d = nxt ? next - t0 : cl(dist(e.p0, end) / 6, 0.4, 2.2);
+      dribble(r.player, t0, t0 + d, e.p0, end);
+      if (!nxt) key(r.player, t0 + d, end);
+      t = t0 + d;
+      return;
     }
-    let end = e.p1 || e.p0, d = 0.45, arc = 0;
     if (e.kind === "pass") {
       const m = dist(e.p0, end);
-      d = cl(0.4 + m / 45, 0.4, 1.2);
+      d = flight(m) / rate;
       arc = m > 28 ? Math.min(8, m * 0.18) : m > 15 ? 1 : 0.3;
-    } else if (e.kind === "carry") {
-      d = cl(dist(e.p0, end) / 9, 0.5, 2.2);
     } else if (e.kind === "shot") {
       const goal = isGoalRow(r);
       if (!e.p1 || goal) end = [goal ? L + 1.4 : L, cl(e.p1 ? e.p1[1] : W / 2, 30.8, 37.2)];
-      const m = dist(e.p0, end);
-      d = cl(0.3 + m / 60, 0.35, 0.7);
+      d = cl(0.3 + dist(e.p0, end) / 60, 0.35, 0.7);
       arc = goal ? 1.6 : 1.0;
-      if (goal) goalAt = t + d;
+      if (goal) goalAt = t0 + d;
       shotEnd = end;
-    } else if (e.kind === "save") {
-      end = e.p1 || e.p0;
-      d = 0.4;
-    } else {
-      end = e.p1 || e.p0;
-      d = 0.45;
     }
-    key(r.player, t, e.p0);
-    if (e.kind === "carry") key(r.player, t + d, end);
-    if (e.kind === "save") key(r.player, t + d * 0.6, end);
-    ball.push({ t0: t, t1: t + d, a: e.p0, b: end, arc, kind: e.kind });
-    if (e.kind === "pass" && nxt && nxt.row.side === r.side && nxt.row.player !== r.player) key(nxt.row.player, t + d, end);
-    // real gaps between touches are kept short: a quarter of the real pause, 0.08 to 0.5 s
-    const realGap = nxt ? (nxt.row.t ?? 0) - (r.t ?? 0) : 0;
-    const hold = nxt ? cl(realGap * 0.25 - d * 0.25, 0.08, 0.5) : 0;
-    t += d + hold;
-    prev = end;
+    d = Math.min(d, next - t0);
+    ball.push({ t0, t1: t0 + d, a: e.p0, b: end, arc, kind: e.kind });
+    t = t0 + d;
+    if (!nxt) return;
+    const on = nxt.row.player;
+    if (e.kind === "pass" && nxt.row.side === r.side && on !== r.player && next - t > 0.15) key(on, t, end);
+    // the ball at the next man's feet until his own touch
+    if (e.kind !== "shot") dribble(e.kind === "pass" ? on : r.player === on ? on : null, t, next, end, nxt.p0);
   });
-  const out = goalAt != null ? 2.2 : 1.3;
-  const dur = t + out;
+  const dur = t + (goalAt != null ? 2.2 : 1.3);
   const minute = ka.minute ?? rows[0].minute ?? 0;
   const squad = onPitch(input, minute);
-  const pucks = [...squad.home, ...squad.away].map((p) => p.id);
-  for (const r of rows) if (r.player != null && !pucks.includes(r.player)) pucks.push(r.player);
+  // a man in the move who came on or went off that very minute takes the place of the team-mate nearest to his own
+  for (const id of new Set(rows.map((r) => r.player))) {
+    const p = input.players.find((q) => q.id === id), team = p && squad[p.side];
+    if (!p || team.some((q) => q.id === id)) continue;
+    const inMove = new Set(rows.map((r) => r.player)), free = team.filter((q) => !inMove.has(q.id) && (q.pos === "GK") === (p.pos === "GK"));
+    if (team.length >= 11 && free.length) team.splice(team.indexOf(free.sort((a, b) => dist(a.slot, p.slot ?? [52, 34]) - dist(b.slot, p.slot ?? [52, 34]))[0]), 1);
+    team.push(p);
+  }
+  const men = [...squad.home, ...squad.away];
   for (const id of Object.keys(keys)) keys[id].sort((a, b) => a.t - b.t);
+  // ---- everyone the data saw during the move, chain or not, and any extra positions that came with the input
+  const t00 = rows[0].t, clock = (x) => LEAD + (x - t00) / rate, used = new Set(rows.map((r) => String(r.id)));
+  if (t00 != null)
+    for (const r of [...(input.actions ?? []), ...(input.positions ?? [])]) {
+      if (r.player == null || r.x == null || r.t == null || used.has(String(r.id)) || r.own_goal || (r.period ?? 0) !== (rows[0].period ?? 0)) continue;
+      const c = clock(r.t), who = men.find((m) => m.id === r.player);
+      if (c > -2 && c < dur + 1 && who) pin(r.player, c, frameRow(input, { ...r, side: r.side ?? who.side }, att).p0);
+    }
   const scorer = goalAt != null ? rows.filter((r) => motionKind(r.kind) === "shot").pop()?.player ?? ka.player : null;
-  return { id: ka.id, att, dur, lead: LEAD, ball, keys, pucks, goalAt, shotEnd, scorer, minute, starts };
+  const plan = { id: ka.id, att, dur, lead: LEAD, rate, ball, keys, pucks: men.map((m) => m.id), goalAt, shotEnd, scorer, minute, starts };
+  let tracks = null;
+  Object.defineProperty(plan, "crew", { enumerable: false, value: () => (tracks ??= crew({
+    men: men.map((m) => ({ id: m.id, att: m.side === att, gk: m.pos === "GK", slot: m.slot ?? [50, 34] })),
+    pins, t0: -0.5, t1: dur + 0.5, rate,
+    ball: (x) => { const q = ballAt(plan, x); return [cl(q[0], 0, L), q[1]]; },
+  })) });
+  return plan;
+};
+const PLANS = new WeakMap();
+export const planAction = (input, ka) => {
+  let m = PLANS.get(input);
+  if (!m) PLANS.set(input, (m = new Map()));
+  if (!m.has(ka)) m.set(ka, makePlan(input, ka));
+  return m.get(ka);
 };
 
 // ------------------------------------------------------------------ sampling a plan
@@ -145,63 +191,16 @@ export const ballAt = (plan, t) => {
     if (t < g.t0) return [...s[i - 1].b, 0];
     if (t <= g.t1) {
       const k = cl((t - g.t0) / (g.t1 - g.t0 || 1));
-      const kp = g.kind === "pass" || g.kind === "shot" ? 1 - Math.pow(1 - k, 1.5) : ease(k);
+      const kp = g.kind === "pass" || g.kind === "shot" ? 1 - Math.pow(1 - k, 1.25) : k;
       return [mix(g.a[0], g.b[0], kp), mix(g.a[1], g.b[1], kp), g.arc * 4 * k * (1 - k)];
     }
   }
   return [...s[s.length - 1].b, 0];
 };
-const ballSoft = (plan, t) => {
-  const a = ballAt(plan, t - 0.5), b = ballAt(plan, t), c = ballAt(plan, t + 0.5);
-  return [(a[0] + 2 * b[0] + c[0]) / 4, (a[1] + 2 * b[1] + c[1]) / 4];
-};
-/** a player who is not on the ball: formation slot moved with the ball (block shift 40-45 %, ball-side shift 22 %) */
-export const offball = (input, plan, p, t) => {
-  const s = slotIn(p, plan.att);
-  const b = ballSoft(plan, t);
-  const gk = p.pos === "GK";
-  const kx = gk ? 0.08 : p.side === plan.att ? 0.45 : 0.4;
-  const ky = gk ? 0.15 : 0.22;
-  return [cl(s[0] + (b[0] - L / 2) * kx, 1.5, L - 1.5), cl(s[1] + (b[1] - W / 2) * ky, 1.5, W - 1.5)];
-};
-/** any puck at clip time t; `on` is true while the player is part of the chain (keyed) */
-export const puckAt = (input, plan, id, t) => {
-  const p = input.players.find((x) => x.id === id);
-  const ks = plan.keys[id];
-  const free = p && p.slot ? offball(input, plan, p, t) : ks ? ks[0].p : [L / 2, W / 2];
-  if (!ks) return { p: free, on: false };
-  const RUN = 1.2;
-  if (t <= ks[0].t) {
-    const k = ease((t - (ks[0].t - RUN)) / RUN);
-    return { p: [mix(free[0], ks[0].p[0], k), mix(free[1], ks[0].p[1], k)], on: k > 0 };
-  }
-  for (let i = 0; i < ks.length - 1; i++) {
-    const a = ks[i], b = ks[i + 1];
-    if (t <= b.t) {
-      const k = ease((t - a.t) / (b.t - a.t || 1));
-      return { p: [mix(a.p[0], b.p[0], k), mix(a.p[1], b.p[1], k)], on: true };
-    }
-  }
-  const z = ks[ks.length - 1];
-  const k = ease((t - z.t) / 3) * 0.35; // after the last touch the player drifts a little back into shape
-  return { p: [mix(z.p[0], free[0], k), mix(z.p[1], free[1], k)], on: true };
-};
-/** every puck on the board at t, pushed apart so no two overlap (a puck is 3 m wide at 1:100) */
-export const boardAt = (input, plan, t, minGap = 3.4) => {
-  const ps = plan.pucks.map((id) => ({ id, ...puckAt(input, plan, id, t) }));
-  for (let it = 0; it < 3; it++)
-    for (let i = 0; i < ps.length; i++)
-      for (let j = i + 1; j < ps.length; j++) {
-        const a = ps[i], b = ps[j];
-        const dx = b.p[0] - a.p[0], dy = b.p[1] - a.p[1], d = Math.hypot(dx, dy) || 0.01;
-        if (d >= minGap || (a.on && b.on)) continue;
-        const push = (minGap - d) / d;
-        const wa = a.on ? 0 : b.on ? 1 : 0.5, wb = 1 - wa;
-        a.p = [a.p[0] - dx * push * wa, a.p[1] - dy * push * wa];
-        b.p = [b.p[0] + dx * push * wb, b.p[1] + dy * push * wb];
-      }
-  return ps;
-};
+/** any puck at clip time t; `on` is true for the men who touch the ball in this move */
+export const puckAt = (input, plan, id, t) => ({ p: plan.crew().at(id, t) ?? [L / 2, W / 2], on: !!plan.keys[id] });
+/** all 22 pucks at t */
+export const boardAt = (input, plan, t) => plan.pucks.map((id) => ({ id, ...puckAt(input, plan, id, t) }));
 /** the run so far: ball path points up to t, for the colour wipe and the glowing line */
 export const trailTo = (plan, t, step = 1 / 15) => {
   const out = [];

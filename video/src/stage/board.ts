@@ -72,7 +72,7 @@ export class Puck {
       key: "puck",
       uniforms: { uS: { value: new THREE.Color(kit.shirt) }, uT: { value: new THREE.Color(kit.trim) }, uN: { value: numTex(n, kit) }, uDim: this.dim, uRot: { value: 0 } },
       pars: "uniform vec3 uS, uT; uniform sampler2D uN; uniform float uDim, uRot;",
-      surf: "float r = length(vP.xz); alb = uS; if (vP.y > 0.5) { float a = uRot; vec2 q = vec2(cos(a) * vP.x + sin(a) * vP.z, -sin(a) * vP.x + cos(a) * vP.z); vec2 u = vec2(q.x, -q.y) / 2.6 + 0.5;  if (r < 1.3) alb = texture2D(uN, u).rgb; else alb = uT; } alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))) * 0.55 + 0.02, uDim * 0.62); alb *= 1.0 - uDim * 0.25; spec = 0.35 * (1.0 - uDim * 0.6); gloss = 36.0; rim = 0.5;",
+      surf: "float r = length(vP.xz); alb = uS; if (vP.y > 0.5) { float a = uRot; vec2 q = vec2(cos(a) * vP.x + sin(a) * vP.z, -sin(a) * vP.x + cos(a) * vP.z); vec2 u = vec2(q.x, -q.y) / 2.6 + 0.5;  if (r < 1.3) alb = texture2D(uN, u).rgb; else alb = uT; } alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))) * 0.55 + 0.02, uDim * 0.62); alb *= 0.62 - uDim * 0.2; spec = 0.05 * (1.0 - uDim * 0.6); gloss = 36.0; rim = 0.5;",
     }, { ink: true });
     this.ring = solid(this.group, new THREE.RingGeometry(1.7, 2.7, 48).rotateX(-Math.PI / 2), { key: "halo", additive: true, uniforms: { uG: this.glow }, pars: "uniform float uG;", surf: "float r = length(vP.xz); opacity = uG * smoothstep(2.7, 1.75, r); emit = vec3(0.5, 0.75, 0.05) * 1.5;" }, { cast: false });
     this.ring.position.y = 0.06;
