@@ -219,9 +219,9 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
     path: shooterPath,
     look: () => [root[0] + face[0] * 12, root[1] + face[1] * 12],
     clips: [fin.header ? { t0: tShot, tin: 0.44, end: 0.45, tout: 0.2, f: (u) => P.header(u) } : kickClip(tShot, clamp(0.72 + fin.range * 0.018, 0.75, 1.08), mir)],
-    face: (t) => (t < tShot - 0.45 ? "focus" : t < tShot + 0.12 ? "strain" : goal ? (t < tEnd ? "shock" : "joy") : t < tEnd ? "shock" : "pain"),
+    face: (t) => (t < tShot - 0.45 ? "focus" : t < tShot + 0.12 ? "strain" : goal && !fin.own ? (t < tEnd ? "shock" : "joy") : t < tEnd ? "shock" : "pain"),
   };
-  if (goal) shooter.clips.push({ t0: tEnd + 0.1, tin: 0.0, end: 9, tout: 0.1, f: (u) => mixArms(u) });
+  if (goal && !fin.own) shooter.clips.push({ t0: tEnd + 0.1, tin: 0.0, end: 9, tout: 0.1, f: (u) => mixArms(u) });
   else shooter.clips.push({ t0: tEnd + 0.25, tin: 0.0, end: 9, tout: 0.1, f: (u) => P.headInHands(u + 0.3) });
 
   const ballAtFeet = (t: number): V3 => {
@@ -256,7 +256,7 @@ export const makePlay = (input: RecapInput, ka: KeyAction): Play | null => {
   // ---------------------------------------------------------------- everyone else
   const squad = onPitch(input, plan.minute);
   const def = fin.att === "home" ? squad.away : squad.home;
-  const gk: Player | undefined = def.find((p) => p.pos === "GK");
+  const gk: Player | undefined = def.find((p) => p.pos === "GK" && p.id !== fin.shooter);
   const actors: Actor[] = [shooter];
   if (A && fin.passer) {
     const d = unit(sub(recv, A));

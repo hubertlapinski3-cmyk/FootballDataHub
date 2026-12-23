@@ -30,6 +30,8 @@ export type ActionRow = {
   psxg?: number;
   /** true on the shot that scored (or kind "goal") */
   goal?: boolean;
+  /** put into his own net; the row stays under his own team, in his team's frame */
+  own_goal?: boolean;
   /** shots, as the provider recorded them; the 3D finish is staged from these */
   outcome?: "goal" | "saved" | "off_target" | "woodwork" | "blocked";
   body?: "right" | "left" | "head" | "other";
@@ -108,6 +110,8 @@ export type KeyAction = {
   kind: "goal" | "chance" | "save" | "tackle" | "interception" | "other";
   minute: number;
   side: Side;
+  /** a goal by a player of the other team; side is the team it counts for */
+  own_goal?: boolean;
   /** the player the action is about (scorer, shooter, keeper, tackler) */
   player: string;
   assist?: string;

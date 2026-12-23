@@ -47,7 +47,7 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
   const fin = React.useMemo(() => (ka ? finishOf(input, ka) : null), [ka, input]);
   const copy = ka ? input.copy.actions.find((a) => a.id === ka.id) : null;
   const who = ka ? playerOf(input, ka.player) : null;
-  const team = who ? m[who.side] : m.home;
+  const team = ka ? m[ka.side] : m.home;
   const color = team.kit.shirt;
   const pulse = Math.max(0, ...input.recap.key_actions.filter((k) => k.score_after).map((k) => {
     const d = T - goalTime(tl, input, k);
@@ -61,17 +61,17 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
     if (Math.abs(x) < 1) {
       wx = x;
       const k = input.recap.key_actions.find((q) => q.id === (s.action ?? tl.segments[i - 1].action));
-      if (k) wc = [m[playerOf(input, k.player).side].kit.shirt, "#fff"];
+      if (k) wc = [m[k.side].kit.shirt, "#fff"];
     }
   });
   if (!fonts) return <AbsoluteFill style={{ background: "#000" }} />;
   const tag = info && info.frame === f ? info.tag : null;
-  const shotText = fin?.penalty ? `Penalty, ${fin.foot} foot` : fin ? `${fin.header ? "Header" : fin.foot === "left" ? "Left foot" : "Right foot"}, ${Math.round(Math.hypot(105 - fin.S[0], 34 - fin.S[1]))} metres out` : "";
+  const shotText = fin?.own ? "Into his own net" : fin?.penalty ? `Penalty, ${fin.foot} foot` : fin ? `${fin.header ? "Header" : fin.foot === "left" ? "Left foot" : "Right foot"}, ${Math.round(Math.hypot(105 - fin.S[0], 34 - fin.S[1]))} metres out` : "";
   const missed = fin?.outcome === "saved" ? "SAVED!" : fin?.outcome === "blocked" ? "BLOCKED!" : fin?.outcome === "woodwork" ? "OFF THE POST!" : fin && fin.T[2] > 2.5 ? "OVER!" : "WIDE!";
   const scorers = (["home", "away"] as const).map((s) => {
     const by = new Map<string, number[]>();
     for (const k of input.recap.key_actions) if (k.kind === "goal" && k.side === s) by.set(k.player, [...(by.get(k.player) ?? []), k.minute]);
-    return [...by].map(([id, ms]) => `${shortName(playerOf(input, id))} ${ms.map((x) => `${x}'`).join(", ")}`);
+    return [...by].map(([id, ms]) => `${shortName(playerOf(input, id))}${playerOf(input, id).side === s ? "" : " (own goal)"} ${ms.map((x) => `${x}'`).join(", ")}`);
   }) as [string[], string[]];
   const pm = input.recap.player_of_match, pp = playerOf(input, pm.player);
   return (
@@ -79,17 +79,17 @@ export const Recap: React.FC<{ input: RecapInput }> = ({ input }) => {
       <Stage input={input} T={T} frame={f} onInfo={setInfo} />
       {tag ? <NameTag fmt={fmt} x={tag.x} y={tag.y} text={tag.text} color={tag.color} op={tag.op} /> : null}
       {seg.kind === "hook" ? <HookTitle fmt={fmt} u={u} out={seg.dur - 0.25} slug={m.matchday ? `${m.competition}, matchday ${m.matchday}` : `${m.competition}, ${new Date(m.date + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`} home={m.home} away={m.away} score={m.score} headline={input.copy.headline} /> : null}
-      {seg.kind === "action" && ka ? <Story fmt={fmt} u={u} out={seg.dur - 0.45} label={`${KIND[ka.kind]}, ${ka.minute}'`} title={copy?.caption ?? team.name} color={color} /> : null}
+      {seg.kind === "action" && ka ? <Story fmt={fmt} u={u} out={seg.dur - 0.45} label={`${ka.own_goal ? "Own goal" : KIND[ka.kind]}, ${ka.minute}'`} title={copy?.caption ?? team.name} color={color} /> : null}
       {seg.kind === "finish" && ka && fin ? (
-        <Shout fmt={fmt} u={u - fin.tEnd - 0.08} text={fin.outcome === "goal" ? "GOAL!" : missed} color={fin.outcome === "goal" ? (lum(color) > 0.08 ? color : "#ffffff") : "#ffffff"} edge={fin.outcome === "goal" && lum(color) < 0.55 && lum(color) > 0.08 ? "#ffffff" : "#0a0b09"} sub={fin.outcome === "goal" && who ? `${shortName(who)} ${ka.score_after ? ka.score_after.join("-") : ""}` : undefined} />
+        <Shout fmt={fmt} u={u - fin.tEnd - 0.08} text={fin.own ? "OWN GOAL!" : fin.outcome === "goal" ? "GOAL!" : missed} color={fin.outcome === "goal" ? (lum(color) > 0.08 ? color : "#ffffff") : "#ffffff"} edge={fin.outcome === "goal" && lum(color) < 0.55 && lum(color) > 0.08 ? "#ffffff" : "#0a0b09"} sub={fin.outcome === "goal" && who ? `${shortName(who)} ${ka.score_after ? ka.score_after.join("-") : ""}` : undefined} />
       ) : null}
       {seg.kind === "replay" && ka && fin ? (
         <>
           <ReplayMark fmt={fmt} u={u} />
-          <Story fmt={fmt} u={u} at={0.2} out={seg.dur - 0.25} title={shotText} sub={ka.xg != null ? odds(ka.xg) : undefined} color={m[fin.att].kit.shirt} />
+          <Story fmt={fmt} u={u} at={0.2} out={seg.dur - 0.25} title={shotText} sub={ka.xg != null && !fin.own ? odds(ka.xg) : undefined} color={m[fin.att].kit.shirt} />
         </>
       ) : null}
-      {seg.kind === "react" && ka && who ? <Story photo={who.portrait} credit={who.portraitCredit} fmt={fmt} u={u} at={0.25} out={seg.dur - 0.25} title={shortName(who)} sub={ka.score_after ? `${team.name}, ${ka.minute}'. It is ${ka.score_after.join("-")}.` : `${team.name}, ${KIND[ka.kind].toLowerCase()} in minute ${ka.minute}`} color={color} /> : null}
+      {seg.kind === "react" && ka && who ? <Story photo={who.portrait} credit={who.portraitCredit} fmt={fmt} u={u} at={0.25} out={seg.dur - 0.25} title={shortName(who)} sub={ka.score_after ? `${ka.own_goal ? "Own goal" : team.name}, ${ka.minute}'. It is ${ka.score_after.join("-")}.` : `${team.name}, ${KIND[ka.kind].toLowerCase()} in minute ${ka.minute}`} color={color} /> : null}
       {seg.kind === "potm" ? <Story photo={pp.portrait} credit={pp.portraitCredit} fmt={fmt} u={u} at={0.3} out={seg.dur - 0.25} label="Player of the match" title={pp.name} sub={pm.outlier ? `Better than ${pm.outlier.pct}% of ${pm.outlier.baseline} for ${pm.outlier.metric}` : m[pp.side].name} chips={pm.stats} color={m[pp.side].kit.shirt} /> : null}
       {seg.kind === "end" ? <EndCard fmt={fmt} u={u} home={m.home} away={m.away} score={m.score} scorers={scorers} credit={input.credit ?? "Data: WhoScored / Opta. Movement reconstructed from match data."} /> : null}
       {ka ? <Scorebug fmt={fmt} home={m.home} away={m.away} score={scoreAt(input, tl, T)} minute={`${ka.minute}'`} pulse={pulse} /> : null}

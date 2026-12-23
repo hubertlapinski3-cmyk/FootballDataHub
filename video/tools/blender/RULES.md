@@ -49,4 +49,7 @@ Read this before changing a body, a kit, a head or a look. When something goes w
 | Shirt inside the shorts | both draped at once | shorts first, then an obstacle |
 | Black bodies | a shader value missing in one half | declare it in `pars` as well |
 | Orange faces | floodlights add warmth | `litSkin` takes colour and light out first |
-| Beard looks like a tan | a quarter of the skin shone through | cover 90 percent or more |
+| Beard looks like a tan, then like a mask | painted over flat brown skin, too high on the cheek | top edge at the mouth, grey the skin first, speckle it, 68 percent cover (stubble 28) |
+| Pale men turn brown in shade | floodlight from behind, little light from the front | `SKIN_FILL`: light from the lens on skin turned away from the key |
+| Hair like a shiny helmet | highlight 0.2 | 0.055, and a wide soft one |
+| Replay shows only grass | the ball was still 6 metres out, or the lens too close | start 0.12 to 0.2 seconds before contact, keeper whole in the frame |

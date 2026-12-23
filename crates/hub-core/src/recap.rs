@@ -45,6 +45,8 @@ pub struct ActionRow {
     pub xg: Option<f64>,
     pub psxg: Option<f64>,
     pub goal: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_goal: bool,
     /// Shots only: what the 3D finish needs to be staged as it happened.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub shot: Option<ShotDetail>,
@@ -180,6 +182,7 @@ pub fn actions(m: &Match, a: &Analysis) -> Vec<ActionRow> {
             xg: e.shot.as_ref().map(|s| r3(s.xg_headline())),
             psxg: e.shot.as_ref().and_then(|s| s.psxg).map(r3),
             goal: e.shot.as_ref().map(|s| s.outcome == ShotOutcome::Goal && !s.own_goal).unwrap_or(false),
+            own_goal: e.shot.as_ref().is_some_and(|s| s.own_goal),
             shot: e.shot.as_ref().map(shot_detail),
             head: e.pass.as_ref().map(|p| p.head).unwrap_or(false),
             restart: e.restart.map(restart_str),
@@ -298,6 +301,9 @@ pub struct KeyAction {
     pub vaep: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub xg: Option<f64>,
+    /// scored by a player of the other team; `side` is the team it counts for
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_goal: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score_after: Option<[u32; 2]>,
     #[serde(skip)]
@@ -326,7 +332,22 @@ fn lead_up(m: &Match, a: &Analysis, qi: usize) -> Vec<usize> {
     out
 }
 
-/// Every goal (own goals left out: they cannot be replayed as an attack), then the highest-value
+/// What the attacking team did in the 12 seconds before an opponent put the ball into his own net, then that touch.
+fn pressure(m: &Match, qi: usize, side: Side) -> Vec<usize> {
+    let ev = &m.events;
+    let mut out: Vec<usize> = (0..qi)
+        .rev()
+        .take(12)
+        .take_while(|&q| ev[q].period == ev[qi].period && ev[qi].t - ev[q].t <= 12.0)
+        .filter(|&q| ev[q].side == side && matches!(ev[q].kind, Kind::Pass | Kind::Carry | Kind::TakeOn))
+        .take(MAX_CHAIN - 1)
+        .collect();
+    out.reverse();
+    out.push(qi);
+    out
+}
+
+/// Every goal (own goals too, for the team they count for), then the highest-value
 /// big chances, saves and defensive actions, one per possession, both halves kept where possible.
 pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
     let ev = &m.events;
@@ -335,12 +356,13 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
     for (side, e) in m.goals_timeline() {
         score[side.idx()] += 1;
         let sh = e.shot.as_ref().unwrap();
-        if sh.own_goal {
-            continue;
-        }
         let Some(qi) = ev.iter().position(|x| x.id == e.id) else { continue };
-        let origin = a.goals.iter().find(|g| g.shot == qi);
-        let mut chain: Vec<usize> = origin.map(|g| g.chain.clone()).unwrap_or_else(|| lead_up(m, a, qi));
+        let origin = a.goals.iter().find(|g| g.shot == qi).filter(|_| !sh.own_goal);
+        let mut chain: Vec<usize> = match origin {
+            Some(g) => g.chain.clone(),
+            None if sh.own_goal => pressure(m, qi, side),
+            None => lead_up(m, a, qi),
+        };
         if !chain.contains(&qi) {
             chain.push(qi);
         }
@@ -352,12 +374,13 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
             id: format!("g{}", out.len() + 1),
             kind: "goal",
             minute: e.minute + 1,
-            side: side_str(e.side),
+            side: side_str(side),
             player: pid(p),
             assist: origin.and_then(|g| g.assist).map(pid),
             chain: chain.iter().map(|&q| ev[q].id.to_string()).collect(),
             vaep: r3(val(a, qi)),
-            xg: Some(r3(sh.xg_headline())),
+            xg: (!sh.own_goal).then(|| r3(sh.xg_headline())),
+            own_goal: sh.own_goal,
             score_after: Some(score),
             idx: qi,
             poss: e.possession,
@@ -385,14 +408,14 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
                         if chain.len() > MAX_CHAIN {
                             chain = chain[chain.len() - MAX_CHAIN..].to_vec();
                         }
-                        cand.push((ps + 0.05, KeyAction { id: String::new(), kind: "save", minute: e.minute + 1, side: side_str(s.side), player: pid(k), assist: None, chain: chain.iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(val(a, si)), xg: Some(r3(xg)), score_after: None, idx: qi, poss: e.possession }));
+                        cand.push((ps + 0.05, KeyAction { id: String::new(), kind: "save", minute: e.minute + 1, side: side_str(s.side), player: pid(k), assist: None, chain: chain.iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(val(a, si)), xg: Some(r3(xg)), own_goal: false, score_after: None, idx: qi, poss: e.possession }));
                         continue;
                     }
                 }
             }
             if xg >= 0.3 {
                 let assist = e.related.and_then(|r| ev.iter().find(|x| x.id == r)).and_then(|x| x.player).map(pid);
-                cand.push((xg, KeyAction { id: String::new(), kind: "chance", minute: e.minute + 1, side: side_str(e.side), player: pid(p), assist, chain: lead_up(m, a, qi).iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(val(a, qi)), xg: Some(r3(xg)), score_after: None, idx: qi, poss: e.possession }));
+                cand.push((xg, KeyAction { id: String::new(), kind: "chance", minute: e.minute + 1, side: side_str(e.side), player: pid(p), assist, chain: lead_up(m, a, qi).iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(val(a, qi)), xg: Some(r3(xg)), own_goal: false, score_after: None, idx: qi, poss: e.possession }));
             }
         } else if matches!(e.kind, Kind::Tackle | Kind::Interception | Kind::Block) && e.success {
             let v = a.values.vaep_def.get(qi).copied().unwrap_or(0.0);
@@ -401,7 +424,7 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
                 let mut chain: Vec<usize> = (qi.saturating_sub(4)..qi).filter(|&q| ev[q].side != e.side && matches!(ev[q].kind, Kind::Pass | Kind::Carry | Kind::TakeOn)).collect();
                 chain.push(qi);
                 let kind = if e.kind == Kind::Interception { "interception" } else { "tackle" };
-                cand.push((v * 2.5, KeyAction { id: String::new(), kind, minute: e.minute + 1, side: side_str(e.side), player: pid(p), assist: None, chain: chain.iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(v), xg: None, score_after: None, idx: qi, poss: e.possession }));
+                cand.push((v * 2.5, KeyAction { id: String::new(), kind, minute: e.minute + 1, side: side_str(e.side), player: pid(p), assist: None, chain: chain.iter().map(|&q| ev[q].id.to_string()).collect(), vaep: r3(v), xg: None, own_goal: false, score_after: None, idx: qi, poss: e.possession }));
             }
         }
     }
@@ -585,7 +608,7 @@ fn copy(m: &Match, kas: &[KeyAction], potm: Option<u64>, rated: &[Rated]) -> Val
         Some((p, n)) => format!("{} {} for {}", m.find_player(*p).map(|x| x.1.short.clone()).unwrap_or_default(), if *n >= 3 { "hat-trick" } else { "double" }, m.find_player(*p).map(|x| m.team(x.0).name.clone()).unwrap_or_default()),
         None if h.score == aw.score => format!("{} and {} draw {}-{}", h.name, aw.name, h.score, aw.score),
         // the last goal decided it, late on: that is the story
-        None if winner.score == loser.score + 1 && kas.iter().rev().find(|k| k.kind == "goal").is_some_and(|k| k.minute >= 80 && k.score_after == Some([h.score, aw.score].map(|x| x as _)) && (k.side == "home") == (h.score > aw.score)) => {
+        None if winner.score == loser.score + 1 && kas.iter().rev().find(|k| k.kind == "goal").is_some_and(|k| !k.own_goal && k.minute >= 80 && k.score_after == Some([h.score, aw.score].map(|x| x as _)) && (k.side == "home") == (h.score > aw.score)) => {
             let k = kas.iter().rev().find(|k| k.kind == "goal").unwrap();
             format!("{} wins it in minute {}", name(&k.player), k.minute)
         }
@@ -596,6 +619,10 @@ fn copy(m: &Match, kas: &[KeyAction], potm: Option<u64>, rated: &[Rated]) -> Val
         .map(|k| {
             let who = name(&k.player);
             let (cap, vo) = match k.kind {
+                "goal" if k.own_goal => {
+                    let s = k.score_after.unwrap_or([0, 0]);
+                    (format!("{who} into his own net"), format!("{} minutes. An own goal by {} makes it {}-{}.", k.minute, who, s[0], s[1]))
+                }
                 "goal" => {
                     let s = k.score_after.unwrap_or([0, 0]);
                     let cap = match &k.assist {
