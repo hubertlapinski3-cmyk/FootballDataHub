@@ -1,6 +1,7 @@
 //! Data Hub app: the viewing and browsing layer for the hub-core pipeline.
 //! One egui codebase for Android (NativeActivity via android-activity) and desktop.
 
+pub mod brand;
 pub mod android_bridge;
 pub mod crest_fetch;
 pub mod portrait_fetch;
@@ -961,8 +962,8 @@ pub fn native_options() -> eframe::NativeOptions {
     let mut viewport = egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([320.0, 560.0]).with_title("Data Hub").with_maximized(cfg!(target_os = "windows"));
     // the title bar and taskbar icon; a Mac takes it from the bundle
     #[cfg(target_os = "windows")]
-    if let Ok(img) = image::load_from_memory(include_bytes!("../macos/icon_1024.png")) {
-        let img = img.resize(256, 256, image::imageops::FilterType::Lanczos3).to_rgba8();
+    {
+        let img = brand::window_icon();
         viewport = viewport.with_icon(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() });
     }
     eframe::NativeOptions { viewport, ..Default::default() }

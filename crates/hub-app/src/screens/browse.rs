@@ -24,6 +24,9 @@ impl App {
         ScrollArea::vertical().id_salt("onb").show(ui, |ui| egui::Frame::new().inner_margin(egui::Margin::symmetric(18, 0)).show(ui, |ui| {
             ui.add_space(36.0);
             ui.vertical_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+                brand_mark(ui, r);
+                ui.add_space(12.0);
                 ui.label(RichText::new("DATA HUB · TOP 5 LEAGUES + BVB").font(semi(11.0)).color(TEXT_SECONDARY));
                 // the headline gives back size as the text-size setting grows, so its longest word never breaks mid-word
                 let k = (1.2 / (text_scale_pct() as f32 / 100.0)).min(1.0);
@@ -70,8 +73,12 @@ impl App {
     pub(super) fn home_build_panel(&mut self, ui: &mut Ui) {
                 if self.class == crate::layout::Class::Compact {
                     ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
-                    ui.add_space(-14.0);
-                    headline(ui, "Data-Hub", 60.0);
+                    ui.add_space(-6.0);
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
+                        brand_mark(ui, r.translate(Vec2::new(-4.0, 5.0)));
+                        headline(ui, "Data-Hub", 60.0);
+                    });
                     ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 }
                 let running = self.build.lock().unwrap().running;

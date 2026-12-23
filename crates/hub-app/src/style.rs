@@ -755,12 +755,13 @@ pub fn backdrop(ui: &Ui, rect: egui::Rect) {
     ui.painter().rect_filled(rect, 0.0, BG_BASE);
 }
 
-/// The Data-Hub mark (the pitch with its arc and spot), drawn into `r`; the texture is made once per context.
+/// The Data Hub mark, drawn into `r` at the exact pixels of the screen; the texture is made once per size.
 pub fn brand_mark(ui: &Ui, r: egui::Rect) {
-    let id = egui::Id::unique("brand-mark");
+    let px = (r.width() * ui.ctx().pixels_per_point()).round().max(1.0) as u32;
+    let id = egui::Id::unique(("brand-mark", px));
     let tex = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let img = image::load_from_memory(include_bytes!("../assets/brand_mark.png")).map(|i| i.to_rgba8()).unwrap_or_default();
-        let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+        let img = crate::brand::mark(px);
+        let ci = egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], img.as_raw());
         let t = ui.ctx().load_texture("brand-mark", ci, egui::TextureOptions::LINEAR);
         ui.data_mut(|d| d.insert_temp(id, t.clone()));
         t

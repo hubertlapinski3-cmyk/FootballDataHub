@@ -173,7 +173,7 @@ impl App {
         p.rect_filled(rect, 0.0, fill);
         p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, line));
         // brand: the mark and the name, on the same 4 grid as the rows below it
-        brand_mark(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 36.0, rect.top() + 44.0), Vec2::splat(32.0)));
+        brand_mark(ui, egui::Rect::from_center_size(egui::pos2(rect.left() + 36.0, rect.top() + 44.0), Vec2::splat(40.0)));
         ui.painter().text(egui::pos2(rect.left() + 68.0, rect.top() + 44.0), egui::Align2::LEFT_CENTER, "Data-Hub", head(30.0), ink);
         let section = match cur {
             Screen::Home | Screen::Onboarding => 0,
