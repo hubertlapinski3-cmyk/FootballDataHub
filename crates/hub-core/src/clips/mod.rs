@@ -2,11 +2,11 @@
 //! the file by the match clock on the picture (`clock`) and cut with ffmpeg (`cut`).
 //!
 //! The rules come from the manual "Contenu court" (`docs/CLIPS.md`): five to eight moments with an honest mark out of
-//! ten and what was left out, 8 to 15 seconds each, a two-line title of at most 32 characters a line that is there
-//! from the first picture, everything to read inside the safe zone, sound at -14 LUFS.
+//! ten and what was left out, 8 to 15 seconds each, a short title with full names that is there from the first picture, everything to read inside the safe zone, sound at -14 LUFS.
 
 pub mod clock;
 pub mod cut;
+pub mod overlay;
 
 use crate::derive::metrics::Analysis;
 use crate::model::*;
@@ -16,8 +16,6 @@ use std::collections::HashSet;
 
 /// Most moments ticked from the start; goals are always all ticked.
 pub const PICKS: usize = 8;
-/// Longest title line, in characters.
-pub const TITLE_CHARS: usize = 32;
 /// Shortest and longest clip, in seconds.
 pub const LENGTH: [f64; 2] = [8.0, 15.0];
 
@@ -32,7 +30,12 @@ pub struct Moment {
     pub minute: String,
     pub side: Side,
     pub player: String,
+    /// what happened, then the minute and the match, with every name in full
     pub title: [String; 2],
+    /// the short line under the title on the picture, which already has both clubs in the score
+    pub strap: String,
+    /// the score when the clip starts and when it ends
+    pub score: [[u32; 2]; 2],
     /// out of ten; seven and more is strong
     pub mark: f64,
     /// what the mark rests on
@@ -58,8 +61,9 @@ pub struct Moments {
     pub left_out: Vec<String>,
 }
 
-fn fit(s: String) -> String {
-    if s.chars().count() <= TITLE_CHARS { s } else { s.chars().take(TITLE_CHARS - 1).collect::<String>().trim_end().to_string() + "…" }
+/// Both clubs with their full names.
+pub fn clubs(m: &Match) -> [String; 2] {
+    [0, 1].map(|i| crate::entities::full_name(&m.teams[i].name, m.teams[i].source_id.parse().ok()))
 }
 
 /// Seconds on the match clock: the event's own minute and second, which is what the broadcast shows.
@@ -71,11 +75,9 @@ pub fn moments(m: &Match, a: &Analysis) -> Moments {
     let ev = &m.events;
     let mut out: Vec<(usize, u32, Moment)> = vec![];
     let mut left_out = vec![];
-    let fixture = {
-        let full = format!("{} v {}", m.teams[0].name, m.teams[1].name);
-        if full.chars().count() <= 24 { full } else { format!("{} v {}", m.teams[0].short_name, m.teams[1].short_name) }
-    };
-    let name = |side: Side, id: Option<u64>| m.player_name(side, id);
+    let fixture = clubs(m).join(" v ");
+    let name = |side: Side, id: Option<u64>| id.and_then(|i| m.team(side).player(i)).map(|p| if p.name.trim().is_empty() { p.short.clone() } else { p.name.clone() }).unwrap_or_else(|| "Unknown".into());
+    let goals: Vec<(usize, [u32; 2])> = recap::goal_actions(m, a).iter().filter_map(|k| Some((k.idx, k.score_after?))).collect();
     // the clip opens on the move that led to it, `most` seconds at the longest
     let lead = |chain: &[String], qi: usize, most: f64| -> f64 {
         let t0 = chain.iter().filter_map(|c| ev.iter().find(|e| e.id.to_string() == *c)).filter(|e| e.period == ev[qi].period).map(|e| e.t).fold(ev[qi].t, f64::min);
@@ -84,7 +86,9 @@ pub fn moments(m: &Match, a: &Analysis) -> Moments {
     let mut add = |qi: usize, poss: u32, kind, side: Side, player: String, title: [String; 2], mark: f64, why: String, lead: f64, tail: f64| {
         let e = &ev[qi];
         let mark = (mark.clamp(1.0, 10.0) * 10.0).round() / 10.0;
-        out.push((qi, poss, Moment { kind, period: e.period, clock: clock_of(e), minute: e.label_minute(), side, player, title: title.map(fit), mark, why, lead: lead.max(LENGTH[0] - tail), tail, pick: false }));
+        let until = |i: usize| goals.iter().rev().find(|g| g.0 < i).map_or([0, 0], |g| g.1);
+        let score = [until(qi), if kind == "goal" { until(qi + 1) } else { until(qi) }];
+        out.push((qi, poss, Moment { kind, period: e.period, clock: clock_of(e), minute: e.label_minute(), side, player, title, strap: format!("{} {}", e.label_minute(), m.competition).trim().to_string(), score, mark, why, lead: lead.max(LENGTH[0] - tail), tail, pick: false }));
     };
 
     let mut before = [0i32; 2];

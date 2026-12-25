@@ -3,8 +3,9 @@
 //! the framing, the title and the sound edges are made here.
 
 use super::clock::{self, Gray, LEARN_FPS, LEARN_SECS, Placed, Reader, Reading, Rect, MatchClock};
+use super::overlay::{Overlay, Sides};
 use super::{Moment, Moments};
-use crate::model::Match;
+use crate::model::{Match, Side};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -22,8 +23,6 @@ const FPS: f64 = 30.0;
 const RATE: usize = 48_000;
 /// Everything to read stays inside this box of a 1080 x 1920 picture: x 120 to 888, y 288 to 1248.
 pub const SAFE: [u32; 4] = [120, 288, 888, 1248];
-/// The top edge of the title.
-const TITLE_Y: u32 = 300;
 /// Loudness of every clip, in LUFS.
 const LOUDNESS: f64 = -14.0;
 
@@ -294,6 +293,17 @@ pub fn quiet(pcm: &[i16], from: f64, to: f64) -> Option<f64> {
     best.map(|x| (x.1 + win / 2) as f64 / RATE as f64)
 }
 
+/// The moment the crowd goes up between two times: where the sound grows the most from one half second to the next, if it
+/// at least doubles in power.
+pub fn roar(pcm: &[i16], from: f64, to: f64) -> Option<f64> {
+    let bin = RATE / 20;
+    let power: Vec<f64> = pcm.chunks_exact(bin * 2).map(|c| c.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / c.len() as f64 + 1.0).collect();
+    let half = 10;
+    let mean = |a: usize| power[a..a + half].iter().sum::<f64>() / half as f64;
+    let at = |t: f64| (t.max(0.0) * 20.0) as usize;
+    (at(from).max(half)..=at(to).min(power.len().saturating_sub(half))).map(|i| (mean(i) / mean(i - half), i)).max_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 >= 2.0).map(|x| x.1 as f64 / 20.0)
+}
+
 fn wav(pcm: &[i16]) -> Vec<u8> {
     let n = (pcm.len() * 2) as u32;
     let mut v = Vec::with_capacity(n as usize + 44);
@@ -328,55 +338,6 @@ fn loudness(t: &Tools, file: &Path) -> Result<Option<(f64, String)>> {
 }
 
 // ---------------------------------------------------------------- picture
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-struct Layer {
-    x: u32,
-    y: u32,
-    w: u32,
-    px: Vec<u8>,
-}
-
-/// The title: the first line on a dark plate, the second on a lime one, as wide as their text.
-fn title(lines: &[String; 2], frame: Frame, out_h: u32) -> Result<Layer> {
-    let max = (SAFE[2] - SAFE[0]) as f32;
-    let measure = |s: &str, size: f32| -> Result<f32> {
-        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="90"><text x="4" y="66" font-family="Inter" font-weight="700" font-size="{size}" fill="#fff">{}</text></svg>"##, esc(s));
-        let (w, _, px) = crate::render::rasterize(&svg, 1.0)?;
-        Ok(px.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 20).map(|(i, _)| i as u32 % w).max().unwrap_or(0) as f32 - 3.0)
-    };
-    let mut plates = String::new();
-    let mut y = 0.0;
-    for (i, l) in lines.iter().enumerate().filter(|x| !x.1.is_empty()) {
-        let base = if i == 0 { 58.0 } else { 40.0 };
-        let pad = 22.0;
-        let w = measure(l, base)?;
-        let size = base * ((max - 2.0 * pad) / w).min(1.0);
-        let (pw, ph) = (w * size / base + 2.0 * pad, size * 1.55);
-        let (bg, ink) = if i == 0 { ("#0A0B09", "#FFFFFF") } else { ("#B8F400", "#0A0B09") };
-        plates += &format!(r##"<rect x="0" y="{y}" width="{pw}" height="{ph}" rx="14" fill="{bg}"/><text x="{pad}" y="{}" font-family="Inter" font-weight="700" font-size="{size}" fill="{ink}">{}</text>"##, y + ph / 2.0 + size * 0.36, esc(l));
-        y += ph + 8.0;
-    }
-    let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{max}" height="{}">{plates}</svg>"##, y.max(1.0));
-    let (w, h, px) = crate::render::rasterize(&svg, 1.0)?;
-    let (x, y) = if frame == Frame::Wide { (64, out_h - h - 64) } else { (SAFE[0], TITLE_Y) };
-    Ok(Layer { x, y, w, px })
-}
-
-fn blend(out: &mut [u8], w: u32, l: &Layer) {
-    for (row, line) in l.px.chunks_exact(l.w as usize * 4).enumerate() {
-        let o = ((l.y as usize + row) * w as usize + l.x as usize) * 3;
-        for (d, s) in out[o..].chunks_exact_mut(3).zip(line.chunks_exact(4)) {
-            let a = s[3] as u32;
-            for c in 0..3 {
-                d[c] = ((s[c] as u32 * a + d[c] as u32 * (255 - a)) / 255) as u8;
-            }
-        }
-    }
-}
 
 /// How the picture goes into the clip.
 struct Plan {
@@ -493,10 +454,21 @@ fn edges(t: &Tools, file: &Path, p: &Probe, s: &Spot) -> Result<(f64, f64, Vec<i
     Ok((base + a, b - a, pcm))
 }
 
-fn one(t: &Tools, file: &Path, p: &Probe, s: &Spot, frame: Frame, out: &Path, step: &dyn Fn(f32) -> bool) -> Result<(f64, f64)> {
+/// Seconds into the clip at which the score turns: with the crowd, else two seconds after the shot is written down.
+fn turn(s: &Spot, from: f64, dur: f64, pcm: &[i16]) -> Option<f64> {
+    let shot = s.at.filter(|_| s.m.score[0] != s.m.score[1])? - from;
+    Some(roar(pcm, shot + 0.3, shot + 4.0).unwrap_or(shot + 2.0).clamp(0.0, (dur - 2.5).max(0.0)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn one(t: &Tools, file: &Path, p: &Probe, s: &Spot, sides: &Sides, frame: Frame, out: &Path, step: &dyn Fn(f32) -> bool) -> Result<(f64, f64)> {
     let (from, dur, pcm) = edges(t, file, p, s)?;
-    let pl = plan(p, frame);
-    let top = title(&s.m.title, frame, pl.out[1])?;
+    let mut pl = plan(p, frame);
+    let mut over = Overlay::new(&s.m.title[0], &s.m.strap, sides, s.m.score, frame, pl.out)?;
+    over.goal = turn(s, from, dur, &pcm);
+    if frame == Frame::Vertical {
+        pl.top = pl.top.max(over.bottom() + 18);
+    }
     let snd = out.with_extension("wav");
     let mut af = None;
     if !pcm.is_empty() {
@@ -533,7 +505,7 @@ fn one(t: &Tools, file: &Path, p: &Probe, s: &Spot, frame: Frame, out: &Path, st
         if frame == Frame::Vertical {
             fill(&mut full, &pic, &pl);
         }
-        blend(&mut full, pl.out[0], &top);
+        over.draw(&mut full, pl.out[0], n as f64 / FPS)?;
         if dst.write_all(&full).is_err() {
             break;
         }
@@ -633,6 +605,8 @@ pub fn cut(t: &Tools, file: &Path, p: &Probe, m: &Match, spots: &[Spot], frame: 
     ensure!(!todo.is_empty(), "None of the chosen moments is in this file");
     std::fs::create_dir_all(dir)?;
     set_aside(dir)?;
+    let theme = crate::theme::resolve(m, &Default::default(), [None, None]);
+    let sides = Sides { names: super::clubs(m), colours: Side::both().map(|x| theme.c(x).to_string()) };
     let mut clips: Vec<Made> = vec![];
     let mut text = String::new();
     for (i, s) in todo.iter().enumerate() {
@@ -640,7 +614,7 @@ pub fn cut(t: &Tools, file: &Path, p: &Probe, m: &Match, spots: &[Spot], frame: 
         let part = |f: f32| (i as f32 + f) / todo.len() as f32;
         ensure!(say(&line, part(0.0)), "Cancelled");
         let out = dir.join(format!("{:02}_{}.mp4", i + 1, slug(&format!("{} {}", s.m.minute, s.m.title[0]))));
-        let r = one(t, file, p, s, frame, &out, &|f| say(&line, part(f * 0.9)));
+        let r = one(t, file, p, s, &sides, frame, &out, &|f| say(&line, part(f * 0.9)));
         if r.is_err() {
             let _ = std::fs::remove_file(&out);
         }
@@ -719,12 +693,5 @@ mod tests {
                 assert!((a / b - 1.0).abs() < 0.02, "{w}x{h} {f:?}: {a} {b}");
             }
         }
-    }
-
-    #[test]
-    fn the_title_stays_in_the_safe_zone() {
-        let l = title(&["W".repeat(32), "90+12' Mönchengladbach v Hoffenheim".into()], Frame::Vertical, 1920).unwrap();
-        let h = l.px.len() as u32 / 4 / l.w;
-        assert!(l.x >= SAFE[0] && l.x + l.w <= SAFE[2] && l.y == TITLE_Y && l.y + h < 520);
     }
 }

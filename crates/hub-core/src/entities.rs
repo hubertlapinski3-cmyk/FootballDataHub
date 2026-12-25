@@ -64,6 +64,19 @@ pub fn display_name(name: &str) -> &str {
     }
 }
 
+/// The name of a club written out: "Man City" is Manchester City. `whoscored` is the club's id there, which is certain;
+/// without it a name stays as it is.
+pub fn full_name(name: &str, whoscored: Option<u64>) -> String {
+    let known = whoscored.and_then(|i| entities().club_by_whoscored(i)).map_or("", |c| c.name.as_str());
+    match known {
+        "Borussia M'gladbach" => return "Borussia Mönchengladbach".into(),
+        "Köln" => return "1. FC Köln".into(),
+        _ => {}
+    }
+    let (a, b) = (display_name(name), display_name(known));
+    if b.chars().count() > a.chars().count() { b } else { a }.to_string()
+}
+
 /// serde: a stored club name, read as `display_name` so files written before it need no rebuild.
 pub fn de_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let s: String = serde::Deserialize::deserialize(d)?;
@@ -317,6 +330,14 @@ mod tests {
             assert!(a.transfermarkt.contains(&tm), "{feed}: {:?}", a.transfermarkt);
         }
         assert_eq!(e.club_key("Nowhere Rovers United", None), "name:nowhere-rovers-united");
+    }
+
+    #[test]
+    fn clubs_are_written_out() {
+        for (feed, id, full) in [("Man City", 167, "Manchester City"), ("Wolves", 161, "Wolverhampton Wanderers"), ("Borussia M.Gladbach", 134, "Borussia Mönchengladbach"), ("RBL", 7614, "RB Leipzig"), ("Bayern", 37, "Bayern Munich"), ("Borussia Dortmund", 44, "Borussia Dortmund")] {
+            assert_eq!(full_name(feed, Some(id)), full);
+        }
+        assert_eq!(full_name("Some Club", None), "Some Club");
     }
 
     #[test]
