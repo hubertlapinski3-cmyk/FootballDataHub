@@ -791,6 +791,8 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         };
         row.spacing_mut().item_spacing.x = 4.0;
         if even {
+            // the cell is the button: its own padding would push four tabs out of a narrow panel
+            row.spacing_mut().button_padding.x = 2.0;
             // one lime thumb that slides to the chosen tab
             let x = glide(ui.ctx(), ui.scope_id().with(("thumb", labels.len())), active as f32, ARRIVE);
             let r = egui::Rect::from_min_size(egui::pos2(track.left() + 4.0 + x * cell, track.top() + 4.0), Vec2::new(cell - 4.0, h));

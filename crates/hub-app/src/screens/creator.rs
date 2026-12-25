@@ -34,7 +34,7 @@ enum Drag {
 }
 /// Metres of felt round the pitch, and the wooden frame round that.
 const RUNOFF: f32 = 3.5;
-const FRAME: f32 = 2.6;
+pub(super) const FRAME: f32 = 2.6;
 
 #[derive(Default)]
 pub struct CreatorUi {
@@ -94,6 +94,30 @@ impl CreatorUi {
         self.dirty_at = Some(now);
         self.settle();
     }
+    /// The board as a picture. It is painted on a worker the first time; None until then.
+    pub(super) fn felt(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        if self.felt.is_none() {
+            match &self.felt_job {
+                None => {
+                    let slot: Arc<Mutex<Option<egui::ColorImage>>> = Default::default();
+                    self.felt_job = Some(slot.clone());
+                    let ctx = ctx.clone();
+                    std::thread::spawn(move || {
+                        let img = felt();
+                        *slot.lock().unwrap() = Some(img);
+                        ctx.request_repaint();
+                    });
+                }
+                Some(j) => {
+                    if let Some(img) = j.lock().unwrap().take() {
+                        self.felt = Some(ctx.load_texture("creator-felt", img, egui::TextureOptions::LINEAR));
+                    }
+                }
+            }
+        }
+        self.felt.as_ref().map(|t| t.id())
+    }
+
     fn settle(&mut self) {
         let Some(c) = &self.work else { return };
         self.sim = mc::simulate(c);
@@ -257,7 +281,8 @@ fn felt() -> egui::ColorImage {
 #[derive(Clone, Copy)]
 pub struct Map {
     r: Rect,
-    k: f32,
+    /// points per metre
+    pub(super) k: f32,
 }
 impl Map {
     pub fn new(r: Rect) -> Map {
@@ -272,9 +297,9 @@ impl Map {
         [(q.x - self.r.left()) / self.k - o, (self.r.bottom() - q.y) / self.k - o]
     }
 }
-const ASPECT: f32 = (mc::W + 2.0 * (RUNOFF + FRAME)) / (mc::L + 2.0 * (RUNOFF + FRAME));
+pub(super) const ASPECT: f32 = (mc::W + 2.0 * (RUNOFF + FRAME)) / (mc::L + 2.0 * (RUNOFF + FRAME));
 
-fn chalk(p: &egui::Painter, m: &Map) {
+pub(super) fn chalk(p: &egui::Painter, m: &Map) {
     let line = Stroke::new((0.17 * m.k).max(1.2), alpha(BOARD_CHALK, 215));
     let bx = |x0: f32, x1: f32, w: f32| Rect::from_two_pos(m.to([x0, mc::W / 2.0 - w / 2.0]), m.to([x1, mc::W / 2.0 + w / 2.0]));
     p.rect_stroke(Rect::from_two_pos(m.to([0.0, 0.0]), m.to([mc::L, mc::W])), 0.0, line, egui::StrokeKind::Middle);
@@ -449,25 +474,7 @@ impl App {
             // the designer may have made someone new since
             s.cast = mc::characters(&self.root).and_then(|v| v["characters"].as_array().map(|a| a.iter().filter_map(|x| Some((x["id"].as_str()?.to_string(), x["name"].as_str()?.to_string()))).collect())).unwrap_or_default();
         }
-        if s.felt.is_none() {
-            match &s.felt_job {
-                None => {
-                    let slot: Arc<Mutex<Option<egui::ColorImage>>> = Default::default();
-                    s.felt_job = Some(slot.clone());
-                    let ctx = ui.ctx().clone();
-                    std::thread::spawn(move || {
-                        let img = felt();
-                        *slot.lock().unwrap() = Some(img);
-                        ctx.request_repaint();
-                    });
-                }
-                Some(j) => {
-                    if let Some(img) = j.lock().unwrap().take() {
-                        s.felt = Some(ui.ctx().load_texture("creator-felt", img, egui::TextureOptions::LINEAR));
-                    }
-                }
-            }
-        }
+        s.felt(ui.ctx());
     }
 
     fn creator_clock(&mut self, ui: &Ui, s: &mut CreatorUi) {
@@ -1226,7 +1233,7 @@ impl App {
 }
 
 /// A row of choices, broken over lines by width.
-fn chips(ui: &mut Ui, labels: &[&str], on: usize, mut pick: impl FnMut(usize)) {
+pub(super) fn chips(ui: &mut Ui, labels: &[&str], on: usize, mut pick: impl FnMut(usize)) {
     let max = ui.available_width();
     let wide = |ui: &Ui, l: &str| ui.painter().layout_no_wrap(l.to_string(), semi(scale::SMALL), TEXT_PRIMARY).size().x + 2.0 * ui.spacing().button_padding.x + 7.0;
     let mut i = 0;

@@ -181,6 +181,31 @@ fn hub_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.app.hub_tab = hub_app::screens::HubTab::Boards;
     h.shot(&o("3d_hub_boards.png"), 0.0);
     h.app.hub_tab = hub_app::screens::HubTab::Overview;
+    if let Ok(want) = std::env::var("SHOT_STATS") {
+        stats_pages(h, o, &want);
+    }
+}
+
+/// Every view of the stats board (SHOT_STATS=1, or a list of view keys).
+fn stats_pages(h: &mut Harness, o: &dyn Fn(&str) -> String, want: &str) {
+    let Some(d) = h.app.hub_data.as_ref().and_then(|d| d.2.get()) else { return };
+    let keys: Vec<&'static str> = d.stats.views.iter().map(|v| v.key).filter(|k| want == "1" || want.split(',').any(|w| w == *k)).collect();
+    h.app.hub_tab = hub_app::screens::HubTab::Boards;
+    for (i, k) in keys.into_iter().enumerate() {
+        h.app.stats.open(k);
+        h.shot(&o(&format!("stats_{i:02}_{k}.png")), 0.0);
+    }
+    // one team, the time line at the hour, the pointer on the middle of the board
+    h.app.stats.open(if want == "1" { "defending" } else { "shots" });
+    h.app.stats.side = Some(0);
+    h.app.stats.t = Some(60.0);
+    h.step(vec![]);
+    if let Some(r) = h.app.stats.board {
+        h.step(vec![egui::Event::PointerMoved(r.center())]);
+    }
+    h.shot(&o("stats_99_minute_60.png"), 0.0);
+    h.app.stats.reset();
+    h.app.hub_tab = hub_app::screens::HubTab::Overview;
 }
 
 /// The action creator: a step chosen, a player chosen, the teams and the video page.

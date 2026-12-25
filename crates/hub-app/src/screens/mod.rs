@@ -22,11 +22,15 @@ pub use bvb::BvbData;
 pub use fantasy::FantasyUi;
 pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
+mod stats_board;
+mod stats_data;
+pub use stats_board::StatsUi;
+pub use stats_data::StatsData;
 mod viewer;
 pub use viewer::{reveal_command, reveal_in_file_manager, ExportKind};
 
 use std::sync::Arc;
-use crate::library::{self, Entry};
+use crate::library::Entry;
 use crate::icon;
 use crate::style::{self, *};
 use crate::{App, Screen};
@@ -280,83 +284,6 @@ impl App {
                 self.tab(target.clone());
             }
         }
-    }
-
-    /// Hub card for one board: charcoal card, a top-cropped live preview (no illegible small print),
-    /// the board title and a one-line scope badge. Tap opens the viewer.
-    pub fn board_card(&mut self, ui: &mut Ui, m: usize, board: &str, width: f32, title: &str, badge: &str) -> egui::Response {
-        let preview_h = width * 0.66;
-        let card_h = preview_h + 12.0 + card_text_h();
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::click());
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
-        // a card outside the window costs nothing: neither its file nor its drawing
-        if !ui.is_rect_visible(rect) {
-            return resp;
-        }
-        ui.painter().rect_filled(rect, CARD_RADIUS as f32, BG_SURFACE);
-        let inner = egui::Rect::from_min_size(rect.min + Vec2::splat(8.0), Vec2::new(width - 16.0, preview_h));
-        let dir = self.lib.entries[m].dir.join("boards");
-        let ctx = ui.ctx().clone();
-        // the landscape original on a computer, the phone column where there is only that
-        let wide = if self.class != crate::layout::Class::Compact { self.scenes.soon(&dir.join(format!("{board}.wide.scene.json")), &ctx) } else { Some(None) };
-        let sc = match wide {
-            Some(None) => self.scenes.soon(&dir.join(format!("{board}.scene.json")), &ctx),
-            other => other,
-        };
-        let Some(sc) = sc else {
-            ui.painter().rect_filled(inner, 16.0, BG_BASE);
-            ui.painter().galley(egui::pos2(rect.left() + 14.0, inner.bottom() + 10.0), one_line(ui, title, semi(13.0), TEXT_PRIMARY, width - 28.0), TEXT_PRIMARY);
-            return resp;
-        };
-        match sc {
-            Some(sc) => {
-                let crests = self.crest_ids(ui.ctx(), m);
-                // start the crop below the intro (headline, subtitle, divider) so the data fills the preview
-                let skip = sc.prims.iter().find_map(|p| match p {
-                    matchhub::render::svg::Prim::R { y, h, .. } if (*h - 3.0).abs() < 0.01 => Some(*y + 18.0),
-                    _ => None,
-                }).unwrap_or(0.0);
-                // a landscape board: its pitches fill the preview, a board without one starts under its header
-                let (scale, from, seen) = if sc.w > 1000.0 {
-                    let pitch = sc.regions.iter().map(|r| egui::Rect::from_min_size(egui::pos2(r[0], r[1]), Vec2::new(r[2], r[3]))).reduce(|a, b| a.union(b));
-                    match pitch.map(|p| p.expand(14.0)) {
-                        Some(p) => {
-                            // shots and box entries happen at the top end: come close to it; elsewhere the whole pitch shows
-                            let near = sc.regions.len() == 1 && (board.contains("shot_map") || board.contains("box_entries"));
-                            let k = if near { inner.width() / p.width() } else { (inner.width() / p.width()).min(inner.height() / p.height()) };
-                            let at = egui::pos2(inner.center().x - p.width() * k / 2.0, if near { inner.top() } else { inner.center().y - p.height() * k / 2.0 });
-                            (k, egui::pos2(at.x - p.left() * k, at.y - p.top() * k), egui::Rect::from_min_size(at, p.size() * k).intersect(inner))
-                        }
-                        None => (inner.width() / sc.w, inner.min - Vec2::new(0.0, 150.0 * inner.width() / sc.w), inner),
-                    }
-                } else {
-                    (inner.width() / sc.w, inner.min - Vec2::new(0.0, skip * inner.width() / sc.w), inner)
-                };
-                let full = egui::Rect::from_min_size(from, Vec2::new(sc.w, sc.h) * scale);
-                ui.painter().rect_filled(inner, 16.0, BG_BASE);
-                let mut tile = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-                tile.set_clip_rect(seen.intersect(ui.clip_rect()));
-                // preview crop is rounded by painting a card-coloured frame over its corners
-                crate::scene::paint(&tile, full, &sc, &crate::scene::PaintOpts { anim: None, hidden: None, selected: None, thumb: true, crests });
-                ui.painter().rect_stroke(inner, 16.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-            }
-            None => {
-                ui.painter().rect_filled(inner, 16.0, BG_BASE);
-                ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "Rebuild this match", body(12.0), TEXT_SECONDARY);
-            }
-        }
-        let tx = rect.left() + 14.0;
-        let maxw = width - 28.0;
-        // both lines stay on one line each: a longer text ends in an ellipsis
-        let title_g = one_line(ui, title, semi(13.0), TEXT_PRIMARY, maxw);
-        // per-board provenance: which feeds the numbers on this board come from
-        let srcs = self.lib.entries.get(m).and_then(|e| e.s.boards.iter().find(|b| b.id == board)).map(|b| b.sources.join(" + ")).unwrap_or_default();
-        let badge_g = one_line(ui, badge, body(12.0), TEXT_SECONDARY, maxw);
-        ui.painter().galley(egui::pos2(tx, inner.bottom() + 10.0), title_g, TEXT_PRIMARY);
-        ui.painter().galley(egui::pos2(tx, rect.bottom() - 10.0 - badge_g.size().y), badge_g, TEXT_SECONDARY);
-        press_overlay(ui, &resp, CARD_RADIUS as f32, true);
-        if srcs.is_empty() { resp } else { resp.on_hover_text(format!("Figures from {srcs}")) }
     }
 
     /// The "Player cards" entry in the Players section: same card shape, halftone motif instead of a preview.
@@ -786,15 +713,6 @@ pub fn step_text(step: &str, detail: &str) -> String {
         "queued" => "Starting…".into(),
         other => other.to_string(),
     }
-}
-
-pub fn boards_by_section(e: &Entry) -> Vec<(String, Vec<library::BoardMeta>)> {
-    let order = ["Chances and goals", "Creation and progression", "Territory and defence", "Match state and simulation", "Context", "Players"];
-    order
-        .iter()
-        .map(|sec| (sec.to_string(), e.s.boards.iter().filter(|b| b.section == *sec && !b.id.starts_with("31_") && !b.empty).cloned().collect::<Vec<_>>()))
-        .filter(|(_, v)| !v.is_empty())
-        .collect()
 }
 
 /// Variants of a board family for the scope switcher: (label, board id, enabled).

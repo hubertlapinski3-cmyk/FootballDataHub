@@ -208,8 +208,14 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
   line each (`match_row`), table, season leaders. Matches lists every match by day, only the lines in view drawn.
 - Search (`screens/search.rs`): Ctrl or Cmd K anywhere. Matches of the five leagues and Dortmund's Champions
   League nights only.
-- Match hub (`screens/hub.rs`): pages Overview, Goals in 3D, All boards in the top line from 1080 pt. The
+- Match hub (`screens/hub.rs`): pages Overview, Goals in 3D, Stats board in the top line from 1080 pt. The
   overview shows one pitch at a time behind a switch, so it stands on one screen of a computer.
+- Stats board (`screens/stats_board.rs`, its views in `screens/stats_data.rs`): every board of the report on the
+  one felt board of the creator, never a gallery. The panel on the right picks the stat, the row above the team,
+  the half and the page, the time line below plays the match. Colour is the team; the shape and the line say what
+  happened (star: goal); BOARD_CHALK marks what led to something, a faint line what did not. Dark and green
+  shirts are lifted (`on_felt`) so they do not sink into the grass. Charts stand on the same felt, darkened.
+  Export opens the board of the report behind the view.
 - One colour per side on every match screen: `style::set_sides` takes the shirts of `App::kits` (club colours,
   the away side changes when they clash), `style::side_col(side)` is the only way charts of a match get a colour.
 - Action creator (`screens/creator.rs`): BOARD_* tokens for felt (#2B7340, #246338), chalk (#F4F0E4) and the wooden frame (#4A2A16, #7A4824). Passes are lime lines, dribbles wavy SERIES_D, runs dashed TEXT_PRIMARY, shots thick SERIES_B, with the same colours on the time line.

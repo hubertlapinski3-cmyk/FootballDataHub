@@ -261,6 +261,8 @@ pub struct App {
     /// the match the hub is showing (folder, build time) and what a worker reads for it
     pub hub_data: Option<(PathBuf, String, screens::HubSlot)>,
     pub hub_tab: screens::HubTab,
+    /// the stats board of the match hub
+    pub stats: screens::StatsUi,
     hub_tab_t0: f64,
     /// which pitch the overview of the hub shows on a computer: shots, goals, ways into the box
     hub_pitch: u8,
@@ -380,6 +382,7 @@ impl App {
             report_cache: None,
             hub_data: None,
             hub_tab: Default::default(),
+            stats: Default::default(),
             hub_tab_t0: 0.0,
             finder: Default::default(),
             settings_tab: 0,

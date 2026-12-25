@@ -6,7 +6,8 @@
 //! steps are drawn from the match packet, which the data store still holds; when the packet is missing those
 //! elements are left out rather than faked.
 
-use super::{avatar_disc, boards_by_section, one_line};
+use super::stats_data::StatsData;
+use super::{avatar_disc, one_line};
 use crate::library;
 use crate::style::*;
 use crate::{App, Screen};
@@ -15,7 +16,7 @@ use crate::replay::Play;
 use matchhub::model::{Kind, Match, ShotOutcome};
 use std::sync::Arc;
 
-/// The three pages of the hub.
+/// The three pages of the hub; `Boards` is the stats board.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum HubTab {
     #[default]
@@ -36,6 +37,8 @@ pub struct HubData {
     lanes: [f32; 3],
     clock: Clock,
     xg: Option<XgSteps>,
+    /// the views of the stats board
+    pub stats: StatsData,
     /// the goals and the best chances as replays
     pub plays: Vec<Arc<Play>>,
 }
@@ -54,7 +57,7 @@ struct ShotDot {
 pub type HubSlot = Arc<std::sync::OnceLock<HubData>>;
 
 impl HubData {
-    fn read(dir: &std::path::Path, packet: Option<std::path::PathBuf>) -> HubData {
+    fn read(dir: &std::path::Path, packet: Option<std::path::PathBuf>, store: &std::path::Path) -> HubData {
         let analysis: Option<serde_json::Value> = std::fs::read(dir.join("analysis.json")).ok().and_then(|t| serde_json::from_slice(&t).ok());
         // the packet saved with the report, else the one in the data store
         let own = dir.join(library::PACKET_FILE);
@@ -71,7 +74,7 @@ impl HubData {
                 Some(ShotDot { side: e.side.idx(), x: e.x, y: e.y, xg: s.xg_headline(), goal: s.outcome == ShotOutcome::Goal && !s.own_goal, who: m.player_name(e.side, e.player), minute: e.label_minute() })
             })
             .collect();
-        HubData { has_packet: true, arrows: goal_arrows(&m, a), shots, entries: entry_points(&m, a), lanes, clock: Clock::of(&m), xg: cumulative_xg(&m), plays: crate::replay::plays(&m, a).into_iter().map(Arc::new).collect() }
+        HubData { has_packet: true, arrows: goal_arrows(&m, a), shots, entries: entry_points(&m, a), lanes, clock: Clock::of(&m), xg: cumulative_xg(&m), stats: StatsData::read(&m, a, store), plays: crate::replay::plays(&m, a).into_iter().map(Arc::new).collect() }
     }
 }
 
@@ -91,7 +94,7 @@ impl App {
         let side_pad = if compact { 12 } else { 8 };
         egui::Frame::new().inner_margin(egui::Margin::symmetric(side_pad, 0)).show(ui, |ui| {
             let tabs = [HubTab::Overview, HubTab::Goals, HubTab::Boards];
-            let labels = if compact { ["Overview", "Goals 3D", "Boards"] } else { ["Overview", "Goals in 3D", "All boards"] };
+            let labels = if compact { ["Overview", "Goals 3D", "Stats"] } else { ["Overview", "Goals in 3D", "Stats board"] };
             let cur = tabs.iter().position(|t| *t == self.hub_tab).unwrap_or(0);
             let mut next = None;
             // where there is room the pages and the ways on share the top line, so the match starts higher
@@ -114,8 +117,8 @@ impl App {
             }
             ScrollArea::vertical().id_salt(("hub", self.hub_tab as u8)).show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
-                // the replay has its own scoreboard: on a computer it gets the whole height
-                if !(one_row && self.hub_tab == HubTab::Goals) {
+                // the replay and the stats board name the match themselves: on a computer they get the whole height
+                if !(one_row && self.hub_tab != HubTab::Overview) {
                     self.hub_header(ui, m, &e, self.hub_tab != HubTab::Overview);
                     ui.add_space(12.0);
                 }
@@ -202,32 +205,6 @@ impl App {
         }
     }
 
-    /// Every board of the match as a picture, by section. The pictures are read a few per frame.
-    fn hub_boards(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>) {
-        let gap = 16.0;
-        let cols = if self.class == crate::layout::Class::Compact { 1 } else { crate::layout::columns(ui.available_width(), 340.0, gap) };
-        let w = crate::layout::column_w(ui.available_width(), cols, gap);
-        let mut open = None;
-        for (name, boards) in boards_by_section(e) {
-            section_title(ui, if name.is_empty() { "Boards" } else { &name }, true);
-            for row in boards.chunks(cols) {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for b in row {
-                        let scope = if b.id.contains("_home") { &e.s.home_short } else if b.id.contains("_away") { &e.s.away_short } else { "Both sides" };
-                        if self.board_card(ui, m, &b.id, w, &b.title, scope).clicked() {
-                            open = Some(b.id.clone());
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-            }
-        }
-        if let Some(board) = open {
-            self.push(Screen::Viewer { m, board });
-        }
-    }
-
     /// Start reading the analysis and the packet of a match; the cards fill in when the worker is done.
     fn hub_load(&mut self, ctx: &egui::Context, m: usize) {
         let e = self.lib.entries[m].clone();
@@ -238,10 +215,12 @@ impl App {
         let slot = HubSlot::default();
         self.hub_data = Some((e.dir.clone(), e.s.built_at.clone(), slot.clone()));
         self.goal_play = Default::default();
+        self.stats.reset();
         self.hub_tab = HubTab::Overview;
+        let store = self.root.join("cache").join("team_match.jsonl");
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = slot.set(HubData::read(&e.dir, packet));
+            let _ = slot.set(HubData::read(&e.dir, packet, &store));
             ctx.request_repaint();
         });
     }
@@ -941,7 +920,7 @@ fn wash(p: &egui::Painter, r: Rect, x0: f32, x1: f32, col: Color32) {
 }
 
 /// Two lines on a dark plate beside a point, kept inside `within`.
-fn note(p: &egui::Painter, within: Rect, at: Pos2, title: &str, line: &str) {
+pub(super) fn note(p: &egui::Painter, within: Rect, at: Pos2, title: &str, line: &str) {
     let a = p.layout_no_wrap(title.to_string(), semi(12.0), TEXT_PRIMARY);
     let b = p.layout_no_wrap(line.to_string(), body(12.0), TEXT_SECONDARY);
     let size = Vec2::new(a.size().x.max(b.size().x) + 20.0, a.size().y + b.size().y + 14.0);
@@ -1198,7 +1177,7 @@ fn cumulative_xg(m: &Match) -> Option<XgSteps> {
 
 /// The match clock on a time line that also counts added time: where each period starts on it, in minutes.
 #[derive(Clone, Copy)]
-struct Clock([Option<f32>; 4]);
+pub struct Clock([Option<f32>; 4]);
 
 impl Default for Clock {
     fn default() -> Self {
@@ -1210,7 +1189,7 @@ impl Clock {
     /// Minute on the clock when each period starts.
     const FROM: [f32; 5] = [0.0, 45.0, 90.0, 105.0, 120.0];
 
-    fn of(m: &Match) -> Clock {
+    pub(super) fn of(m: &Match) -> Clock {
         let mut c = Clock::default();
         for p in m.periods.iter().filter(|p| (1..=4).contains(&p.period)) {
             c.0[p.period as usize - 1] = Some(if p.period == 1 { 0.0 } else { (p.start_t / 60.0) as f32 });
@@ -1219,7 +1198,7 @@ impl Clock {
     }
 
     /// Where a clock minute stands on the time line, with its name; None when that period was not played.
-    fn ticks(&self) -> Vec<(f32, String)> {
+    pub(super) fn ticks(&self) -> Vec<(f32, String)> {
         let mut v = vec![];
         for (i, start) in self.0.iter().enumerate() {
             let Some(s) = start else { continue };
@@ -1237,12 +1216,19 @@ impl Clock {
     }
 
     /// The clock at a point of the time line: 47 minutes in may be 45+2'.
-    fn name(&self, t: f32) -> String {
+    pub(super) fn name(&self, t: f32) -> String {
         let i = (0..4).rev().find(|i| self.0[*i].is_some_and(|s| t >= s)).unwrap_or(0);
         let minute = (Self::FROM[i] + t - self.0[i].unwrap_or(0.0)).max(1.0).round();
         let last = Self::FROM[i + 1];
         if minute > last { format!("{last:.0}+{:.0}'", minute - last) } else { format!("{minute:.0}'") }
     }
+}
+
+/// Momentum of a side at each minute, a short average taking the sawtooth out.
+pub(super) fn wave(s: &library::Summary, k: usize) -> Vec<f32> {
+    let v = &s.momentum[k];
+    let n = v.len();
+    (0..n).map(|i| (v[i.saturating_sub(1)] + 2.0 * v[i] + v[(i + 1).min(n - 1)]) / 4.0).collect()
 }
 
 /// The course chart: its plot, where momentum ends and the chances begin, and the last minute.
@@ -1258,13 +1244,6 @@ impl Course {
         self.r.left() + (minute / self.end).clamp(0.0, 1.0) * self.r.width()
     }
 
-    /// Momentum of a side at each minute, a short average taking the sawtooth out.
-    fn wave(s: &library::Summary, k: usize) -> Vec<f32> {
-        let v = &s.momentum[k];
-        let n = v.len();
-        (0..n).map(|i| (v[i.saturating_sub(1)] + 2.0 * v[i] + v[(i + 1).min(n - 1)]) / 4.0).collect()
-    }
-
     fn draw(&self, p: &egui::Painter, s: &library::Summary, xg: Option<&XgSteps>) {
         let r = self.r;
         let grid = Stroke::new(1.0, alpha(BORDER_SUBTLE, 150));
@@ -1278,7 +1257,7 @@ impl Course {
         }
         let cols = [side_col(0), side_col(1)];
         if s.momentum[0].len() > 1 {
-            let waves = [Self::wave(s, 0), Self::wave(s, 1)];
+            let waves = [wave(s, 0), wave(s, 1)];
             let top = waves.iter().flatten().cloned().fold(0.01f32, f32::max);
             let (y0, y1) = (r.top() + 20.0, self.split - 22.0);
             let mid = (y0 + y1) / 2.0;
@@ -1342,7 +1321,7 @@ impl Course {
 
 /// The area between a curve and the horizontal line `base`, one quad per step: the outline is not convex, so
 /// `Shape::convex_polygon` would fill straight across its valleys.
-fn area_mesh(pts: &[egui::Pos2], base: f32, fill: Color32) -> egui::Shape {
+pub(super) fn area_mesh(pts: &[egui::Pos2], base: f32, fill: Color32) -> egui::Shape {
     let mut mesh = egui::Mesh::default();
     for w in pts.windows(2) {
         let k = mesh.vertices.len() as u32;
