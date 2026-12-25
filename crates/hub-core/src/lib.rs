@@ -3,6 +3,7 @@
 
 pub mod cancel;
 pub mod characters;
+pub mod clips;
 pub mod creator;
 pub mod crests;
 pub mod entities;

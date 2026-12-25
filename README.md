@@ -112,7 +112,7 @@ cargo run --release -p hub-core -- build --whoscored saved_page.html --out out/
 cargo run --release -p hub-core -- build --whoscored 1650630 --out out/
 ```
 
-Commands: `build`, `train`, `season`, `ingest`. See `matchhub --help`.
+Commands: `build`, `train`, `season`, `ingest`, `clips` (big moments out of a full recording, `docs/CLIPS.md`). See `matchhub --help`.
 
 ## Screenshots
 

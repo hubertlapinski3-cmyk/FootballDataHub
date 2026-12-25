@@ -37,6 +37,10 @@ winresource = { version = "0.1", default-features = false }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit"] }
 
+# the system's own "open file" window, for the recording of a match
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = "0.15"
+
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
 jni-sys = "0.3"

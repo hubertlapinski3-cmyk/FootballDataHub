@@ -310,6 +310,31 @@ if pw.is_none() {
         hub_pages(&mut h, &o);
         return;
     }
+    // SHOT_CLIPS=<recording>: the Match clips card, before, with the moments found, and after cutting them
+    #[cfg(not(target_os = "android"))]
+    if let Ok(video) = std::env::var("SHOT_CLIPS") {
+        use hub_app::match_clips;
+        let e = h.app.lib.entries[sample].clone();
+        h.app.stack = vec![Screen::Home, Screen::Hub(sample)];
+        // tall enough to show the card without scrolling
+        h.size.y = 3000.0;
+        h.shot(&o("clips_1.png"), 0.0);
+        let form = match_clips::Form { match_id: e.s.id.clone(), path: video, ..Default::default() };
+        let (job, ctx, root) = (h.app.clips_job.clone(), h.ctx.clone(), h.app.root.clone());
+        let wait = || {
+            while job.lock().unwrap().running {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        };
+        match_clips::find(&mut job.lock().unwrap(), &job, &form, e.dir.join(hub_app::library::PACKET_FILE), &ctx);
+        wait();
+        h.app.clips_form = form;
+        h.shot(&o("clips_2.png"), 0.0);
+        match_clips::cut(&mut job.lock().unwrap(), &job, Default::default(), match_clips::out_dir(&root, &e.s.id), &ctx);
+        wait();
+        h.shot(&o("clips_3.png"), 0.0);
+        return;
+    }
     // SHOT_CREATOR=1: just the action creator
     if std::env::var("SHOT_CREATOR").is_ok() {
         creator_pages(&mut h, &o);

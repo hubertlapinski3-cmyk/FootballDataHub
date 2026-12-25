@@ -332,19 +332,25 @@ fn run(root: &Path, id: &str, dir: &Path, packet: Option<PathBuf>, format: Forma
     render(root, id, &props, format.composition(), format, state, ctx)
 }
 
+/// The packages of the video project, fetched by npm the first time; false when cancelled.
+pub(crate) fn install_tools(video: &Path, state: &Shared, ctx: &egui::Context) -> Result<bool, String> {
+    if video.join("node_modules").join("@remotion").is_dir() {
+        return Ok(true);
+    }
+    if !say(state, ctx, "Installing the video tools (first time only, a few minutes)", 0.0) {
+        return Ok(false);
+    }
+    let mut c = Command::new(node_tool("npm", std::env::consts::OS));
+    c.args(["ci", "--no-audit", "--no-fund"]).current_dir(video);
+    run_child(c, state, ctx, false)
+}
+
 /// Renders one composition of the video project with `props` into `<data>/videos`.
 fn render(root: &Path, id: &str, props: &Path, composition: &str, format: Format, state: &Shared, ctx: &egui::Context) -> Result<Option<PathBuf>, String> {
     let video = video_dir().ok_or("The video project is not next to the app.")?;
     let os = std::env::consts::OS;
-    if !video.join("node_modules").join("@remotion").is_dir() {
-        if !say(state, ctx, "Installing the video tools (first time only, a few minutes)", 0.0) {
-            return Ok(None);
-        }
-        let mut c = Command::new(node_tool("npm", os));
-        c.args(["ci", "--no-audit", "--no-fund"]).current_dir(&video);
-        if !run_child(c, state, ctx, false)? {
-            return Ok(None);
-        }
+    if !install_tools(&video, state, ctx)? {
+        return Ok(None);
     }
     let out = out_path(root, id, format);
     std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;

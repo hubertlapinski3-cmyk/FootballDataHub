@@ -277,6 +277,8 @@ impl App {
         {
             ui.add_space(12.0);
             self.recap_video_card(ui, e);
+            ui.add_space(12.0);
+            self.match_clips_card(ui, e);
         }
     }
 
@@ -337,6 +339,114 @@ impl App {
             } else if cta(ui, "Make recap video", true) {
                 let packet = self.hub_packet_path(&id);
                 recap_video::spawn(&self.root, &id, &e.dir, packet, fmt, &self.recap_job, &ctx);
+            }
+        });
+    }
+
+    /// Match clips: the person's own recording of this match, cut down to its big moments (`matchhub::clips`).
+    #[cfg(not(target_os = "android"))]
+    fn match_clips_card(&mut self, ui: &mut Ui, e: &Arc<library::Entry>) {
+        use crate::{match_clips, recap_video};
+        use matchhub::clips::{clock::Placed, cut::Frame};
+        let ctx = ui.ctx().clone();
+        let id = e.s.id.clone();
+        if self.clips_form.match_id != id {
+            self.clips_form = match_clips::Form { match_id: id.clone(), ..Default::default() };
+        }
+        // a recording dropped on the window
+        if let Some(p) = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| match_clips::is_video(p))) {
+            self.clips_form.path = p.display().to_string();
+        }
+        let job = self.clips_job.clone();
+        let mut g = job.lock().unwrap();
+        let mine = g.match_id == id;
+        let packet = Some(e.dir.join(library::PACKET_FILE)).filter(|p| p.exists()).or_else(|| self.hub_packet_path(&id));
+        card(false).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            eyebrow(ui, "MATCH CLIPS");
+            ui.label(RichText::new("Your own recording of this match, cut down to its goals, big chances, saves and cards. The moments come from the match data, the match clock on the picture says where they are in the file. Clips are 8 to 15 seconds with a title, ready for TikTok, Reels and Shorts. Use footage you have the rights to.").font(body(12.0)).color(sub()));
+            if g.running {
+                let what = if mine { g.line.clone() } else { "Another match is being cut.".into() };
+                ui.add(egui::ProgressBar::new(g.frac).animate(g.frac == 0.0).desired_height(6.0).fill(accent()));
+                ui.label(RichText::new(what).font(body(12.0)).color(sub()));
+                if mine && ghost(ui, "Cancel", false) {
+                    g.cancel = true;
+                }
+                return;
+            }
+            let form = &mut self.clips_form;
+            ui.add_space(4.0);
+            ui.add(egui::TextEdit::singleline(&mut form.path).hint_text("Path of the recording, or drop the file here").font(body(14.0)).margin(egui::Margin::symmetric(14, 12)).desired_width(f32::INFINITY));
+            ui.horizontal_wrapped(|ui| {
+                if match_clips::CAN_PICK && ghost(ui, "Choose file", false) {
+                    if let Some(p) = match_clips::pick() {
+                        form.path = p.display().to_string();
+                    }
+                }
+                if cta(ui, "Find the moments", packet.is_some() && !form.path.trim().is_empty()) {
+                    match_clips::find(&mut g, &job, form, packet.clone().unwrap_or_default(), &ctx);
+                }
+            });
+            if packet.is_none() {
+                ui.label(RichText::new("The events of this match are not on this computer: open it from the match list to fetch them.").font(body(12.0)).color(sub()));
+            }
+            if mine {
+                if let Some(err) = &g.error {
+                    ui.label(RichText::new(err.chars().take(300).collect::<String>()).font(body(12.0)).color(RATING_LOW));
+                }
+            }
+            if mine && g.ask_kick_offs || !form.kick_offs.is_empty() {
+                ui.label(RichText::new("Kick-off of each half in the file, for a recording without a clock").font(body(12.0)).color(sub()));
+                ui.add(egui::TextEdit::singleline(&mut form.kick_offs).hint_text("12:30, 1:14:05").font(body(14.0)).margin(egui::Margin::symmetric(14, 12)).desired_width(260.0));
+            }
+            if !mine {
+                return;
+            }
+            let Some(found) = g.found.clone() else { return };
+            ui.add_space(6.0);
+            for (i, s) in found.spots.iter().enumerate() {
+                let place = match (s.at, s.placed) {
+                    (Some(t), how) => format!("at {}{}", match_clips::time(t), if how == Some(Placed::Estimated) { ", estimated" } else { "" }),
+                    _ => "not in this file".into(),
+                };
+                let line = format!("{}  {}\n{:.1}/10, {}, {:.0} s, {place}", s.m.minute, s.m.title[0], s.m.mark, s.m.why, s.m.length());
+                let mut on = g.ticks[i] && s.at.is_some();
+                if switch(ui, &mut on, &line) && s.at.is_some() {
+                    g.ticks[i] = on;
+                }
+            }
+            if !found.left_out.is_empty() {
+                ui.label(RichText::new(format!("Left out: {}.", found.left_out.join(", "))).font(body(12.0)).color(sub()));
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (f, label) in [(Frame::Vertical, "9:16"), (Frame::Close, "9:16 close"), (Frame::Wide, "16:9")] {
+                    if chip(ui, label, form.frame == f, false) {
+                        form.frame = f;
+                    }
+                }
+            });
+            let n = g.ticks.iter().zip(&found.spots).filter(|(t, s)| **t && s.at.is_some()).count();
+            if cta(ui, &format!("Cut {n} {}", if n == 1 { "clip" } else { "clips" }), n > 0) {
+                match_clips::cut(&mut g, &job, form.frame, match_clips::out_dir(&self.root, &id), &ctx);
+            }
+            if let Some(d) = g.done.clone() {
+                ui.label(RichText::new(format!("{} clips saved in {}", d.clips.len(), d.dir.display())).font(semi(12.0)).color(fg()));
+                for c in d.clips.iter().filter(|c| !c.problems.is_empty()) {
+                    ui.label(RichText::new(format!("{}: {}", c.title, c.problems.join(", "))).font(body(12.0)).color(RATING_LOW));
+                }
+                ui.label(RichText::new("Size, length, picture and loudness of every file are checked. Listen to each clip before you post it.").font(body(12.0)).color(sub()));
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(r) = &d.reel {
+                        if ghost(ui, "Play all in one", false) {
+                            recap_video::play(r);
+                        }
+                    }
+                    if let Some(c) = d.clips.first() {
+                        if ghost(ui, "Show in folder", false) {
+                            crate::screens::reveal_in_file_manager(&c.file);
+                        }
+                    }
+                });
             }
         });
     }

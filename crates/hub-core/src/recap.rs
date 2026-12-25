@@ -307,9 +307,9 @@ pub struct KeyAction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score_after: Option<[u32; 2]>,
     #[serde(skip)]
-    idx: usize,
+    pub(crate) idx: usize,
     #[serde(skip)]
-    poss: u32,
+    pub(crate) poss: u32,
 }
 
 fn val(a: &Analysis, i: usize) -> f64 {
@@ -347,9 +347,8 @@ fn pressure(m: &Match, qi: usize, side: Side) -> Vec<usize> {
     out
 }
 
-/// Every goal (own goals too, for the team they count for), then the highest-value
-/// big chances, saves and defensive actions, one per possession, both halves kept where possible.
-pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
+/// Every goal in order, own goals too, for the team they count for.
+pub(crate) fn goal_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
     let ev = &m.events;
     let mut score = [0u32; 2];
     let mut out: Vec<KeyAction> = vec![];
@@ -386,7 +385,12 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
             poss: e.possession,
         });
     }
-    let goals = out.len();
+    out
+}
+
+/// Big chances, saves and defensive actions worth showing, best first, each with its weight.
+pub(crate) fn candidates(m: &Match, a: &Analysis) -> Vec<(f64, KeyAction)> {
+    let ev = &m.events;
     let mut cand: Vec<(f64, KeyAction)> = vec![];
     for (qi, e) in ev.iter().enumerate() {
         if e.period > 4 {
@@ -429,6 +433,16 @@ pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
         }
     }
     cand.sort_by(|a, b| b.0.total_cmp(&a.0));
+    cand
+}
+
+/// Every goal, then the highest-value big chances, saves and defensive actions, one per possession,
+/// both halves kept where possible.
+pub fn key_actions(m: &Match, a: &Analysis) -> Vec<KeyAction> {
+    let ev = &m.events;
+    let mut out = goal_actions(m, a);
+    let goals = out.len();
+    let cand = candidates(m, a);
     let mut used: HashSet<u32> = out.iter().map(|k| k.poss).collect();
     let room = MAX_KEY_ACTIONS.saturating_sub(goals);
     let mut picked: Vec<KeyAction> = vec![];

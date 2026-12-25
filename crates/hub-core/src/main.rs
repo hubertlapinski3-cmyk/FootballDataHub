@@ -115,6 +115,32 @@ enum Cmd {
         #[arg(long)]
         write: Option<PathBuf>,
     },
+    /// Cut the important moments of a match out of a recording of the whole game
+    Clips {
+        /// the match packet (packet.json.gz) with the events
+        #[arg(long)]
+        packet: PathBuf,
+        /// the recording: mp4, mkv, mov or ts
+        #[arg(long)]
+        video: PathBuf,
+        #[arg(long, default_value = "clips")]
+        out: PathBuf,
+        /// vertical, close or wide
+        #[arg(long, default_value = "vertical")]
+        frame: String,
+        /// when each half kicks off in the file, e.g. "12:30, 1:14:05"; read from the clock on the picture when left out
+        #[arg(long)]
+        kick_offs: Option<String>,
+        /// print the list and stop
+        #[arg(long)]
+        list: bool,
+        /// numbers of the list to cut, e.g. 1,3,4; the ticked ones when left out
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<usize>,
+        /// the video/ folder, for the ffmpeg of the recap videos
+        #[arg(long)]
+        video_dir: Option<PathBuf>,
+    },
     /// Fill the competition store from every StatsBomb match of a season
     Season {
         #[arg(long)]
@@ -246,6 +272,44 @@ fn main() -> Result<()> {
                 m.holdout = Some(e);
                 std::fs::write(&p, serde_json::to_string(&m)?)?;
                 eprintln!("wrote {}", p.display());
+            }
+        }
+        Cmd::Clips { packet, video, out, frame, kick_offs, list, only, video_dir } => {
+            use clips::cut;
+            let frame = match frame.as_str() {
+                "vertical" => cut::Frame::Vertical,
+                "close" => cut::Frame::Close,
+                "wide" => cut::Frame::Wide,
+                x => anyhow::bail!("unknown frame {x}: vertical, close or wide"),
+            };
+            let (m, found) = clips::from_packet(&packet)?;
+            let t = cut::Tools::find(video_dir.as_deref()).ok_or_else(|| anyhow::anyhow!("ffmpeg and ffprobe are not on PATH"))?;
+            let p = t.probe(&video)?;
+            let say = |s: &str, f: f32| {
+                eprint!("\r[{:>3.0}%] {s:<70}", f * 100.0);
+                true
+            };
+            let sync = match kick_offs {
+                Some(k) => clips::clock::MatchClock::from_kick_offs(&cut::parse_times(&k)?),
+                None => cut::sync(&t, &video, &p, &say)?.ok_or_else(|| anyhow::anyhow!("no match clock could be read on the picture: pass --kick-offs"))?,
+            };
+            eprintln!();
+            let spots = cut::place(&found, &sync, &p);
+            for (i, s) in spots.iter().enumerate() {
+                let at = s.at.map_or("not in the file".to_string(), |t| format!("{}:{:02}:{:04.1}", t as u32 / 3600, t as u32 / 60 % 60, t % 60.0));
+                println!("{} {:>2}. {:>4.1}/10 {:>6} {at:>15}  {} ({})", if s.m.pick { "*" } else { " " }, i + 1, s.m.mark, s.m.minute, s.m.title[0], s.m.why);
+            }
+            for l in &found.left_out {
+                println!("left out: {l}");
+            }
+            if list {
+                return Ok(());
+            }
+            let chosen: Vec<cut::Spot> = spots.into_iter().enumerate().filter(|(i, s)| if only.is_empty() { s.m.pick } else { only.contains(&(i + 1)) }).map(|x| x.1).collect();
+            let r = cut::cut(&t, &video, &p, &m, &chosen, frame, &out, &say)?;
+            eprintln!();
+            for c in &r.clips {
+                println!("{} {:.1}s {}", c.file.display(), c.secs, if c.problems.is_empty() { "ok".into() } else { c.problems.join("; ") });
             }
         }
         Cmd::Season { sb_root, competition, season, store } => {

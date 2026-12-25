@@ -6,6 +6,7 @@ pub mod android_bridge;
 pub mod crest_fetch;
 pub mod portrait_fetch;
 pub mod recap_video;
+pub mod match_clips;
 pub mod data;
 pub mod history_fetch;
 mod figure3d;
@@ -231,6 +232,9 @@ pub struct App {
     portraits_for: Option<String>,
     /// the match recap video render (desktop)
     pub recap_job: recap_video::Shared,
+    /// cutting the big moments out of a recording of the match (desktop)
+    pub clips_job: match_clips::Shared,
+    pub clips_form: match_clips::Form,
     pub history_job: history_fetch::Shared,
     pub bvb: Option<((data::Stamp, String, usize), std::sync::Arc<screens::BvbData>)>,
     pub fantasy: screens::FantasyUi,
@@ -356,6 +360,8 @@ impl App {
             auto_crests: false,
             crests_for: None,
             recap_job: Default::default(),
+            clips_job: Default::default(),
+            clips_form: Default::default(),
             history_job: Default::default(),
             bvb: None,
             fantasy: Default::default(),
