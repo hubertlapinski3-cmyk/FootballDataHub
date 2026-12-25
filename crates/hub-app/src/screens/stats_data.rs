@@ -509,7 +509,7 @@ impl Maker<'_> {
             key: "set_pieces",
             name: "Set pieces",
             section: 0,
-            about: "Shots by how the move began.".into(),
+            about: "Shots by what started the spell on the ball. After a corner won in a running attack, the shot counts as open play here; the panel counts every shot within 10 seconds of a corner.".into(),
             boards: &[("04_set_pieces", "Set pieces")],
             parts: vec![],
             single: false,
@@ -939,7 +939,7 @@ impl Maker<'_> {
             key: "pressing",
             name: "Pressing (PPDA)",
             section: 2,
-            about: "Passes the opponent was allowed per defensive action, every 15 minutes. Higher on the board is harder pressing.".into(),
+            about: "Passes the opponent was allowed per defensive action, every 15 minutes. Higher on the board is harder pressing; 30 stands for 30 or more.".into(),
             boards: &[("14_ppda_timeline", "PPDA timeline")],
             parts: vec![],
             single: false,
@@ -1142,7 +1142,7 @@ impl Maker<'_> {
         };
         [
             make("season_territory", "Season: territory", "This match among all stored matches of the competition. One point is one team in one match.", &[("29_context_territory", "Territory and chances")], "Field tilt, %", "xG", &|r| Some([r.field_tilt as f32 * 100.0, r.xg as f32])),
-            make("season_pressing", "Season: pressing", "This match among all stored matches of the competition. Further left is harder pressing, higher up is more open to breaks.", &[("30_context_pressing", "Pressing and danger")], "PPDA", "Losses that led to a shot against, %", &|r| Some([r.ppda?.min(32.0) as f32, r.dangerous_counter_pct as f32])),
+            make("season_pressing", "Season: pressing", "This match among all stored matches of the competition. Further left is harder pressing, higher up is more open to breaks.", &[("30_context_pressing", "Pressing and danger")], "PPDA", "Balls lost up the pitch that led to a shot against, %", &|r| Some([r.ppda?.min(32.0) as f32, r.dangerous_counter_pct as f32])),
         ]
         .into_iter()
         .flatten()

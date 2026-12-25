@@ -220,6 +220,49 @@ fn plate(ui: &Ui, p: &egui::Painter, c: Pos2, text: &str, size: f32, max_w: f32)
     p.galley(r.center() - g.size() / 2.0, g, TEXT_PRIMARY);
 }
 
+/// Moves discs that lie on each other apart until each can be read, as little as that takes.
+fn spread(at: &mut [(Pos2, f32)], keep: f32) {
+    for _ in 0..40 {
+        let mut moved = false;
+        for i in 0..at.len() {
+            for j in i + 1..at.len() {
+                let d = at[j].0 - at[i].0;
+                let want = (at[i].1 + at[j].1) * keep;
+                if d.length() < want - 0.1 {
+                    // two on the very same spot part sideways, each pair its own way
+                    let u = if d.length() < 0.01 { Vec2::angled(i as f32 * 2.4 + j as f32) } else { d.normalized() };
+                    let push = u * (want - d.length()) / 2.0;
+                    at[i].0 -= push;
+                    at[j].0 += push;
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+}
+
+/// Names of discs, each under its own, or above or beside it when something lies there. `must`: how many are
+/// written even where there is no free place.
+fn names(ui: &Ui, p: &egui::Painter, discs: &[(Pos2, f32)], labels: &[(usize, String)], size: f32, must: usize) {
+    let mut taken: Vec<Rect> = vec![];
+    for (n, (i, text)) in labels.iter().enumerate() {
+        let (c, r) = discs[*i];
+        let s = one_line(ui, text, semi(size), TEXT_PRIMARY, 160.0).size() + Vec2::new(10.0, 3.0);
+        let (dx, dy) = (r + s.x / 2.0 + 3.0, r + s.y / 2.0 + 2.0);
+        let spots = [Vec2::new(0.0, dy), Vec2::new(0.0, -dy), Vec2::new(dx, 0.0), Vec2::new(-dx, 0.0), Vec2::new(dx * 0.7, dy), Vec2::new(-dx * 0.7, dy), Vec2::new(dx * 0.7, -dy), Vec2::new(-dx * 0.7, -dy)];
+        let clear = |o: &Vec2| {
+            let q = Rect::from_center_size(c + *o, s);
+            !taken.iter().any(|t| t.intersects(q)) && !discs.iter().enumerate().any(|(j, d)| j != *i && q.distance_to_pos(d.0) < d.1 * 0.8)
+        };
+        let Some(o) = spots.iter().find(|o| clear(o)).or(if n < must { Some(&spots[0]) } else { None }) else { continue };
+        plate(ui, p, c + *o, text, size, 160.0);
+        taken.push(Rect::from_center_size(c + *o, s));
+    }
+}
+
 /// A player as a puck of the tactics board.
 fn man(p: &egui::Painter, c: Pos2, r: f32, col: Color32, n: u32, lit: bool) {
     p.circle_filled(c + Vec2::new(r * 0.16, r * 0.24), r * 1.06, alpha(BG_BASE, 120));
@@ -460,7 +503,7 @@ impl App {
                 creator::chalk(&p, &map);
                 draw_men(ui, &p, &map, d, men, now, over)
             }
-            Body::Lines { series, unit, down, decimals } => draw_lines(ui, &p, inner, e, d, series, unit, *down, *decimals, now, over),
+            Body::Lines { series, unit, down, decimals } => draw_lines(&p, inner, e, d, series, unit, *down, *decimals, now, over),
             Body::Bars { rows, shared } => {
                 draw_bars(ui, &p, inner, e, rows, *shared, now);
                 None
@@ -488,16 +531,10 @@ impl App {
             let k = c.side.unwrap_or((c.v < 0.0) as usize);
             p.rect_filled(area(&c.at).shrink(1.0), 3.0, alpha(team_col(k), (c.v.abs() * 205.0) as u8 + 12));
         }
-        for (k, a, name) in f.zones.iter().filter(|z| now.side(z.0)) {
+        for (_, a, _) in f.zones.iter().filter(|z| now.side(z.0)) {
             let q = area(a);
             p.rect_filled(q, 0.0, alpha(BOARD_CHALK, 22));
             p.rect_stroke(q, 0.0, Stroke::new(1.0, alpha(BOARD_CHALK, 70)), egui::StrokeKind::Inside);
-            if map.k > 6.0 {
-                let y = if (*k == 0) == name.starts_with("Right") { q.bottom() + 9.0 } else { q.top() - 9.0 };
-                if !name.starts_with("Zone") {
-                    p.text(egui::pos2(q.center().x, y), Align2::CENTER_CENTER, *name, semi(10.5), alpha(BOARD_CHALK, 210));
-                }
-            }
         }
         creator::chalk(p, map);
         for c in f.cells.iter().filter(|c| !c.text.is_empty() && c.side.is_none_or(|k| now.side(k))) {
@@ -513,7 +550,11 @@ impl App {
             }
         }
         let on = |x: &Mark| !s.off.contains(&(v.key, f.layers[x.layer].name));
-        let shown: Vec<&Mark> = f.marks.iter().filter(|x| now.mark(x) && on(x)).collect();
+        // numbered touches close to each other move apart, so every number can be read
+        let mut numbers: Vec<(Pos2, f32)> = f.marks.iter().filter(|x| now.mark(x) && !x.label.is_empty()).map(|x| (map.to(x.from), (x.r * map.k).max(3.6))).collect();
+        spread(&mut numbers, 1.0);
+        let moved: Vec<Mark> = f.marks.iter().filter(|x| now.mark(x) && !x.label.is_empty()).zip(numbers).map(|(x, q)| Mark { from: map.from(q.0), ..x.clone() }).collect();
+        let shown: Vec<&Mark> = f.marks.iter().filter(|x| now.mark(x) && x.label.is_empty()).chain(&moved).filter(|x| on(x)).collect();
         let near = nearest(&f.layers, &shown, map, now, over);
         let shade = shown.len() < 260;
         // the ones left out go under, chalk goes on top
@@ -523,6 +564,11 @@ impl App {
                     draw_mark(p, map, &f.layers[x.layer], x, shade, dim, false);
                 }
             }
+        }
+        for (k, a, name) in f.zones.iter().filter(|z| now.side(z.0) && map.k > 6.0 && !z.2.starts_with("Zone")) {
+            let q = area(a);
+            let y = if (*k == 0) == name.starts_with("Right") { q.bottom() + 11.0 } else { q.top() - 11.0 };
+            plate(ui, p, egui::pos2(q.center().x, y), name, 10.5, 160.0);
         }
         if shown.is_empty() && f.cells.is_empty() {
             plate(ui, p, map.to([52.5, 34.0]), if f.marks.iter().any(|x| now.mark(x)) { "Everything is switched off" } else { "Nothing in this part of the match" }, 14.0, 400.0);
@@ -823,15 +869,18 @@ fn draw_network(ui: &Ui, p: &egui::Painter, map: &Map, d: &StatsData, touches: &
     for (_, _, a, b) in passes.iter().filter(|x| now.side(x.0) && now.time(x.1)) {
         *pairs.entry((*a.min(b), *a.max(b))).or_default() += 1;
     }
-    let pos = |id: u64| at.get(&id).map(|v| map.to([v.0 / v.2, v.1 / v.2]));
+    let max = at.values().map(|v| v.2).fold(1.0, f32::max);
+    // the order must not change from frame to frame
+    let mut ids: Vec<u64> = at.keys().copied().collect();
+    ids.sort_by_key(|id| (at[id].2 as u32, *id));
+    let mut discs: Vec<(Pos2, f32)> = ids.iter().map(|id| (map.to([at[id].0 / at[id].2, at[id].1 / at[id].2]), ((1.5 + 0.9 * (at[id].2 / max).sqrt()) * map.k).max(8.0))).collect();
+    spread(&mut discs, 0.95);
+    let pos = |id: u64| ids.iter().position(|x| *x == id).map(|i| discs[i].0);
     let name = |id: u64| d.people.get(&id).map_or("", |x| x.name.as_str());
     let most = pairs.values().copied().max().unwrap_or(1) as f32;
     let mut links: Vec<_> = pairs.into_iter().filter(|x| x.1 >= 2).filter_map(|((a, b), n)| Some((a, b, n, pos(a)?, pos(b)?))).collect();
     links.sort_by_key(|x| (x.2, x.0, x.1));
-    let max = at.values().map(|v| v.2).fold(1.0, f32::max);
-    // the order must not change from frame to frame
-    let mut men: Vec<(u64, Pos2, f32)> = at.iter().filter_map(|(id, v)| Some((*id, pos(*id)?, (1.5 + 0.9 * (v.2 / max).sqrt()) * map.k))).collect();
-    men.sort_by_key(|x| (at[&x.0].2 as u32, x.0));
+    let men: Vec<(u64, Pos2, f32)> = ids.iter().zip(&discs).map(|(id, d)| (*id, d.0, d.1)).collect();
     let hit = over.and_then(|q| men.iter().rev().find(|x| x.1.distance(q) < x.2.max(9.0) + 2.0)).copied();
     let link = over.filter(|_| hit.is_none()).and_then(|q| links.iter().map(|x| (x, seg_dist(q, x.3, x.4))).filter(|x| x.1 < 6.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| *x.0));
     for x in &links {
@@ -849,9 +898,8 @@ fn draw_network(ui: &Ui, p: &egui::Painter, map: &Map, d: &StatsData, touches: &
         man(p, *c, r.max(8.0), team_col(side), shirt, now.who == Some(*id) || hit.is_some_and(|h| h.0 == *id));
     }
     if map.k > 5.0 {
-        for (id, c, r) in &men {
-            plate(ui, p, *c + Vec2::new(0.0, r.max(8.0) + 9.0), name(*id), 10.5, 110.0);
-        }
+        let labels: Vec<(usize, String)> = ids.iter().enumerate().rev().map(|(i, id)| (i, name(*id).to_string())).collect();
+        names(ui, p, &discs, &labels, 10.5, labels.len());
     }
     if let Some((id, c, _)) = hit {
         let n: usize = links.iter().filter(|x| x.0 == id || x.1 == id).map(|x| x.2).sum();
@@ -864,22 +912,19 @@ fn draw_men(ui: &Ui, p: &egui::Painter, map: &Map, d: &StatsData, men: &[Man], n
     let mut on: Vec<(&Man, Pos2, f32)> = men.iter().filter(|x| now.side(x.side)).map(|x| (x, map.to(x.at), ((1.0 + 2.2 * x.size) * map.k).max(6.0))).collect();
     // small ones on top, so none is lost under a big one
     on.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let mut discs: Vec<(Pos2, f32)> = on.iter().map(|x| (x.1, x.2)).collect();
+    spread(&mut discs, 0.95);
+    for (x, d) in on.iter_mut().zip(&discs) {
+        x.1 = d.0;
+    }
     let hit = over.and_then(|q| on.iter().rev().find(|x| x.1.distance(q) < x.2 + 2.0)).copied();
     for (x, c, r) in &on {
         let lit = hit.is_some_and(|h| h.0.id == x.id) || now.who == Some(x.id);
         man(p, *c, *r, team_col(x.side), if *r > 9.0 { d.people.get(&x.id).map_or(0, |x| x.shirt) } else { 0 }, lit);
     }
     // the best keep their name, as long as the plates do not lie on each other
-    let mut taken: Vec<Rect> = vec![];
-    for (x, c, r) in on.iter().take(if map.k > 5.0 { 14 } else { 5 }) {
-        let c = *c + Vec2::new(0.0, r + 10.0);
-        let text = format!("{} {}", d.people.get(&x.id).map_or("", |x| x.name.as_str()), x.text);
-        let q = Rect::from_center_size(c, Vec2::new(text.chars().count() as f32 * 6.2 + 8.0, 17.0));
-        if !taken.iter().any(|t| t.intersects(q)) {
-            plate(ui, p, c, &text, 10.5, 150.0);
-            taken.push(q);
-        }
-    }
+    let labels: Vec<(usize, String)> = on.iter().take(if map.k > 5.0 { 16 } else { 5 }).enumerate().map(|(i, x)| (i, format!("{} {}", d.people.get(&x.0.id).map_or("", |x| x.name.as_str()), x.0.text))).collect();
+    names(ui, p, &discs, &labels, 10.5, 0);
     hit.map(|(x, c, _)| (c, x.tip.clone(), Some(x.id)))
 }
 
@@ -893,7 +938,7 @@ fn text_size(inner: Rect) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_lines(ui: &Ui, p: &egui::Painter, inner: Rect, e: &library::Entry, d: &StatsData, series: &[Series], unit: &str, down: bool, decimals: usize, now: &Now, over: Option<Pos2>) -> Tip {
+fn draw_lines(p: &egui::Painter, inner: Rect, e: &library::Entry, d: &StatsData, series: &[Series], unit: &str, down: bool, decimals: usize, now: &Now, over: Option<Pos2>) -> Tip {
     let r = plot(inner);
     let f = text_size(inner);
     let grid = Stroke::new(1.0, alpha(BOARD_CHALK, 36));
@@ -1006,19 +1051,32 @@ fn draw_lines(ui: &Ui, p: &egui::Painter, inner: Rect, e: &library::Entry, d: &S
     }
     // names at the right end, pushed apart where the lines meet
     ends.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let gap = f * 2.5;
+    // a long club name takes two lines
+    let room = inner.right() - r.right() - 12.0;
+    let longest = ends.iter().map(|x| x.1.split(' ').count()).max().unwrap_or(1);
+    let gap = f * if longest > 2 { 3.6 } else { 2.5 };
     for i in 1..ends.len() {
         ends[i].0 = ends[i].0.max(ends[i - 1].0 + gap);
     }
-    let over_by = (ends.last().map_or(0.0, |x| x.0) - r.bottom()).max(0.0);
+    // back up from the lower edge, moving only those that need it
+    let mut low = r.bottom();
+    for x in ends.iter_mut().rev() {
+        x.0 = x.0.min(low);
+        low = x.0 - gap;
+    }
+    if let Some(x) = ends.first_mut() {
+        x.0 = x.0.max(r.top());
+    }
     for (at, name, col) in ends {
         let (n, v) = name.rsplit_once(' ').filter(|_| !wave).unwrap_or((&name, ""));
-        let room = inner.right() - r.right() - 12.0;
-        let g = one_line(ui, n, semi(f * 0.9), col, room);
+        let widest = n.split(' ').map(|w| p.layout_no_wrap(w.into(), semi(f * 0.9), col).size().x).fold(1.0, f32::max);
+        let g = p.layout(n.into(), semi(f * 0.9 * (room / widest).min(1.0)), col, room);
         let gh = g.size().y;
-        p.galley(egui::pos2(r.right() + 8.0, at - over_by - if v.is_empty() { gh / 2.0 } else { gh }), g, col);
+        p.galley(egui::pos2(r.right() + 8.0, at - if v.is_empty() { gh / 2.0 } else { gh }), g, col);
         if !v.is_empty() {
-            p.text(egui::pos2(r.right() + 8.0, at - over_by), Align2::LEFT_TOP, v, bold(f * 1.1), col);
+            // the scale of pressing ends at 30
+            let v = if down && v == "30" { "30+" } else { v };
+            p.text(egui::pos2(r.right() + 8.0, at), Align2::LEFT_TOP, v, bold(f * 1.1), col);
         }
     }
     // the values under the pointer
@@ -1150,7 +1208,9 @@ fn draw_scatter(ui: &Ui, p: &egui::Painter, inner: Rect, pts: &[Point], xl: &str
         let c = at(q.at);
         let d = rad(q) + 3.0;
         let spots = [Vec2::new(-g.size().x / 2.0, -d - g.size().y), Vec2::new(-g.size().x / 2.0, d), Vec2::new(d, -g.size().y / 2.0), Vec2::new(-d - g.size().x, -g.size().y / 2.0)];
-        let fit = spots.into_iter().map(|o| Rect::from_min_size(c + o, g.size())).find(|t| r.expand2(Vec2::new(16.0, 0.0)).intersect(Rect::everything_right_of(r.left())).contains_rect(*t) && !taken.iter().any(|x| x.intersects(*t)));
+        // a crowd on one spot: the names stand on top of each other above it
+        let above = (1..5).map(|n| Vec2::new(-g.size().x / 2.0, -d - g.size().y * (n as f32 + 1.0)));
+        let fit = spots.into_iter().chain(above).map(|o| Rect::from_min_size(c + o, g.size())).find(|t| r.expand2(Vec2::new(16.0, 0.0)).intersect(Rect::everything_right_of(r.left())).contains_rect(*t) && !taken.iter().any(|x| x.intersects(*t)));
         if let Some(t) = fit {
             p.galley(t.min, g, TEXT_PRIMARY);
             taken.push(t);
@@ -1170,7 +1230,7 @@ fn draw_mouths(ui: &Ui, p: &egui::Painter, inner: Rect, k: f32, s: &StatsUi, v: 
         let f = text_size(inner) * 1.1;
         let line_y = q.bottom() - f * 1.2;
         // a goal is three times as wide as it is high; shots past it need room too
-        let gw = ((line_y - q.top() - f * 2.4) / 1.55 * 3.0).min(q.width() / 1.75);
+        let gw = ((line_y - q.top() - f * 2.4) / 1.8 * 3.0).min(q.width() / 1.75);
         let gh = gw / 3.0;
         let g = Rect::from_min_max(egui::pos2(q.center().x - gw / 2.0, line_y - gh), egui::pos2(q.center().x + gw / 2.0, line_y));
         p.rect_filled(Rect::from_min_max(egui::pos2(q.left(), line_y), egui::pos2(q.right(), line_y + 3.0)), 0.0, mix(BOARD_FELT, BOARD_CHALK, 70));
@@ -1183,11 +1243,7 @@ fn draw_mouths(ui: &Ui, p: &egui::Painter, inner: Rect, k: f32, s: &StatsUi, v: 
             p.line_segment([egui::pos2(g.left(), y), egui::pos2(g.right(), y)], Stroke::new(0.8, alpha(BOARD_CHALK, 44)));
         }
         p.add(Shape::line(vec![g.left_bottom(), g.left_top(), g.right_top(), g.right_bottom()], Stroke::new((0.6 * k).max(3.0), BOARD_CHALK)));
-        let name = &keepers[1 - side];
-        p.circle_filled(egui::pos2(q.left() + 5.0, q.top() + f), 4.5, team_col(1 - side));
-        let t = one_line(ui, &format!("{} in goal", if name.is_empty() { "Goalkeeper" } else { name }), semi(f), TEXT_PRIMARY, q.width() - 20.0);
-        p.galley(egui::pos2(q.left() + 16.0, q.top() + f - t.size().y / 2.0), t, TEXT_PRIMARY);
-        let at = |m: &Mark| egui::pos2(g.center().x - m.from[0] * gw / 2.0, g.bottom() - m.from[1] * gh);
+        let at = |m: &Mark| egui::pos2(g.center().x - m.from[0] * gw / 2.0, (g.bottom() - m.from[1] * gh).max(q.top() + f * 2.4));
         let shown: Vec<&Mark> = marks.iter().filter(|x| x.side == *side && now.time(x.min) && !s.off.contains(&(v.key, layers[x.layer].name))).collect();
         let rad = |m: &Mark| (m.r * k).max(5.0);
         let mine = |m: &Mark| now.who.is_none_or(|w| m.who == Some(w));
@@ -1202,6 +1258,10 @@ fn draw_mouths(ui: &Ui, p: &egui::Painter, inner: Rect, k: f32, s: &StatsUi, v: 
                 tip = Some((at(m), m.tip.clone(), m.who));
             }
         }
+        let name = &keepers[1 - side];
+        p.circle_filled(egui::pos2(q.left() + 5.0, q.top() + f), 4.5, team_col(1 - side));
+        let t = one_line(ui, &format!("{} in goal", if name.is_empty() { "Goalkeeper" } else { name }), semi(f), TEXT_PRIMARY, q.width() - 20.0);
+        p.galley(egui::pos2(q.left() + 16.0, q.top() + f - t.size().y / 2.0), t, TEXT_PRIMARY);
     }
     tip
 }

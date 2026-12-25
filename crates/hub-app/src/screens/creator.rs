@@ -292,7 +292,7 @@ impl Map {
         let o = RUNOFF + FRAME;
         egui::pos2(self.r.left() + (p[0] + o) * self.k, self.r.bottom() - (p[1] + o) * self.k)
     }
-    fn from(&self, q: Pos2) -> P2 {
+    pub(super) fn from(&self, q: Pos2) -> P2 {
         let o = RUNOFF + FRAME;
         [(q.x - self.r.left()) / self.k - o, (self.r.bottom() - q.y) / self.k - o]
     }

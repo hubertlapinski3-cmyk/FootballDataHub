@@ -215,7 +215,8 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
   the half and the page, the time line below plays the match. Colour is the team; the shape and the line say what
   happened (star: goal); BOARD_CHALK marks what led to something, a faint line what did not. Dark and green
   shirts are lifted (`on_felt`) so they do not sink into the grass. Charts stand on the same felt, darkened.
-  Export opens the board of the report behind the view.
+  Discs that would cover each other are moved apart just enough to read (`spread`), names look for a free place
+  (`names`). Export opens the board of the report behind the view.
 - One colour per side on every match screen: `style::set_sides` takes the shirts of `App::kits` (club colours,
   the away side changes when they clash), `style::side_col(side)` is the only way charts of a match get a colour.
 - Action creator (`screens/creator.rs`): BOARD_* tokens for felt (#2B7340, #246338), chalk (#F4F0E4) and the wooden frame (#4A2A16, #7A4824). Passes are lime lines, dribbles wavy SERIES_D, runs dashed TEXT_PRIMARY, shots thick SERIES_B, with the same colours on the time line.
