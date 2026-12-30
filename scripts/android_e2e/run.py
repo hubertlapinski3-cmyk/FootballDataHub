@@ -104,8 +104,13 @@ start()
 shot("2_home")
 
 
+def said():
+    """What the app wrote to the system log."""
+    return [l[:300] for l in adb("logcat", "-d", "-s", "datahub").splitlines() if " datahub" in l]
+
+
 def running():
-    return "keep_screen_on" in adb("shell", "dumpsys", "window", check=False).lower() if LIVE else asked("/Fixtures")
+    return any("fetch: " in l for l in said()) if LIVE else asked("/Fixtures")
 
 
 # the button stands under the chips; from below upwards, starting above the match tickets, nothing else is hit
@@ -115,10 +120,11 @@ for y in range(640, 500, -16):
     if running():
         break
 if LIVE:
+    assert running(), "the button was not hit: nothing was asked of the real site"
     for i in range(12):
         time.sleep(15)
         shot(f"live_{i:02}")
-    print("the app says:", *[l[:300] for l in adb("logcat", "-d").splitlines() if " datahub" in l][-60:], sep="\n  ")
+    print("the app says:", *said()[-60:], sep="\n  ")
     print("matches fetched from the real site:", catalog())
     (OUT / "logcat_live.txt").write_text(adb("logcat", "-d"))
     raise SystemExit(0)
@@ -165,4 +171,5 @@ adb("shell", "input", "swipe", "540", "2000", "540", "400")
 time.sleep(3)
 shot("9_launcher_icon")
 (OUT / "logcat.txt").write_text(adb("logcat", "-d"))
+print("the app says:", *said()[-12:], sep="\n  ")
 print("all steps passed")
