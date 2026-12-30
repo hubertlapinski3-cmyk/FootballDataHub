@@ -32,7 +32,9 @@ def shot(name):
 
 
 def tap(x, y):
-    adb("shell", "input", "tap", str(int(x * PPP)), str(int(y * PPP)))
+    # as long as a finger: "input tap" lets go within the same frame of a slow emulator
+    at = [str(int(x * PPP)), str(int(y * PPP))]
+    adb("shell", "input", "swipe", *at, *at, "150")
 
 
 def start():
@@ -106,8 +108,8 @@ def running():
     return "keep_screen_on" in adb("shell", "dumpsys", "window", check=False).lower() if LIVE else asked("/Fixtures")
 
 
-# the button stands under the chips; from below upwards nothing else is hit
-for y in range(700, 500, -16):
+# the button stands under the chips; from below upwards, starting above the match tickets, nothing else is hit
+for y in range(640, 500, -16):
     tap(110, y)
     time.sleep(1.5)
     if running():
@@ -116,6 +118,7 @@ if LIVE:
     for i in range(12):
         time.sleep(15)
         shot(f"live_{i:02}")
+    print("the app says:", *[l[:300] for l in adb("logcat", "-d").splitlines() if " datahub" in l][-60:], sep="\n  ")
     print("matches fetched from the real site:", catalog())
     (OUT / "logcat_live.txt").write_text(adb("logcat", "-d"))
     raise SystemExit(0)
@@ -135,7 +138,7 @@ opened = len(asked("/Matches/"))
 # the same again finds nothing to open, also after the app was closed
 adb("shell", "am", "force-stop", APP)
 start()
-for y in range(700, 500, -16):
+for y in range(640, 500, -16):
     before = len(asked("/Fixtures"))
     tap(110, y)
     time.sleep(2)
@@ -151,9 +154,12 @@ tap(118, 838)
 time.sleep(3)
 shot("7_matches")
 tap(206, 340)
-time.sleep(45)
-shot("8_match")
-assert adb("shell", "ls", f"{FILES}/matches", check=False).strip(), "no report was built"
+time.sleep(3)
+shot("8_opening")
+# the newest match; the sample's report is there from the start and proves nothing
+until("the report of the fetched match was built", lambda: "2900001" in adb("shell", f"ls {FILES}/matches/*/summary.json", check=False), 120)
+time.sleep(5)
+shot("8_report")
 adb("shell", "input", "keyevent", "HOME")
 adb("shell", "input", "swipe", "540", "2000", "540", "400")
 time.sleep(3)

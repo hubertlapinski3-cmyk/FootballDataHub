@@ -56,6 +56,7 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
     let say = |label: &str, at: Option<(usize, usize)>| -> bool {
         let mut t = task.lock().unwrap();
         if t.label != label {
+            log::info!("fetch: {label}");
             t.label = label.to_string();
         }
         if let Some((done, total)) = at {
@@ -174,6 +175,10 @@ impl App {
                 Err(anyhow::anyhow!("This build has no built-in browser"))
             };
             let feeds = matches!(&r, Ok(o) if o.complete).then(|| crate::data::pull_feeds(&store, today, &task, &ctx));
+            match &r {
+                Ok(o) => log::info!("fetch ended: {} {}", o.summary, o.error.as_deref().unwrap_or("")),
+                Err(e) => log::warn!("fetch ended: {e:#}"),
+            }
             let mut t = task.lock().unwrap();
             t.running = false;
             t.reload = true;
