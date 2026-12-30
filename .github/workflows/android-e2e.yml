@@ -1,5 +1,6 @@
 # Runs the Android app on an emulator against a stand-in for WhoScored (scripts/android_e2e): the built-in browser,
-# the browser checks, the catalog and a report, on a real Android. Started by hand it also photographs the real site.
+# the browser checks, the catalog and a report, on a real Android. Started by hand, or with [real site]
+# in the commit message, it also photographs the real site.
 name: android-e2e
 on:
   push:
@@ -20,6 +21,7 @@ jobs:
     timeout-minutes: 60
     env:
       NDK_VERSION: 27.2.12479018
+      REAL_SITE: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[real site]') }}
       # a quick build: this one is not for keeping
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
@@ -47,11 +49,11 @@ jobs:
             -validity 10 -storepass android -keypass android -dname "CN=DataHub CI"
           export CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/ci.keystore" CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android
           sed -i 's/^build_targets = .*/build_targets = ["x86_64-linux-android"]/' crates/hub-app/Cargo.toml
-          cargo apk build -p hub-app --lib --release && cp target/release/apk/*.apk "$RUNNER_TEMP/real.apk"
+          cargo apk build -p hub-app --lib --release && cp target/release/apk/DataHub.apk "$RUNNER_TEMP/real.apk"
           # the stand-in speaks plain HTTP, which Android refuses unless the app asks for it
           sed -i 's/^label = "Data Hub"/label = "Data Hub"\nuses_cleartext_traffic = true/' crates/hub-app/Cargo.toml
           touch crates/hub-app/src/phone_ingest.rs
-          DATAHUB_SITE=http://10.0.2.2:8080 cargo apk build -p hub-app --lib --release && cp target/release/apk/*.apk "$RUNNER_TEMP/test.apk"
+          DATAHUB_SITE=http://10.0.2.2:8080 cargo apk build -p hub-app --lib --release && cp target/release/apk/DataHub.apk "$RUNNER_TEMP/test.apk"
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -66,7 +68,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/android_e2e/run.py "$RUNNER_TEMP/test.apk" /tmp/e2e
-            if [ "${{ github.event_name }}" = workflow_dispatch ]; then python3 scripts/android_e2e/run.py "$RUNNER_TEMP/real.apk" /tmp/e2e --live; fi
+            if [ "$REAL_SITE" = true ]; then python3 scripts/android_e2e/run.py "$RUNNER_TEMP/real.apk" /tmp/e2e --live; fi
       - if: always()
         run: cp /tmp/site.log /tmp/site.out /tmp/e2e/ || true
       - if: always()
