@@ -58,8 +58,10 @@ def until(what, test, secs):
     (OUT / "logcat.txt").write_text(log)
     print("in front:", *[l.strip() for l in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in l])
     print("the site was asked:", *asked("")[-30:], sep="\n  ")
-    pid = adb("shell", "pidof", APP, check=False).strip()
-    print("the app wrote:", *[l for l in log.splitlines() if f" {pid} " in l][-60:], sep="\n  ")
+    tags = (" datahub ", " AndroidRuntime:", " DEBUG ", " libc ", "lowmemorykiller", " chromium:", " cr_")
+    said = [l for l in log.splitlines() if any(t in l for t in tags) or ("ActivityManager" in l and APP in l)]
+    print("the app and the system wrote:", *[l[:240] for l in said][-80:], sep="\n  ")
+    print("crashes:", *[l[:240] for l in adb("logcat", "-b", "crash", "-d", check=False).splitlines()][-90:], sep="\n  ", flush=True)
     raise SystemExit(f"not reached: {what}")
 
 
