@@ -54,7 +54,12 @@ def until(what, test, secs):
             return got
         time.sleep(2)
     shot("failed")
-    (OUT / "logcat.txt").write_text(adb("logcat", "-d"))
+    log = adb("logcat", "-d")
+    (OUT / "logcat.txt").write_text(log)
+    print("in front:", *[l.strip() for l in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in l])
+    print("the site was asked:", *asked("")[-30:], sep="\n  ")
+    pid = adb("shell", "pidof", APP, check=False).strip()
+    print("the app wrote:", *[l for l in log.splitlines() if f" {pid} " in l][-60:], sep="\n  ")
     raise SystemExit(f"not reached: {what}")
 
 
@@ -70,6 +75,9 @@ adb("root", check=False)
 adb("wait-for-device")
 adb("shell", "wm", "size", "1080x2400")
 adb("shell", "wm", "density", "420")
+# the emulator's own "Pixel Launcher isn't responding" box would lie over the app and take the taps
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
 adb("uninstall", APP, check=False)
 adb("install", APK)
 adb("logcat", "-c", check=False)
