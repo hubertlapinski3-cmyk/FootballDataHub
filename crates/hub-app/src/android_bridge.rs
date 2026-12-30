@@ -307,100 +307,130 @@ mod imp {
         }
     }
 
-    /// Loads `url` in an off-screen `WebView` and returns the rendered page HTML once it contains
-    /// `needle` (a real browser engine passes JavaScript challenges that plain HTTP cannot).
+    /// The phone's browser engine as a page of `matchhub::harvest`.
     ///
-    /// The WebView lives in `dev.datahub.WebFetch`, a small Java class compiled to DEX by
-    /// `scripts/build_webfetch_dex.sh` and loaded here with `InMemoryDexClassLoader` (API 26+),
-    /// because a native thread cannot implement `Runnable` or `ValueCallback` itself. Blocks the
-    /// calling thread, which must be a background thread, polling every 400 ms.
-    pub fn webview_fetch(app: &AndroidApp, url: &str, needle: &str, timeout_secs: u64, cancelled: &dyn Fn() -> bool, progress: &mut dyn FnMut(&str)) -> Result<String, String> {
-        static DEX: &[u8] = include_bytes!("../assets/webfetch.dex");
-        if DEX.len() < 64 {
-            return Err("The built-in browser helper is not part of this build".into());
-        }
-        unsafe {
-            let env = Env::attach(app).ok_or("No JNI environment")?;
-            let e = &env;
-            if e.sdk_int().unwrap_or(0) < 26 {
-                return Err("The built-in browser needs Android 8 or newer".into());
+    /// The WebView lives in `dev.datahub.WebSession`, a small Java class compiled to DEX by
+    /// `scripts/build_webview_dex.sh` and loaded here with `InMemoryDexClassLoader` (API 26+),
+    /// because a native thread cannot implement `Runnable` or `ValueCallback` itself. Belongs to the
+    /// background thread that made it; the browser and the lit screen go when it is dropped.
+    pub struct WebPage {
+        env: Env,
+        job: jobject,
+    }
+
+    static DEX: &[u8] = include_bytes!("../assets/webview.dex");
+
+    impl WebPage {
+        pub fn new(app: &AndroidApp) -> Result<WebPage, String> {
+            if DEX.len() < 64 {
+                return Err("The built-in browser helper is not part of this build".into());
             }
-            let activity = app.activity_as_ptr() as jobject;
-            // ---- load the helper class from the embedded DEX and create the job (global ref: it outlives local frames)
-            let job: jobject = e
-                .scoped(|e| {
-                    let arr = (e.f().NewByteArray.unwrap())(e.0, DEX.len() as jsize);
-                    if e.failed() || arr.is_null() {
-                        return None;
-                    }
-                    (e.f().SetByteArrayRegion.unwrap())(e.0, arr, 0, DEX.len() as jsize, DEX.as_ptr() as *const jbyte);
-                    let bcls = e.class("java/nio/ByteBuffer")?;
-                    let (wn, ws) = (CString::new("wrap").ok()?, CString::new("([B)Ljava/nio/ByteBuffer;").ok()?);
-                    let wrap = (e.f().GetStaticMethodID.unwrap())(e.0, bcls, wn.as_ptr(), ws.as_ptr());
-                    if e.failed() || wrap.is_null() {
-                        return None;
-                    }
-                    let buf = (e.f().CallStaticObjectMethodA.unwrap())(e.0, bcls, wrap, [jvalue { l: arr }].as_ptr());
-                    if e.failed() || buf.is_null() {
-                        return None;
-                    }
-                    let parent = e.obj(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?;
-                    let loader = e.new("dalvik/system/InMemoryDexClassLoader", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V", &[jvalue { l: buf }, jvalue { l: parent }])?;
-                    let name = e.jstr("dev.datahub.WebFetch")?;
-                    let cls = e.obj(loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[jvalue { l: name }])? as jclass;
-                    let (cn, cs) = (CString::new("<init>").ok()?, CString::new("(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;J)V").ok()?);
-                    let ctor = (e.f().GetMethodID.unwrap())(e.0, cls, cn.as_ptr(), cs.as_ptr());
-                    if e.failed() || ctor.is_null() {
-                        return None;
-                    }
-                    let (ju, jn) = (e.jstr(url)?, e.jstr(needle)?);
-                    let o = (e.f().NewObjectA.unwrap())(e.0, cls, ctor, [jvalue { l: activity }, jvalue { l: ju }, jvalue { l: jn }, jvalue { j: (timeout_secs * 1000) as jlong }].as_ptr());
-                    if e.failed() || o.is_null() {
-                        return None;
-                    }
-                    let g = (e.f().NewGlobalRef.unwrap())(e.0, o);
-                    (!g.is_null()).then_some(g)
-                })
-                .ok_or("The built-in browser could not be started")?;
-            let free = |env: &Env| {
-                let _ = env.scoped(|e| {
-                    (e.f().DeleteGlobalRef.unwrap())(e.0, job);
-                    Some(())
-                });
-            };
-            let call = |name: &str| -> Option<String> { env.scoped(|e| e.obj(job, name, "()Ljava/lang/String;", &[]).and_then(|s| e.to_rust(s))) };
-            if env.scoped(|e| e.void(job, "start", "()V", &[])).is_none() {
-                free(&env);
-                return Err("The built-in browser could not be started".into());
-            }
-            let t0 = std::time::Instant::now();
-            let mut last_title = String::new();
-            let result = loop {
-                if cancelled() {
-                    let _ = env.scoped(|e| e.void(job, "cancel", "()V", &[]));
-                    break Err("Cancelled".to_string());
+            unsafe {
+                let env = Env::attach(app).ok_or("No JNI environment")?;
+                if env.sdk_int().unwrap_or(0) < 26 {
+                    return Err("The built-in browser needs Android 8 or newer".into());
                 }
-                std::thread::sleep(std::time::Duration::from_millis(400));
-                match call("state").as_deref() {
-                    Some("done") => break call("html").filter(|h| !h.is_empty()).ok_or_else(|| "The browser returned an empty page".to_string()),
-                    Some("error") => break Err(call("message").unwrap_or_else(|| "The built-in browser failed".into())),
-                    Some("cancelled") => break Err("Cancelled".to_string()),
-                    Some(_) => {
-                        let title = call("title").unwrap_or_default();
-                        if title != last_title {
-                            last_title = title.clone();
-                            progress(&format!("browser: {}", if title.is_empty() || title == "null" { "loading" } else { &title }));
+                let activity = app.activity_as_ptr() as jobject;
+                let job = env
+                    .scoped(|e| {
+                        let arr = (e.f().NewByteArray.unwrap())(e.0, DEX.len() as jsize);
+                        if e.failed() || arr.is_null() {
+                            return None;
                         }
-                    }
-                    None => break Err("The built-in browser stopped answering".to_string()),
+                        (e.f().SetByteArrayRegion.unwrap())(e.0, arr, 0, DEX.len() as jsize, DEX.as_ptr() as *const jbyte);
+                        let bcls = e.class("java/nio/ByteBuffer")?;
+                        let (wn, ws) = (CString::new("wrap").ok()?, CString::new("([B)Ljava/nio/ByteBuffer;").ok()?);
+                        let wrap = (e.f().GetStaticMethodID.unwrap())(e.0, bcls, wn.as_ptr(), ws.as_ptr());
+                        if e.failed() || wrap.is_null() {
+                            return None;
+                        }
+                        let buf = (e.f().CallStaticObjectMethodA.unwrap())(e.0, bcls, wrap, [jvalue { l: arr }].as_ptr());
+                        if e.failed() || buf.is_null() {
+                            return None;
+                        }
+                        let parent = e.obj(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?;
+                        let loader = e.new("dalvik/system/InMemoryDexClassLoader", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V", &[jvalue { l: buf }, jvalue { l: parent }])?;
+                        let name = e.jstr("dev.datahub.WebSession")?;
+                        let cls = e.obj(loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[jvalue { l: name }])? as jclass;
+                        let (cn, cs) = (CString::new("<init>").ok()?, CString::new("(Landroid/app/Activity;)V").ok()?);
+                        let ctor = (e.f().GetMethodID.unwrap())(e.0, cls, cn.as_ptr(), cs.as_ptr());
+                        if e.failed() || ctor.is_null() {
+                            return None;
+                        }
+                        let o = (e.f().NewObjectA.unwrap())(e.0, cls, ctor, [jvalue { l: activity }].as_ptr());
+                        if e.failed() || o.is_null() {
+                            return None;
+                        }
+                        // outlives the local frame
+                        let g = (e.f().NewGlobalRef.unwrap())(e.0, o);
+                        (!g.is_null()).then_some(g)
+                    })
+                    .ok_or("The built-in browser could not be started")?;
+                Ok(WebPage { env, job })
+            }
+        }
+
+        fn text(&self, name: &str) -> Option<String> {
+            unsafe { self.env.scoped(|e| e.obj(self.job, name, "()Ljava/lang/String;", &[]).and_then(|s| e.to_rust(s))).filter(|s| !s.is_empty()) }
+        }
+    }
+
+    impl Drop for WebPage {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = self.env.scoped(|e| e.void(self.job, "close", "()V", &[]));
+                (self.env.f().DeleteGlobalRef.unwrap())(self.env.0, self.job);
+            }
+        }
+    }
+
+    impl matchhub::harvest::Page for WebPage {
+        fn open(&mut self, url: &str) -> anyhow::Result<()> {
+            unsafe { self.env.scoped(|e| { let u = e.jstr(url)?; e.void(self.job, "open", "(Ljava/lang/String;)V", &[jvalue { l: u }]) }) }.ok_or_else(|| anyhow::anyhow!("the built-in browser stopped answering"))
+        }
+
+        fn eval(&mut self, script: &str) -> anyhow::Result<serde_json::Value> {
+            let id = unsafe { self.env.scoped(|e| { let s = e.jstr(script)?; e.int(self.job, "eval", "(Ljava/lang/String;)I", &[jvalue { l: s }]) }) }.ok_or_else(|| anyhow::anyhow!("the built-in browser stopped answering"))?;
+            // a page answers within milliseconds; one that is busy with its own scripts takes a moment
+            for _ in 0..400 {
+                let got = unsafe { self.env.scoped(|e| e.obj(self.job, "take", "(I)Ljava/lang/String;", &[jvalue { i: id }]).and_then(|s| e.to_rust(s))) };
+                if let Some(s) = got {
+                    return Ok(serde_json::from_str(&s)?);
                 }
-                if t0.elapsed().as_secs() > timeout_secs + 10 {
-                    let _ = env.scoped(|e| e.void(job, "cancel", "()V", &[]));
-                    break Err("The built-in browser timed out".to_string());
-                }
-            };
-            free(&env);
-            result
+                crate::phone_ingest::sleep(25);
+            }
+            anyhow::bail!("the page did not answer")
+        }
+
+        fn failure(&mut self) -> Option<String> {
+            self.text("failure")
+        }
+
+        fn token(&mut self) -> Option<String> {
+            self.text("token")
+        }
+
+        fn desktop(&mut self, on: bool) {
+            unsafe {
+                let _ = self.env.scoped(|e| e.void(self.job, "desktop", "(Z)V", &[jvalue { z: on as jboolean }]));
+            }
+        }
+
+        fn ask(&mut self, why: Option<&str>) {
+            unsafe {
+                let _ = self.env.scoped(|e| {
+                    let s = e.jstr(why.unwrap_or(""))?;
+                    e.void(self.job, "ask", "(ZLjava/lang/String;)V", &[jvalue { z: why.is_some() as jboolean }, jvalue { l: s }])
+                });
+            }
+        }
+
+        fn dismissed(&mut self) -> bool {
+            self.text("dismissed").is_some()
+        }
+
+        fn wait(&mut self, ms: u64) {
+            crate::phone_ingest::sleep(ms);
         }
     }
 

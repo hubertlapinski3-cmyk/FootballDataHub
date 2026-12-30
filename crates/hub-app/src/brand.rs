@@ -38,6 +38,11 @@ pub fn mark(px: u32) -> image::RgbaImage {
     raster(MARK[cut(px).min(2)], px)
 }
 
+/// The mark for Android's launcher layer: many pixels, but a place about 50 dp wide, so it is the heavier cut.
+pub fn launcher(px: u32) -> image::RgbaImage {
+    raster(MARK[1], px)
+}
+
 /// The app icon, the mark on a near-black tile, for a place `px` pixels wide.
 pub fn icon(px: u32) -> image::RgbaImage {
     raster(ICON[cut(px)], px)

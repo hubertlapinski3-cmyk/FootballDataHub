@@ -81,7 +81,7 @@ impl App {
         card(true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("No team data yet").font(head(22.0)).color(TEXT_PRIMARY));
-            ui.label(RichText::new("League tables and team seasons are built from the season files. Download them again in Settings > League data: the nightly job now publishes team_matches.json next to the catalog.").font(body(13.0)).color(TEXT_SECONDARY));
+            ui.label(RichText::new(if crate::phone() { "League tables and team seasons are made from the matches on this phone. Fetch some from Home or Settings." } else { "League tables and team seasons are built from the season files. Download them again in Settings > League data: the nightly job now publishes team_matches.json next to the catalog." }).font(body(13.0)).color(TEXT_SECONDARY));
             if ghost(ui, "Open Settings", true) {
                 self.tab(Screen::Settings);
             }

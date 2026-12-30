@@ -253,7 +253,7 @@ impl App {
             self.hub_players(ui, m, e);
         }
         #[cfg(not(target_os = "android"))]
-        {
+        if !crate::phone() {
             ui.add_space(12.0);
             self.recap_video_card(ui, e);
             ui.add_space(12.0);

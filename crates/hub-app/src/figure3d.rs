@@ -11,9 +11,16 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+/// (8 MB that the Android version, which has no designer, does without)
+#[cfg(not(target_os = "android"))]
 static PACKED: &[u8] = include_bytes!("../assets/designer/figure.bin.gz");
+#[cfg(target_os = "android")]
+static PACKED: &[u8] = &[];
 /// The small pictures of the pickers, ten to a row: bald, the haircuts, the older ones, clean-shaven, the beards.
+#[cfg(not(target_os = "android"))]
 static TILES: &[u8] = include_bytes!("../assets/designer/tiles.jpg");
+#[cfg(target_os = "android")]
+static TILES: &[u8] = &[];
 pub const TILES_ACROSS: usize = 10;
 
 type M4 = [f32; 16];

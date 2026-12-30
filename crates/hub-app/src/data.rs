@@ -1,7 +1,7 @@
 //! League data: the cached catalog and scouting indexes, their refresh, the weekly (Tuesday) update, the bulk
 //! download of match packets, and the UI state of the league browser and the league scout. The files come from
 //! the nightly ingest (`matchhub ingest`) over plain HTTPS, or from an ingest run on this computer; nothing
-//! here talks to WhoScored itself (that is `local_ingest`, on desktop only).
+//! here talks to WhoScored itself (that is `local_ingest` on a computer and `phone_ingest` on Android).
 
 use crate::App;
 use chrono::NaiveDate;
@@ -457,7 +457,7 @@ impl App {
 
     /// Whether the Tuesday update should be offered: one per week, from Tuesday on, when the source is usable.
     pub fn weekly_due(&self) -> bool {
-        let usable = if self.data.mode == MODE_MAC { crate::local_ingest::status_soon(&self.root).ready } else { self.data_remote().is_some() };
+        let usable = if crate::phone() { true } else if self.data.mode == MODE_MAC { crate::local_ingest::status_soon(&self.root).ready } else { self.data_remote().is_some() };
         usable && !self.data.task.lock().unwrap().running && weekly::is_due(self.data.today(), self.last_weekly())
     }
 
@@ -487,7 +487,7 @@ impl App {
         }
     }
 
-    fn begin_task(&self, kind: &str) -> Option<SharedTask> {
+    pub(crate) fn begin_task(&self, kind: &str) -> Option<SharedTask> {
         let mut t = self.data.task.lock().unwrap();
         if t.running {
             return None;
@@ -499,6 +499,9 @@ impl App {
 
     /// Downloads catalog.json and the scout indexes in the background ("Download season files").
     pub fn refresh_data(&mut self, ctx: &egui::Context) {
+        if crate::phone() {
+            return self.start_phone_fetch(ctx);
+        }
         let Some(remote) = self.data_remote() else {
             self.data.task.lock().unwrap().error = Some("Add your GitHub token under Settings > Scrape relay to load league data (the repository is already filled in)".into());
             return;
@@ -552,6 +555,9 @@ impl App {
 
     /// The Tuesday update: new weekend matches (and any Champions League matches), by the chosen source.
     pub fn start_weekly(&mut self, ctx: &egui::Context) {
+        if crate::phone() {
+            return self.start_phone_fetch(ctx);
+        }
         let Some(task) = self.begin_task("weekly update") else { return };
         let (today, last) = (self.data.today(), self.last_weekly());
         let store = self.data.store.clone();

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds crates/hub-app/assets/webfetch.dex from crates/hub-app/android/dev/datahub/WebFetch.java.
+# Builds crates/hub-app/assets/webview.dex from crates/hub-app/android/dev/datahub/WebSession.java.
 #
 # Needs a JDK and the Android SDK (platform android-34 and build-tools with d8), i.e. what the
-# android-apk workflow already installs. The committed assets/webfetch.dex is an empty placeholder
+# android-apk workflow already installs. The committed assets/webview.dex is an empty placeholder
 # so desktop and test builds compile; the app reports "built-in browser not part of this build" if it
 # is still empty at run time. CI runs this script before `cargo apk build`.
 set -euo pipefail
@@ -18,9 +18,9 @@ d8="$sdk/build-tools/$tools/d8"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/out"
-javac --release 8 -Xlint:-options -cp "$jar" -d "$work/classes" "$root/crates/hub-app/android/dev/datahub/WebFetch.java"
+javac --release 8 -Xlint:-options -cp "$jar" -d "$work/classes" "$root/crates/hub-app/android/dev/datahub/WebSession.java"
 (cd "$work/classes" && jar cf ../helper.jar .)
 "$d8" --release --min-api 26 --lib "$jar" --output "$work/out" "$work/helper.jar"
 mkdir -p "$root/crates/hub-app/assets"
-cp "$work/out/classes.dex" "$root/crates/hub-app/assets/webfetch.dex"
-echo "wrote crates/hub-app/assets/webfetch.dex ($(wc -c < "$root/crates/hub-app/assets/webfetch.dex") bytes)"
+cp "$work/out/classes.dex" "$root/crates/hub-app/assets/webview.dex"
+echo "wrote crates/hub-app/assets/webview.dex ($(wc -c < "$root/crates/hub-app/assets/webview.dex") bytes)"

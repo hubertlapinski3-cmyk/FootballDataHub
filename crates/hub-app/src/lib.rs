@@ -14,6 +14,7 @@ pub use figure3d::ready as figure_ready;
 pub mod icon;
 pub mod layout;
 pub mod library;
+pub mod phone_ingest;
 pub mod local_ingest;
 pub mod raster;
 pub mod replay;
@@ -25,6 +26,19 @@ pub mod style;
 use library::{Library, Shared};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+static PHONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(target_os = "android"));
+
+/// The Android version: it fetches by itself, and has no videos, match clips, action creator or character
+/// designer (those need a computer).
+pub fn phone() -> bool {
+    PHONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Shows the Android version's screens on a computer (tests and screenshots).
+pub fn pretend_phone(on: bool) {
+    PHONE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Screen {
@@ -59,6 +73,10 @@ pub enum Screen {
 }
 
 impl Screen {
+    /// Screens that make 3D figures and videos: not part of the Android version.
+    pub fn computer_only(&self) -> bool {
+        matches!(self, Screen::Designer | Screen::Creator)
+    }
     pub fn dark(&self) -> bool {
         matches!(self, Screen::Onboarding | Screen::Hub(_) | Screen::Opening(_) | Screen::Viewer { .. } | Screen::Players(_) | Screen::Player { .. } | Screen::Scout | Screen::ScoutPlayer(_) | Screen::Fantasy | Screen::Bvb | Screen::Table | Screen::Team { .. } | Screen::Compare | Screen::Designer | Screen::Creator)
     }
@@ -97,6 +115,12 @@ pub struct Prefs {
     /// Where league data comes from: "download" (the data-catalog branch) or "mac" (fetch on this computer).
     #[serde(default)]
     pub data_mode: String,
+    /// The phone's own fetch: league slugs, empty = all five.
+    #[serde(default)]
+    pub phone_leagues: Vec<String>,
+    /// The phone's own fetch: only the last month instead of the whole season.
+    #[serde(default)]
+    pub phone_recent: bool,
     /// Fetch player portraits from Transfermarkt in the background.
     #[serde(default = "yes")]
     pub portraits: bool,
@@ -132,6 +156,8 @@ impl Default for Prefs {
             ui_scale: 0,
             ppda_variant: String::new(),
             data_mode: String::new(),
+            phone_leagues: vec![],
+            phone_recent: false,
             portraits: true,
             last_weekly: String::new(),
         }
@@ -330,9 +356,8 @@ impl App {
         }
         let theme_text = std::fs::read_to_string(root.join("theme_overrides.toml")).unwrap_or_else(|_| DEFAULT_OVERRIDES.to_string());
         #[allow(unused_mut)]
-        let mut data = data::DataState::open(&root, &prefs.data_mode);
-        // a computer lists the built matches beside the league browser, so the browser opens on the leagues
-        #[cfg(not(target_os = "android"))]
+        let mut data = data::DataState::open(&root, if phone() { data::MODE_MAC } else { &prefs.data_mode });
+        // the browser opens on the leagues as soon as there are any
         if data.catalog.is_some() {
             data.league = 1;
         }
@@ -505,7 +530,7 @@ impl App {
         }
         self.data.take(f.data);
         self.relist(|lib| lib.entries = f.entries);
-        if f.say {
+        if f.say && !self.data.task.lock().unwrap().running {
             let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
             self.toast(ctx, &format!("League data updated: {total} matches"));
         }
@@ -673,7 +698,7 @@ impl App {
         let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9, egui::Key::Num0];
         let menu = [Screen::Home, Screen::Matches, Screen::Bvb, Screen::Scout, Screen::Fantasy, Screen::Table, Screen::Compare, Screen::Designer, Screen::Creator, Screen::Settings];
         if let Some(i) = keys.iter().position(|k| !alt && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, *k))) {
-            if self.prefs.onboarded && scr != menu[i] {
+            if self.prefs.onboarded && scr != menu[i] && !(phone() && menu[i].computer_only()) {
                 self.finder.open = false;
                 self.tab(menu[i].clone());
             }
@@ -898,12 +923,26 @@ impl App {
         {
             let app = self.android.clone()?;
             let f: matchhub::sources::whoscored::PageFetcher = std::sync::Arc::new(move |url: &str, progress: &mut dyn FnMut(&str)| {
-                android_bridge::webview_fetch(&app, url, "matchCentreData", 60, &|| matchhub::cancel::requested(), progress).map_err(|e| anyhow::anyhow!("{e}"))
+                let mut page = android_bridge::WebPage::new(&app).map_err(|e| anyhow::anyhow!("{e}"))?;
+                let data = matchhub::harvest::match_data_any(&mut page, url, &mut false, &mut |s| {
+                    if !s.is_empty() {
+                        progress(s);
+                    }
+                    !matchhub::cancel::requested()
+                })?;
+                let data = data.ok_or_else(|| anyhow::anyhow!("The page has no match data: the match may not have been played yet"))?;
+                // the loader takes a page: hand it the part that matters
+                Ok(format!("<script>matchCentreData: {data}</script>"))
             });
             Some(matchhub::sources::whoscored::Browser(f))
         }
         #[cfg(not(target_os = "android"))]
         None
+    }
+
+    /// The GitHub relay for a single link. The phone scrapes by itself and asks nobody unless a token was entered.
+    pub fn relay(&self) -> Option<matchhub::sources::whoscored::Relay> {
+        self.prefs.relay().filter(|r| !phone() || r.token.is_some())
     }
 
     #[allow(unused_variables)]

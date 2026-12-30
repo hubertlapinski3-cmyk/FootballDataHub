@@ -78,7 +78,7 @@ impl App {
     }
 
     fn find(&self, query: &str) -> Vec<Hit> {
-        let screens = [("Home", Screen::Home), ("Matches", Screen::Matches), ("BVB", Screen::Bvb), ("Scout", Screen::Scout), ("Fantasy", Screen::Fantasy), ("Tables", Screen::Table), ("Compare", Screen::Compare), ("Characters", Screen::Designer), ("Creator", Screen::Creator), ("Settings", Screen::Settings)];
+        let screens = [("Home", Screen::Home), ("Matches", Screen::Matches), ("BVB", Screen::Bvb), ("Scout", Screen::Scout), ("Fantasy", Screen::Fantasy), ("Tables", Screen::Table), ("Compare", Screen::Compare), ("Characters", Screen::Designer), ("Creator", Screen::Creator), ("Settings", Screen::Settings)].into_iter().filter(|(_, s)| !(crate::phone() && s.computer_only())).collect::<Vec<_>>();
         let screen = |(n, s): &(&str, Screen)| Hit { kind: "Screen", title: n.to_string(), line: String::new(), crests: vec![], slug: String::new(), goal: Goal::Go(s.clone()) };
         let saved = |i: usize| {
             let s = &self.lib.entries[i].s;

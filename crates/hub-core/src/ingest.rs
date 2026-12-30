@@ -78,6 +78,11 @@ fn packet_key(file_name: &str) -> Option<String> {
 /// so the app builds it offline with the same sources the nightly job saw.
 pub fn ingest_match(mut m: Match, league: League, out: &Path, cache: &Path, online: bool) -> Result<RowFile> {
     crate::sources::enrich::enrich(&mut m, cache, online);
+    store_match(m, league, out)
+}
+
+/// Packet and row file of a match that is as enriched as it will get.
+pub fn store_match(mut m: Match, league: League, out: &Path) -> Result<RowFile> {
     crate::reep::fill_ages(&mut m);
     let packet = encode_packet(&m)?;
     let rel = packet_rel(league, &m.id);

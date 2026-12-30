@@ -110,9 +110,9 @@ impl App {
             self.toast(ctx, "Another match is still building");
             return;
         }
-        let remote = self.data_remote();
+        let remote = self.data_remote().filter(|_| !crate::phone());
         if packet.is_none() && remote.is_none() {
-            self.toast(ctx, "This match is not downloaded yet: set the repository under Settings");
+            self.toast(ctx, if crate::phone() { "This match is not on the phone any more: fetch matches again" } else { "This match is not downloaded yet: set the repository under Settings" });
             return;
         }
         self.start_match_build(ctx, m, store, remote);
@@ -166,8 +166,8 @@ impl App {
             if running {
                 ui.label(RichText::new("Loading league data…").font(body(13.0)).color(sub()));
             } else {
-                ui.label(RichText::new(err.unwrap_or_else(|| "League data has not been published yet".into())).font(body(13.0)).color(sub()));
-                if ghost(ui, "Try again", lt()) {
+                ui.label(RichText::new(err.unwrap_or_else(|| if crate::phone() { "No league matches on this phone yet" } else { "League data has not been published yet" }.into())).font(body(13.0)).color(sub()));
+                if ghost(ui, if crate::phone() { "Fetch matches" } else { "Try again" }, lt()) {
                     self.refresh_data(&ctx);
                 }
             }
@@ -216,6 +216,7 @@ impl App {
             "season files" => "Downloading season files",
             "all matches" => "Downloading all matches",
             "setup" => "Setting up",
+            crate::phone_ingest::KIND => "Fetching from WhoScored on this phone",
             other => other,
         }).font(bold(13.0)).color(accent()));
         if !t.label.is_empty() {
@@ -226,6 +227,15 @@ impl App {
         if t.total > 0 {
             ui.label(RichText::new(format!("{} of {}", t.done, t.total)).font(body(12.0)).color(sub()));
         }
+        if t.kind == crate::phone_ingest::KIND {
+            ui.label(RichText::new("Keep the app open: the screen stays on, and Android pauses the job when you leave. New matches appear as they arrive.").font(body(12.0)).color(sub()));
+            if t.cancel {
+                ui.label(RichText::new("Stopping after this page…").font(body(12.0)).color(sub()));
+            } else if ghost(ui, "Stop", lt()) {
+                self.data.task.lock().unwrap().cancel = true;
+            }
+            return;
+        }
         if ghost(ui, "Cancel", lt()) {
             self.data.task.lock().unwrap().cancel = true;
             matchhub::cancel::request();
@@ -234,6 +244,9 @@ impl App {
 
     /// Home: the Tuesday update when it is due, its progress while it runs, and what the last one fetched.
     pub fn weekly_card(&mut self, ui: &mut Ui) {
+        if crate::phone() {
+            return self.phone_card(ui);
+        }
         let t = self.data.task.lock().unwrap().clone();
         let due = self.weekly_due();
         let last = self.last_weekly();
@@ -262,6 +275,69 @@ impl App {
             }
             if let Some(e) = &t.error {
                 ui.label(RichText::new(e.chars().take(200).collect::<String>()).font(body(12.0)).color(sub()));
+            }
+        });
+    }
+
+    /// The phone's own fetch: which leagues, how far back, the button, and how it is going.
+    pub fn phone_card(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let t = self.data.task.lock().unwrap().clone();
+        let have = self.phone_matches();
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if t.running {
+                self.task_progress(ui, &t);
+                return;
+            }
+            ui.label(RichText::new("Matches from WhoScored").font(bold(13.0)).color(accent()));
+            ui.label(RichText::new(match have {
+                0 => "This phone opens the match pages itself, newest first, and builds the reports. Pick the leagues and start.".to_string(),
+                n => format!("{n} matches on this phone. Only new ones are fetched."),
+            }).font(body(13.0)).color(fg()));
+            ui.add_space(4.0);
+            let all = matchhub::leagues::enabled();
+            let mut picked: Vec<String> = crate::phone_ingest::chosen(&self.prefs.phone_leagues).into_iter().map(|l| l.slug).collect();
+            let mut changed = false;
+            let labels: Vec<(String, &str)> = all.iter().filter_map(|l| League::from_slug(&l.slug).map(|x| (l.slug.clone(), x.pill()))).collect();
+            ScrollArea::horizontal().id_salt("phone_leagues").auto_shrink([false, true]).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (slug, label) in &labels {
+                        let on = picked.contains(slug);
+                        // the last one stays: a run needs a league
+                        if chip(ui, label, on, lt()) && !(on && picked.len() == 1) {
+                            if on { picked.retain(|s| s != slug) } else { picked.push(slug.clone()) }
+                            changed = true;
+                        }
+                    }
+                });
+            });
+            if changed {
+                self.prefs.phone_leagues = if picked.len() == all.len() { vec![] } else { picked };
+                self.save_prefs();
+            }
+            ui.horizontal(|ui| {
+                for (recent, label) in [(false, "Whole season"), (true, "Last month")] {
+                    if chip(ui, label, self.prefs.phone_recent == recent, lt()) && self.prefs.phone_recent != recent {
+                        self.prefs.phone_recent = recent;
+                        self.save_prefs();
+                    }
+                }
+            });
+            if have == 0 && !self.prefs.phone_recent {
+                ui.label(RichText::new("A whole season of all five leagues is several hundred pages: use Wi-Fi and a charger. You can stop at any time and go on later.").font(body(12.0)).color(sub()));
+            }
+            if cta(ui, "Fetch matches", true) {
+                self.start_phone_fetch(&ctx);
+            }
+            if let Some(s) = &t.summary {
+                ui.label(RichText::new(s).font(body(12.0)).color(sub()));
+            }
+            if let Some(e) = &t.error {
+                ui.label(RichText::new(e.chars().take(300).collect::<String>()).font(body(12.0)).color(RATING_LOW));
+            }
+            if let Some(d) = self.last_weekly() {
+                ui.label(RichText::new(format!("Last complete fetch: {}", d.format("%a %-d %b"))).font(body(12.0)).color(sub()));
             }
         });
     }
@@ -386,6 +462,9 @@ impl App {
     }
 
     pub fn league_data_card(&mut self, ui: &mut Ui) {
+        if crate::phone() {
+            return self.phone_card(ui);
+        }
         let ctx = ui.ctx().clone();
         let t = self.data.task.lock().unwrap().clone();
         card(lt()).show(ui, |ui| {
@@ -505,8 +584,8 @@ impl App {
             ui.label(RichText::new("No scouting data yet").font(head(26.0)).color(TEXT_PRIMARY));
             let running = self.data.task.lock().unwrap().running;
             let err = self.data.task.lock().unwrap().error.clone();
-            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
-            if !running && ghost(ui, "Try again", true) {
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| if crate::phone() { "Fetch matches first: the season figures are made from them" } else { "The nightly job has not published a scouting index yet" }.into()) }).font(body(13.0)).color(TEXT_SECONDARY));
+            if !running && ghost(ui, if crate::phone() { "Fetch matches" } else { "Try again" }, true) {
                 let ctx = ui.ctx().clone();
                 self.refresh_data(&ctx);
             }
@@ -677,8 +756,8 @@ impl App {
                 let t = self.data.task.lock().unwrap();
                 (t.running, t.error.clone())
             };
-            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| "The nightly job has not published a scouting index yet, or this computer has not fetched one".into()) }).font(body(13.0)).color(TEXT_SECONDARY));
-            if !running && ghost(ui, "Try again", true) {
+            ui.label(RichText::new(if running { "Loading…".to_string() } else { err.unwrap_or_else(|| if crate::phone() { "Fetch matches first: the season figures are made from them" } else { "The nightly job has not published a scouting index yet, or this computer has not fetched one" }.into()) }).font(body(13.0)).color(TEXT_SECONDARY));
+            if !running && ghost(ui, if crate::phone() { "Fetch matches" } else { "Try again" }, true) {
                 let ctx = ui.ctx().clone();
                 self.refresh_data(&ctx);
             }

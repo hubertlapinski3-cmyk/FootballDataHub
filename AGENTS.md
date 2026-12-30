@@ -1,7 +1,7 @@
 # Agent notes: Data Hub
 
 This is a **Rust workspace**. Primary target: the MacBook app (macOS desktop). Android is a side project, iOS planned (`docs/PLATFORMS.md`). Layouts adapt by window width: Compact <720 pt (phone), Regular 720-1119, Wide >=1120 (`crates/hub-app/src/layout.rs`). A new screen needs a Wide variant using `layout::columns` and `App::in_column`; check it with `SHOT_PRESET=mbp14|mbp16|mbp13|mbp15` and in Compact (`SHOT_W=412`). There is no Gradle, Kotlin or Jetpack Compose: do not look for `Theme.kt`, `build.gradle`,
-`./gradlew` or Compose Previews. The only Java is one WebView helper (`WebFetch.java`) that a script
+`./gradlew` or Compose Previews. The only Java is one WebView helper (`WebSession.java`) that a script
 compiles to DEX.
 
 ## Architecture
@@ -13,7 +13,10 @@ compiles to DEX.
 | `crates/hub-core/src/scrape.rs` | All page parsing and error wording, free of I/O: `classify`, `json_blobs`, `tables`, `MatchLink`, `ScrapeError` |
 | `crates/hub-core/src/cancel.rs` | Process-wide cancel flag, checked between steps and by the cancellable fetch |
 | `crates/hub-core/tests/scrape.rs`, `tests/fixtures/` | Parser, link and HTTP tests against saved pages and a local server |
-| `crates/hub-app/android/dev/datahub/WebFetch.java` | Off-screen `WebView` helper, built to DEX by `scripts/build_webfetch_dex.sh` and loaded over JNI |
+| `crates/hub-app/android/dev/datahub/WebSession.java` | One `WebView` that stays open for a whole job: opens an address, runs a script, shows itself to the person. Decides nothing. Built to DEX by `scripts/build_webview_dex.sh` and loaded over JNI (`android_bridge::WebPage`) |
+| `crates/hub-core/src/harvest.rs`, `tests/harvest.rs` | The phone's season fetch behind the `Page` trait (what a browser page can do), free of the platform: fixtures from the month feed, matches newest first, browser checks, desktop-site fallback, when to stop |
+| `crates/hub-app/src/phone_ingest.rs`, `tests/phone.rs` | The Android fetch job: `harvest` plus packet, rows and catalog of each match in the pause between two pages, into `<data>/ingest/` |
+| `scripts/android_e2e/`, `.github/workflows/android-e2e.yml` | The app on an emulator against a stand-in for WhoScored (`DATAHUB_SITE` at compile time); started by hand it also photographs the real site |
 | `crates/hub-core/src/catalog.rs` | League catalog and scouting index: `League`, `ScoutRole`, `METRICS`, `Catalog`, `ScoutIndex`, per-match rows, index builder (per-90, role percentiles), match packets, `CatalogStore` cache and `Remote` (raw.githubusercontent.com with a token) |
 | `crates/hub-core/src/ingest.rs`, `scripts/ingest_leagues.py`, `scripts/leagues.json` | Nightly ingest: raw WhoScored files -> packets, rows, `catalog.json`, `scout_index.json` (`matchhub ingest`); the Python step fetches raw files |
 | `.github/workflows/ingest-leagues.yml` | Manual ingest alternative for a self-hosted runner (WhoScored blocks GitHub's runners — verified 2026-12-21); the nightly route is `scripts/daily_pipeline.py` on the Mac, which publishes to the `data-catalog` branch |
@@ -61,10 +64,17 @@ reach Home as a banner with Retry.
 
 Why a browser fallback: WhoScored sits behind Cloudflare, which answers plain HTTP and GitHub's runners with
 a JavaScript challenge (HTTP 403). A real engine on the phone's own connection passes it.
-`android_bridge::webview_fetch` loads `dev.datahub.WebFetch` from `assets/webfetch.dex` with
+`android_bridge::WebPage` loads `dev.datahub.WebSession` from `assets/webview.dex` with
 `InMemoryDexClassLoader` (API 26+) because a native thread cannot implement `Runnable`. The committed
-`.dex` is an empty placeholder; `scripts/build_webfetch_dex.sh` (javac + the SDK's `d8`, run by the
-android-apk workflow) fills it. Without it the app says the built-in browser is not part of the build.
+`.dex` is an empty placeholder; `scripts/build_webview_dex.sh` (javac + the SDK's `d8`, run by the
+Android workflows) fills it. Without it the app says the built-in browser is not part of the build.
+
+Android fetches seasons by itself (`hub_app::phone()`; `pretend_phone(true)` or `SHOT_PHONE=1` shows its screens on
+a computer): the card on Home and in Settings runs `phone_ingest`. No Python, token or data branch is involved, and
+the data mode is always `mac` (= the local ingest folder). The Android version has no recap videos, match clips,
+action creator or character designer (`Screen::computer_only`); the desktop app keeps them. A run opens one page at a time
+with two seconds between them, reads a finished month's fixtures once (`ingest/feeds/`), stops at the first refusal, and
+shows the page to the person when a check lasts longer than twelve seconds. It needs the app in the foreground.
 
 Rules for new sources: put parsing and messages in `scrape.rs` or `sources/`, never in the app crate;
 add a fixture under `crates/hub-core/tests/fixtures/` and a test in `tests/scrape.rs`; send the
@@ -88,8 +98,8 @@ Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live
 Premier League, La Liga, Bundesliga, Serie A and Ligue 1 are the app-facing scope (`League::TOP5`,
 `League::ALL` is the same five). Belgian Pro League and Ekstraklasa are dormant: variants, slugs and
 parsers stay so cached catalogs/history still read, but they are not offered in pills/filters/tables,
-not ingested (`scripts/leagues.json` disables them) and not pulled weekly. The app never scrapes
-these and never bundles raw matches.
+not ingested (`scripts/leagues.json` disables them) and not pulled weekly. The desktop app
+never scrapes these itself (scripts do, or `local_ingest`), the Android app does, and neither bundles raw matches.
 
 1. The nightly route is `scripts/daily_pipeline.py` on the Mac (launchd, 06:00): `scripts/ingest_leagues.py`
    saves raw WhoScored match data per league, `matchhub ingest` turns it into packets
@@ -183,9 +193,9 @@ BOARDS=05_creation_corridors,21_xt_heatmap_home cargo run --release -p hub-app -
 
 Delete the data directory after changing `hub-core` rendering: built matches keep their old boards.
 
-There is no Android SDK or NDK in the cloud sandbox, so the APK only builds in CI. Code in
-`android_bridge.rs` can be type-checked against `aarch64-linux-android` in a scratch crate that depends
-only on `jni-sys` and `winit` (`android-native-activity`); the full app cannot, because `ring` needs the NDK.
+There is no Android SDK or NDK in the cloud sandbox, so the APK only builds in CI. The whole app can be type-checked:
+`cargo check -p hub-app --lib --target aarch64-linux-android` with `CC_aarch64_linux_android` set to a script that runs
+`clang -ffreestanding -isystem <clang's own include> -isystem <folder with stub assert.h, string.h, stdlib.h>`.
 
 ## Speed rules
 

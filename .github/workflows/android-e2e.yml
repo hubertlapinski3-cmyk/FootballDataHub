@@ -1,0 +1,76 @@
+# Runs the Android app on an emulator against a stand-in for WhoScored (scripts/android_e2e): the built-in browser,
+# the browser checks, the catalog and a report, on a real Android. Started by hand it also photographs the real site.
+name: android-e2e
+on:
+  push:
+    paths:
+      - "crates/**"
+      - "scripts/android_e2e/**"
+      - "scripts/build_webview_dex.sh"
+      - ".github/workflows/android-e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 27.2.12479018
+      # a quick build: this one is not for keeping
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-apk --locked
+      - run: bash ./scripts/build_webview_dex.sh
+      - name: Build the test app and the real one
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/${NDK_VERSION}"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.keystore" -alias ci -keyalg RSA -keysize 2048 \
+            -validity 10 -storepass android -keypass android -dname "CN=DataHub CI"
+          export CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/ci.keystore" CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android
+          sed -i 's/^build_targets = .*/build_targets = ["x86_64-linux-android"]/' crates/hub-app/Cargo.toml
+          cargo apk build -p hub-app --lib --release && cp target/release/apk/*.apk "$RUNNER_TEMP/real.apk"
+          # the stand-in speaks plain HTTP, which Android refuses unless the app asks for it
+          sed -i 's/^label = "Data Hub"/label = "Data Hub"\nuses_cleartext_traffic = true/' crates/hub-app/Cargo.toml
+          touch crates/hub-app/src/phone_ingest.rs
+          DATAHUB_SITE=http://10.0.2.2:8080 cargo apk build -p hub-app --lib --release && cp target/release/apk/*.apk "$RUNNER_TEMP/test.apk"
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: nohup python3 scripts/android_e2e/site.py 8080 /tmp/site.log > /tmp/site.out 2>&1 &
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            python3 scripts/android_e2e/run.py "$RUNNER_TEMP/test.apk" /tmp/e2e
+            if [ "${{ github.event_name }}" = workflow_dispatch ]; then python3 scripts/android_e2e/run.py "$RUNNER_TEMP/real.apk" /tmp/e2e --live; fi
+      - if: always()
+        run: cp /tmp/site.log /tmp/site.out /tmp/e2e/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e
+          path: /tmp/e2e

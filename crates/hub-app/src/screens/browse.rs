@@ -105,7 +105,7 @@ impl App {
                             self.toast(ui.ctx(), "Online fetching is off. Set a scrape relay or the personal-use flag in Settings, or import a saved page.");
                         } else {
                             self.open_on_done = true;
-                            library::spawn_build(self.root.clone(), Source::WhoScored(s), self.prefs.online(), self.prefs.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
+                            library::spawn_build(self.root.clone(), Source::WhoScored(s), self.prefs.online(), self.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                         }
                     }
                     if ghost(ui, "Sample match", lt()) && !running {
@@ -121,7 +121,7 @@ impl App {
                         let name = f.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
                         if ui.add(egui::Button::new(RichText::new(format!("⤓  {name}")).font(body(13.0))).min_size(Vec2::new(ui.available_width(), 48.0))).clicked() && !running {
                             self.open_on_done = true;
-                            library::spawn_build(self.root.clone(), Source::WhoScored(f.display().to_string()), self.prefs.online(), self.prefs.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
+                            library::spawn_build(self.root.clone(), Source::WhoScored(f.display().to_string()), self.prefs.online(), self.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                         }
                     }
                 } else {
@@ -141,7 +141,7 @@ impl App {
                             if ghost(ui, "Retry", lt()) && !running && !inp.trim().is_empty() {
                                 self.failed = None;
                                 self.open_on_done = true;
-                                library::spawn_build(self.root.clone(), Source::WhoScored(inp.trim().to_string()), self.prefs.online(), self.prefs.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
+                                library::spawn_build(self.root.clone(), Source::WhoScored(inp.trim().to_string()), self.prefs.online(), self.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                             }
                             if ghost(ui, "Dismiss", lt()) {
                                 self.failed = None;
@@ -507,7 +507,7 @@ impl App {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new(if running { "Building the report…" } else { "Waiting for the build…" }).font(head(22.0)).color(TEXT_PRIMARY));
                             ui.add_space(4.0);
-                            ui.label(RichText::new("The packet is on this computer: the boards are rendered on the device. The viewer opens as soon as the first boards are ready.").font(body(12.0)).color(TEXT_SECONDARY));
+                            ui.label(RichText::new("The match data is here: the boards are drawn on this device. The viewer opens as soon as the first boards are ready.").font(body(12.0)).color(TEXT_SECONDARY));
                             ui.add_space(10.0);
                             self.build_status(ui, true);
                         });
@@ -1218,6 +1218,7 @@ impl App {
                             }
                             ui.label(RichText::new("These sites' terms generally prohibit automated scraping and redistribution. Keep this for personal use, one polite request per match, cached afterwards. If WhoScored shows a bot wall, save the page in a browser and import it instead.").font(body(12.0)).color(sub()));
                         });
+                        if !crate::phone() {
                         section_title(ui, "Scrape relay (GitHub Actions)", lt());
                         card(lt()).show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -1266,6 +1267,7 @@ impl App {
                                 self.toast(ui.ctx(), if self.prefs.relay().is_some() { "Relay saved" } else { "Relay disabled (enter owner/name)" });
                             }
                         });
+                        }
                     }
                     _ => {
                         section_title(ui, "Cache", lt());

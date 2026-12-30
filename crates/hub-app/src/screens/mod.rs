@@ -192,15 +192,19 @@ impl App {
             Screen::Creator => 8,
             Screen::Settings => 9,
         };
-        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Scout", icon::BINOCULARS, Screen::Scout), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Characters", icon::SMILEY, Screen::Designer), ("Creator", icon::STRATEGY, Screen::Creator), ("Settings", icon::GEAR_SIX, Screen::Settings)];
+        // the Android version has no characters and no creator, so Settings moves up
+        let section = if crate::phone() && section == 9 { 7 } else { section };
+        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Scout", icon::BINOCULARS, Screen::Scout), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Characters", icon::SMILEY, Screen::Designer), ("Creator", icon::STRATEGY, Screen::Creator), ("Settings", icon::GEAR_SIX, Screen::Settings)].into_iter().filter(|(_, _, s)| !(crate::phone() && s.computer_only())).collect::<Vec<_>>();
         // navigation rows: 40 tall with 2 between them, icons in one 20 box, labels on one line
         let mut y = rect.top() + 88.0;
+        // a phone on its side is lower than the menu is long: the rows move together
+        let step = 42.0f32.min((rect.bottom() - 8.0 - y) / items.len() as f32);
         // the lime pill glides to the row that was chosen
-        let pill_y = glide(ui.ctx(), ui.scope_id().with("side_pill"), y + section as f32 * 42.0, ARRIVE);
-        let pill = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, pill_y), Vec2::new(rect.width() - 24.0, 40.0));
-        ui.painter().rect_filled(pill, 20.0, ACCENT);
+        let pill_y = glide(ui.ctx(), ui.scope_id().with("side_pill"), y + section as f32 * step, ARRIVE);
+        let pill = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, pill_y), Vec2::new(rect.width() - 24.0, step - 2.0));
+        ui.painter().rect_filled(pill, pill.height() / 2.0, ACCENT);
         for (i, (label, icon, target)) in items.iter().enumerate() {
-            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, 40.0));
+            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 12.0, y), Vec2::new(rect.width() - 24.0, step - 2.0));
             let resp = ui.interact(r, ui.scope_id().with(("side", i)), Sense::click());
             // black icon and label while the pill is over the row
             let active = (pill_y - y).abs() < 21.0;
@@ -221,7 +225,10 @@ impl App {
                     self.tab(target.clone());
                 }
             }
-            y += 42.0;
+            y += step;
+        }
+        if y + 100.0 > rect.bottom() {
+            return;
         }
         // data status at the foot of the sidebar
         let foot = egui::Rect::from_min_max(egui::pos2(rect.left() + 16.0, rect.bottom() - 188.0), egui::pos2(rect.right() - 16.0, rect.bottom() - 16.0));

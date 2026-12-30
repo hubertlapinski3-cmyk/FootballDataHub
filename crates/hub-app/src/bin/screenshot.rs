@@ -253,22 +253,55 @@ fn rename_dortmund(app: &mut App) {
     }
 }
 
+/// SHOT_PHONE=1: the Android version: before the first fetch, while it runs, after a stop, and the screens it has.
+fn phone_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
+    use hub_app::data::Task;
+    let shot = |h: &mut Harness, name: &str, t: Task, y: f32| {
+        *h.app.data.task.lock().unwrap() = t;
+        h.shot(&o(name), y);
+    };
+    h.app.data.catalog = None;
+    h.app.data.index = None;
+    h.app.prefs.last_weekly.clear();
+    h.app.stack = vec![Screen::Home];
+    shot(h, "phone_1_first.png", Task::default(), 0.0);
+    h.app.data.reload();
+    let running = Task { running: true, kind: hub_app::phone_ingest::KIND.into(), done: 37, total: 412, label: "Bundesliga · 12 Dec · about 48 min left".into(), ..Default::default() };
+    shot(h, "phone_2_running.png", running, 0.0);
+    let stopped = Task { summary: Some("37 new matches · 120 already here".into()), error: Some("www.whoscored.com blocked the request with Cloudflare's bot check.".into()), ..Default::default() };
+    shot(h, "phone_3_stopped.png", stopped, 0.0);
+    h.app.settings_tab = 1;
+    h.app.stack = vec![Screen::Home, Screen::Settings];
+    shot(h, "phone_4_settings.png", Task::default(), 0.0);
+    h.app.stack = vec![Screen::Home, Screen::Matches];
+    h.app.data.league = 1;
+    shot(h, "phone_5_matches.png", Task::default(), 0.0);
+    h.app.stack = vec![Screen::Home, Screen::Hub(0)];
+    shot(h, "phone_6_hub_end.png", Task::default(), 9000.0);
+    h.size = Vec2::new(915.0, 412.0);
+    h.app.stack = vec![Screen::Home];
+    shot(h, "phone_7_landscape.png", Task::default(), 0.0);
+}
+
 fn main() {
+    let phone = std::env::var("SHOT_PHONE").is_ok();
+    hub_app::pretend_phone(phone);
     let args: Vec<String> = std::env::args().collect();
     let root = PathBuf::from(args.get(1).cloned().unwrap_or("shot_data".into()));
     let out = PathBuf::from(args.get(2).cloned().unwrap_or("shots".into()));
     std::fs::create_dir_all(&out).unwrap();
     let ctx = egui::Context::default();
     // the bundled multi-league fixture stands in for the published catalog and scouting index (no network)
-    std::fs::create_dir_all(root.join("catalog")).unwrap();
+    let store = if phone { "ingest/data" } else { "catalog" };
+    std::fs::create_dir_all(root.join(store)).unwrap();
     // a real catalog already on disk wins: the hub needs it to find the packet of a real match
-    if !root.join("catalog/catalog.json").exists() {
-        std::fs::write(root.join("catalog/catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
+    if !root.join(store).join("catalog.json").exists() {
+        std::fs::write(root.join(store).join("catalog.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/catalog.json")).unwrap();
     }
-    std::fs::write(root.join("catalog/team_matches.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches.json")).unwrap();
-    std::fs::write(root.join("catalog/team_matches_history.json.gz"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches_history.json.gz")).unwrap();
-    std::fs::write(root.join("catalog/scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
-    std::fs::write(root.join("catalog/scout_index_champions-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_champions-league.json")).unwrap();
+    std::fs::write(root.join(store).join("team_matches.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches.json")).unwrap();
+    std::fs::write(root.join(store).join("team_matches_history.json.gz"), include_bytes!("../../../hub-core/tests/fixtures/scout/team_matches_history.json.gz")).unwrap();
+    std::fs::write(root.join(store).join("scout_index.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index.json")).unwrap();
+    std::fs::write(root.join(store).join("scout_index_champions-league.json"), include_bytes!("../../../hub-core/tests/fixtures/scout/scout_index_champions-league.json")).unwrap();
     let mut app = App::new(&ctx, root.clone());
     app.data.refresh_started = true;
     // Tuesday 1 Dec 2026, a week after the last update: the weekly update is due
@@ -326,6 +359,9 @@ if pw.is_none() {
             h.shot(&o(&format!("board_{id}.png")), 0.0);
         }
         return;
+    }
+    if phone {
+        return phone_pages(&mut h, &o);
     }
     // SHOT_ONLY_HUB=1: just the match hub, for design checks against a real packet
     if std::env::var("SHOT_ONLY_HUB").is_ok() {

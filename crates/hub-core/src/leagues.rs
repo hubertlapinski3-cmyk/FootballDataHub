@@ -24,6 +24,49 @@ pub fn enabled_slugs() -> Vec<String> {
         .collect()
 }
 
+/// Where a league's fixtures are on WhoScored.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct LeagueConfig {
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default = "on")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub region_id: u32,
+    #[serde(default)]
+    pub tournament_id: u32,
+    #[serde(default)]
+    pub season_id: u32,
+    #[serde(default)]
+    pub stage_id: u32,
+    #[serde(default)]
+    pub stages: Vec<Stage>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Stage {
+    pub stage_id: u32,
+}
+
+fn on() -> bool {
+    true
+}
+
+impl LeagueConfig {
+    /// Every stage of the season: the regular season plus any split or play-offs.
+    pub fn stage_ids(&self) -> Vec<String> {
+        if self.stages.is_empty() { vec![self.stage_id.to_string()] } else { self.stages.iter().map(|s| s.stage_id.to_string()).collect() }
+    }
+}
+
+/// The leagues the ingest fetches, with their WhoScored ids.
+pub fn enabled() -> Vec<LeagueConfig> {
+    let all: Vec<LeagueConfig> = serde_json::from_value(parsed()["leagues"].clone()).unwrap_or_default();
+    all.into_iter().filter(|l| l.enabled && !l.url.is_empty() && l.season_id > 0).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,5 +74,8 @@ mod tests {
     fn embedded_config_is_the_top5() {
         assert_eq!(season(), "2026-27");
         assert_eq!(enabled_slugs(), ["premier-league", "la-liga", "bundesliga", "serie-a", "ligue-1"]);
+        let l = enabled();
+        assert_eq!(l.iter().map(|l| l.slug.clone()).collect::<Vec<_>>(), enabled_slugs());
+        assert_eq!((l[2].region_id, l[2].tournament_id, l[2].season_id, l[2].stage_ids()), (81, 3, 11217, vec!["25666".to_string()]));
     }
 }

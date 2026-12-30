@@ -13,6 +13,7 @@ pub mod definitions;
 pub mod catalog;
 pub mod derive;
 pub mod fonts;
+pub mod harvest;
 pub mod ingest;
 pub mod leagues;
 pub mod ml;
