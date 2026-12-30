@@ -58,9 +58,13 @@ def until(what, test, secs):
     (OUT / "logcat.txt").write_text(log)
     print("in front:", *[l.strip() for l in adb("shell", "dumpsys", "window").splitlines() if "mCurrentFocus" in l])
     print("the site was asked:", *asked("")[-30:], sep="\n  ")
-    tags = (" datahub ", " AndroidRuntime:", " DEBUG ", " libc ", "lowmemorykiller", " chromium:", " cr_")
-    said = [l for l in log.splitlines() if any(t in l for t in tags) or ("ActivityManager" in l and APP in l)]
-    print("the app and the system wrote:", *[l[:240] for l in said][-80:], sep="\n  ")
+    print("the app runs as:", adb("shell", "pidof", APP, check=False).strip() or "nothing")
+    said = [l for l in log.splitlines() if " datahub " in l or " datahub:" in l or "AndroidRuntime" in l or "lowmemorykiller" in l]
+    print("the app wrote:", *[l[:240] for l in said][-60:], sep="\n  ")
+    kinds = ("wm_", "am_kill", "am_proc_died", "am_proc_start", "am_anr", "am_crash", "am_low_memory", "am_wtf")
+    events = [l for l in adb("logcat", "-b", "events", "-d", check=False).splitlines() if any(k in l for k in kinds) and (APP in l or "launcher" in l or "am_low" in l)]
+    print("what the system did:", *[l[:240] for l in events][-80:], sep="\n  ")
+    print("why it ended before:", adb("shell", "dumpsys", "activity", "exit-info", APP, check=False)[:3000])
     print("crashes:", *[l[:240] for l in adb("logcat", "-b", "crash", "-d", check=False).splitlines()][-90:], sep="\n  ", flush=True)
     raise SystemExit(f"not reached: {what}")
 
@@ -82,6 +86,7 @@ adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
 adb("uninstall", APP, check=False)
 adb("install", APK)
+adb("logcat", "-G", "16M", check=False)
 adb("logcat", "-c", check=False)
 start()
 shot("1_first_start")
