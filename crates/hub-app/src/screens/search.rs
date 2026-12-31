@@ -82,7 +82,7 @@ impl App {
         let screen = |(n, s): &(&str, Screen)| Hit { kind: "Screen", title: n.to_string(), line: String::new(), crests: vec![], slug: String::new(), goal: Goal::Go(s.clone()) };
         let saved = |i: usize| {
             let s = &self.lib.entries[i].s;
-            Hit { kind: "Report", title: format!("{} {}–{} {}", s.home, s.score[0], s.score[1], s.away), line: format!("{} · {}", s.competition, s.date), crests: vec![s.home.clone(), s.away.clone()], slug: String::new(), goal: Goal::Saved(i) }
+            Hit { kind: "Report", title: format!("{} {}–{} {}", s.home, s.score[0], s.score[1], s.away), line: format!("{} · {}", s.competition, short_date(&s.date)), crests: vec![s.home.clone(), s.away.clone()], slug: String::new(), goal: Goal::Saved(i) }
         };
         let q: Vec<String> = plain(query).split_whitespace().map(str::to_string).collect();
         if q.is_empty() {
@@ -266,7 +266,9 @@ impl App {
         }
         x += if h.crests.is_empty() { 0.0 } else { 6.0 };
         let p = ui.painter().clone();
-        let max = r.right() - x - 86.0;
+        // a narrow list gives the room to the names; what it is shows in the crests and the second line
+        let tag = w >= 460.0;
+        let max = r.right() - x - if tag { 86.0 } else { 12.0 };
         let a = one_line(ui, &h.title, semi(14.0), TEXT_PRIMARY, max);
         let ah = a.size().y;
         if h.line.is_empty() {
@@ -277,7 +279,9 @@ impl App {
             p.galley(egui::pos2(x, y), a, TEXT_PRIMARY);
             p.galley(egui::pos2(x, y + ah), b, TEXT_SECONDARY);
         }
+        if tag {
         p.text(egui::pos2(r.right() - 14.0, r.center().y), Align2::RIGHT_CENTER, h.kind, semi(11.0), if on { ACCENT } else { TEXT_MUTED });
+        }
         resp.clicked()
     }
 }

@@ -34,6 +34,13 @@ impl App {
     pub fn league_strip(&mut self, ui: &mut Ui, id: &str) {
         let mut labels: Vec<&str> = vec!["Saved", "All 5"];
         labels.extend(League::TOP5.iter().map(|l| l.pill()));
+        if self.class == crate::layout::Class::Compact {
+            let cur = self.data.league;
+            if let Some(i) = chip_row(ui, id, &labels, &|i| i == cur) {
+                self.data.league = i;
+            }
+            return;
+        }
         let mut hit = None;
         let mut pills = |ui: &mut Ui| {
             for (i, l) in labels.iter().enumerate() {
@@ -42,9 +49,7 @@ impl App {
                 }
             }
         };
-        if self.class == crate::layout::Class::Compact {
-            ScrollArea::horizontal().id_salt(("leagues", id)).auto_shrink([false, true]).show(ui, |ui| ui.horizontal(|ui| pills(ui)));
-        } else {
+        {
             // the strip wraps on the width the screen had before its table wide-typed the row
             let w = ui.available_width();
             ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(egui::Align::Min), |ui| {
@@ -145,7 +150,7 @@ impl App {
             away: &m.away,
             crests: self.club_crests(&ui.ctx().clone(), &m.home, &m.away),
             score: Some([m.score[0] as u32, m.score[1] as u32]),
-            over: m.date.get(..10).unwrap_or(&m.date),
+            over: &short_date(&m.date),
             left: (&comp, String::new()),
             right: (state, String::new()),
             tone,
@@ -166,22 +171,26 @@ impl App {
             if running {
                 ui.label(RichText::new("Loading league data…").font(body(13.0)).color(sub()));
             } else {
-                ui.label(RichText::new(err.unwrap_or_else(|| if crate::phone() { "No league matches on this phone yet" } else { "League data has not been published yet" }.into())).font(body(13.0)).color(sub()));
-                if ghost(ui, if crate::phone() { "Fetch matches" } else { "Try again" }, lt()) {
+                ui.label(RichText::new(err.filter(|_| !(crate::phone() && limit.is_some())).unwrap_or_else(|| if crate::phone() { "No league matches on this phone yet" } else { "League data has not been published yet" }.into())).font(body(13.0)).color(sub()));
+                // on Home the card above has the button already
+                if !(crate::phone() && limit.is_some()) && ghost(ui, if crate::phone() { "Fetch matches" } else { "Try again" }, lt()) {
                     self.refresh_data(&ctx);
                 }
             }
             return;
         };
         let rows = cat.matches(f, &self.data.query);
-        let shown = limit.map(|n| n.min(rows.len())).unwrap_or(rows.len().min(60));
+        // sixty at a time; the count goes with the filter it was raised for
+        let more = ui.scope_id().with(("remote_more", self.data.league, &self.data.query));
+        let page = ui.data(|d| d.get_temp::<usize>(more)).unwrap_or(60);
+        let shown = limit.unwrap_or(page).min(rows.len());
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(format!("{} matches · season {}", rows.len(), cat.season)).font(body(12.0)).color(sub()));
             if running {
                 ui.label(RichText::new("· updating").font(body(12.0)).color(sub()));
             }
         });
-        if let Some(e) = &err {
+        if let Some(e) = err.as_ref().filter(|_| !(crate::phone() && limit.is_some())) {
             ui.label(RichText::new(e.chars().take(160).collect::<String>()).font(body(12.0)).color(sub()));
         }
         let mut open: Option<CatalogMatch> = None;
@@ -198,6 +207,9 @@ impl App {
                 }
             });
             ui.add_space(8.0);
+        }
+        if limit.is_none() && shown < rows.len() && ghost(ui, &format!("Show more ({} left)", rows.len() - shown), lt()) {
+            ui.data_mut(|d| d.insert_temp(more, page + 60));
         }
         if rows.is_empty() {
             ui.label(RichText::new("Nothing matches this filter").font(body(13.0)).color(sub()));
@@ -290,44 +302,67 @@ impl App {
                 self.task_progress(ui, &t);
                 return;
             }
-            ui.label(RichText::new("Matches from WhoScored").font(bold(13.0)).color(accent()));
             ui.label(RichText::new(match have {
-                0 => "This phone opens the match pages itself, newest first, and builds the reports. Pick the leagues and start.".to_string(),
-                n => format!("{n} matches on this phone. Only new ones are fetched."),
-            }).font(body(13.0)).color(fg()));
+                0 => "Get matches from WhoScored".to_string(),
+                n => format!("{n} matches on this phone"),
+            }).font(semi(16.0)).color(fg()));
+            let last = self.last_weekly().map(|d| format!("Last complete fetch {}. ", d.format("%a %-d %b"))).unwrap_or_default();
+            ui.label(RichText::new(match have {
+                0 => "The phone opens the match pages itself, newest first, and builds the reports.".to_string(),
+                _ => format!("{last}Only new matches are downloaded."),
+            }).font(body(13.0)).color(sub()));
+            // which leagues and how far back: open for the first fetch, folded away afterwards
+            let id = ui.scope_id().with("fetch_options");
+            let mut open = have == 0 || ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
             ui.add_space(4.0);
-            let all = matchhub::leagues::enabled();
-            let mut picked: Vec<String> = crate::phone_ingest::chosen(&self.prefs.phone_leagues).into_iter().map(|l| l.slug).collect();
-            let mut changed = false;
-            let labels: Vec<(String, &str)> = all.iter().filter_map(|l| League::from_slug(&l.slug).map(|x| (l.slug.clone(), x.pill()))).collect();
-            ScrollArea::horizontal().id_salt("phone_leagues").auto_shrink([false, true]).show(ui, |ui| {
+            let mut go = false;
+            if have > 0 {
+                ui.horizontal_wrapped(|ui| {
+                    go = cta(ui, "Fetch new matches", true);
+                    if ghost(ui, if open { "Close" } else { "Options" }, lt()) {
+                        open = !open;
+                        ui.data_mut(|d| d.insert_temp(id, open));
+                    }
+                });
+            }
+            if open {
+                ui.label(RichText::new("Leagues").font(bold(12.0)).color(sub()));
+                let all = matchhub::leagues::enabled();
+                let mut picked: Vec<String> = crate::phone_ingest::chosen(&self.prefs.phone_leagues).into_iter().map(|l| l.slug).collect();
+                let mut changed = false;
+                let labels: Vec<(String, &str)> = all.iter().filter_map(|l| League::from_slug(&l.slug).map(|x| (l.slug.clone(), x.pill()))).collect();
+                let names: Vec<&str> = labels.iter().map(|l| l.1).collect();
+                // the last one stays: a run needs a league
+                if let Some(i) = chip_row_on(ui, "phone_leagues", &names, &|i| picked.contains(&labels[i].0), BG_SURFACE) {
+                    let slug = &labels[i].0;
+                    if !picked.contains(slug) {
+                        picked.push(slug.clone());
+                        changed = true;
+                    } else if picked.len() > 1 {
+                        picked.retain(|s| s != slug);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.prefs.phone_leagues = if picked.len() == all.len() { vec![] } else { picked };
+                    self.save_prefs();
+                }
                 ui.horizontal(|ui| {
-                    for (slug, label) in &labels {
-                        let on = picked.contains(slug);
-                        // the last one stays: a run needs a league
-                        if chip(ui, label, on, lt()) && !(on && picked.len() == 1) {
-                            if on { picked.retain(|s| s != slug) } else { picked.push(slug.clone()) }
-                            changed = true;
+                    for (recent, label) in [(false, "Whole season"), (true, "Last month")] {
+                        if chip(ui, label, self.prefs.phone_recent == recent, lt()) && self.prefs.phone_recent != recent {
+                            self.prefs.phone_recent = recent;
+                            self.save_prefs();
                         }
                     }
                 });
-            });
-            if changed {
-                self.prefs.phone_leagues = if picked.len() == all.len() { vec![] } else { picked };
-                self.save_prefs();
             }
-            ui.horizontal(|ui| {
-                for (recent, label) in [(false, "Whole season"), (true, "Last month")] {
-                    if chip(ui, label, self.prefs.phone_recent == recent, lt()) && self.prefs.phone_recent != recent {
-                        self.prefs.phone_recent = recent;
-                        self.save_prefs();
-                    }
-                }
-            });
             if have == 0 && !self.prefs.phone_recent {
                 ui.label(RichText::new("A whole season of all five leagues is several hundred pages: use Wi-Fi and a charger. You can stop at any time and go on later.").font(body(12.0)).color(sub()));
             }
-            if cta(ui, "Fetch matches", true) {
+            if have == 0 {
+                go = cta(ui, "Fetch matches", true);
+            }
+            if go {
                 self.start_phone_fetch(&ctx);
             }
             if let Some(s) = &t.summary {
@@ -335,9 +370,6 @@ impl App {
             }
             if let Some(e) = &t.error {
                 ui.label(RichText::new(e.chars().take(300).collect::<String>()).font(body(12.0)).color(RATING_LOW));
-            }
-            if let Some(d) = self.last_weekly() {
-                ui.label(RichText::new(format!("Last complete fetch: {}", d.format("%a %-d %b"))).font(body(12.0)).color(sub()));
             }
         });
     }
@@ -356,7 +388,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Historical seasons").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the Top 5 leagues the source covers. League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty (—) where no event data exists.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the Top 5 leagues the source covers. League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty where no event data exists.").font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{seasons} seasons in the tables")).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(if st.total > 0 { st.done as f32 / st.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
@@ -412,7 +444,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Club crests").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new("Missing crests download by themselves when the app starts, straight from Transfermarkt, matched to each club through the Reep register — no scripts or computer needed. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Missing crests download by themselves when the app starts, straight from Transfermarkt. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
             ui.label(RichText::new(format!("{on_device} crests on this device")).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(6.0).fill(accent()));
@@ -550,7 +582,7 @@ impl App {
     // ------------------------------------------------------------------ league scout
 
     pub fn scout_screen(&mut self, ui: &mut Ui) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Explore", "Scout") {
                 self.back();
             }
@@ -563,15 +595,10 @@ impl App {
     }
 
     fn scout_chips(ui: &mut Ui, id: &str, labels: &[&str], cur: &mut usize) {
-        ScrollArea::horizontal().id_salt(("scoutchips", id)).auto_shrink([false, true]).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (i, l) in labels.iter().enumerate() {
-                    if chip(ui, l, *cur == i, true) {
-                        *cur = i;
-                    }
-                }
-            });
-        });
+        let now = *cur;
+        if let Some(i) = chip_row(ui, id, labels, &|i| i == now) {
+            *cur = i;
+        }
     }
 
     /// Filters and the sortable leaderboard.
@@ -625,7 +652,9 @@ impl App {
         let mut open: Option<u64> = None;
         let mut sort_to: Option<usize> = None;
         // header: the sticky name cell, then the sortable figure columns
-        let right_w = cell_w * (3.0 + COLUMNS.len() as f32);
+        // the league stands under the name with the club, so the figures begin at once
+        let min_w = 56.0 * k.sqrt();
+        let right_w = min_w + cell_w * COLUMNS.len() as f32;
         // two parts placed by hand at the same top edge, so the sticky name column and the scrolling
         // figures stay on the same row lines whatever the scroll area adds around itself
         let top_left = ui.cursor().min;
@@ -647,7 +676,9 @@ impl App {
                     pt.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                     let g = one_line(ui, &p.short, semi(13.0), TEXT_PRIMARY, name_w - bw - 10.0);
                     pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.12), g, TEXT_PRIMARY);
-                    let g2 = one_line(ui, &p.team, body(11.0), TEXT_SECONDARY, name_w - 8.0);
+                    let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
+                    let under = if self.data.s_league == 0 && !lg.is_empty() { format!("{} · {lg}", p.team) } else { p.team.clone() };
+                    let g2 = one_line(ui, &under, body(11.0), TEXT_SECONDARY, name_w - 8.0);
                     pt.galley(egui::pos2(r.left() + 4.0, r.top() + row_h * 0.56), g2, TEXT_SECONDARY);
                     // role badge
                     let br = egui::Rect::from_min_size(egui::pos2(r.right() - bw - 4.0, r.top() + row_h * 0.14), Vec2::new(bw, bh));
@@ -668,10 +699,8 @@ impl App {
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
-                        for (label, w) in [("League", cell_w + 20.0), ("Min", cell_w - 20.0)] {
-                            let (r, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-                            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, label, semi(12.0), TEXT_SECONDARY);
-                        }
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(min_w, 40.0), Sense::hover());
+                        ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, "Min", semi(12.0), TEXT_SECONDARY);
                         for (k, (head_label, _)) in COLUMNS.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w, 40.0), Sense::click());
                             let on = self.data.s_sort == k;
@@ -689,18 +718,9 @@ impl App {
                     for (zi, p) in rows.iter().take(shown).map(|i| &ix.players[*i]).enumerate() {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
-                            let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w + 20.0, row_h), Sense::click());
-                            zebra(ui, egui::Rect::from_min_size(r.min, Vec2::new(cell_w * (2.0 + COLUMNS.len() as f32), row_h)), zi);
-                            let pt = ui.painter();
-                            pt.line_segment([r.left_bottom(), egui::pos2(r.right() + cell_w * 5.0, r.bottom())], Stroke::new(1.0, BORDER_SUBTLE));
-                            let lg = League::from_slug(&p.league).map(|l| l.pill()).unwrap_or("");
-                            let g = one_line(ui, lg, body(12.0), TEXT_SECONDARY, r.width() - 12.0);
-                            let gp = egui::pos2(r.right() - 8.0 - g.size().x, r.center().y - g.size().y / 2.0);
-                            pt.galley(gp, g, TEXT_SECONDARY);
-                            if resp.clicked() {
-                                open = Some(p.id);
-                            }
-                            let (r, resp) = ui.allocate_exact_size(Vec2::new(cell_w - 20.0, row_h), Sense::click());
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(min_w, row_h), Sense::click());
+                            zebra(ui, egui::Rect::from_min_size(r.min, Vec2::new(right_w, row_h)), zi);
+                            ui.painter().line_segment([r.left_bottom(), egui::pos2(r.left() + right_w, r.bottom())], Stroke::new(1.0, BORDER_SUBTLE));
                             ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", p.minutes), fig(15.0), TEXT_PRIMARY);
                             if resp.clicked() {
                                 open = Some(p.id);
@@ -925,7 +945,7 @@ impl App {
             self.back();
             return;
         };
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Player", &row.name) {
                 self.back();
             }

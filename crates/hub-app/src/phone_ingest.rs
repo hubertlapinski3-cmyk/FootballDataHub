@@ -47,6 +47,25 @@ pub fn span(secs: f32) -> String {
     if m < 60 { format!("about {m} min left") } else { format!("about {} h {:02} min left", m / 60, m % 60) }
 }
 
+/// One at a time: the repair at the start and a fetch both write the lists.
+static LISTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn make_lists(out: &Path) -> Result<()> {
+    let _one = LISTS.lock().unwrap_or_else(|e| e.into_inner());
+    ingest::finalize(out, &matchhub::leagues::season(), 270.0).map(|_| ())
+}
+
+/// Brings the lists up to date with the matches on the phone when the last fetch was cut short, without any
+/// network. The app sees the new catalog by itself. True when there was something to do.
+pub fn repair(root: &Path) -> Result<bool> {
+    let out = root.join("ingest").join("data");
+    if !ingest::stale(&out) {
+        return Ok(false);
+    }
+    make_lists(&out)?;
+    Ok(true)
+}
+
 /// Fetches what is missing and builds it. What is done stays, whatever ends the run.
 pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConfig>, since: Option<NaiveDate>, today: NaiveDate, task: &SharedTask, wake: &dyn Fn()) -> Result<Outcome> {
     let dir = root.join("ingest");
@@ -68,7 +87,7 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
         go
     };
     let freshen = || -> Result<()> {
-        ingest::finalize(&out, &season, 270.0)?;
+        make_lists(&out)?;
         task.lock().unwrap().reload = true;
         wake();
         Ok(())
@@ -76,7 +95,7 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
     // raw files the last run saved but did not get to build (the app was closed)
     let opts = ingest::IngestOptions { raw_dir: dir.join("raw"), out_dir: out.clone(), cache_dir: cache.clone(), season: season.clone(), league: None, max_matches: None, online: false, force: false, pool_minutes: 270.0 };
     let left = ingest::ingest_while(&opts, &mut |s| say(&format!("Building {s}"), None))?;
-    if left.processed + left.rebuilt > 0 {
+    if left.processed + left.rebuilt > 0 || ingest::stale(&out) {
         freshen()?;
     }
     if left.cancelled {
@@ -116,7 +135,7 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
             !task.lock().unwrap().cancel
         }
     })?;
-    if unread > 0 || (built == 0 && !out.join("catalog.json").exists() && rep.known > 0) {
+    if unread > 0 {
         say("Building the tables and the season figures", None);
         freshen()?;
     }
@@ -127,8 +146,12 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
     if rep.empty > 0 {
         parts.push(format!("{} without data yet", rep.empty));
     }
-    if rep.failed.len() + unbuilt > 0 {
-        parts.push(format!("{} failed", rep.failed.len() + unbuilt));
+    let failed = rep.failed.len() - rep.leagues_failed.len() + unbuilt;
+    if failed > 0 {
+        parts.push(format!("{failed} failed, tried again next time"));
+    }
+    if !rep.leagues_failed.is_empty() {
+        parts.push(format!("no fixtures for {}", rep.leagues_failed.join(", ")));
     }
     if rep.cancelled {
         parts.push("stopped, it goes on from here next time".into());
@@ -136,7 +159,7 @@ pub fn run(root: &Path, page: &mut dyn Page, site: &str, leagues: Vec<LeagueConf
     for (what, why) in &rep.failed {
         log::warn!("{what}: {why}");
     }
-    Ok(Outcome { summary: parts.join(" · "), complete: !rep.cancelled && rep.stopped.is_none(), error: rep.stopped })
+    Ok(Outcome { summary: parts.join(" · "), complete: !rep.cancelled && rep.stopped.is_none() && rep.leagues_failed.is_empty(), error: rep.stopped })
 }
 
 /// Packet and rows of one raw file. `silent` counts the matches in a row neither extra source answered for:

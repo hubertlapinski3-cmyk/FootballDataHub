@@ -265,13 +265,14 @@ impl App {
         let p = ui.painter();
         p.rect_filled(pill, pill.height() / 2.0, BG_CONTROL);
         p.rect_stroke(pill, pill.height() / 2.0, Stroke::new(1.0, BORDER_SUBTLE), egui::StrokeKind::Inside);
-        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare), ("Settings", icon::GEAR_SIX, Screen::Settings)];
+        let items = [("Home", icon::HOUSE, Screen::Home), ("Matches", icon::SOCCER_BALL, Screen::Matches), ("BVB", icon::SHIELD_STAR, Screen::Bvb), ("Fantasy", icon::T_SHIRT, Screen::Fantasy), ("Tables", icon::RANKING, Screen::Table), ("Compare", icon::SCALES, Screen::Compare)];
         // the active destination is wider than the rest, so its lime segment is an elongated pill
-        let units: f32 = items.iter().map(|(_, _, t)| if cur == t { 1.55 } else { 1.0 }).sum();
-        let unit = pill.width() / units;
-        let mut x = pill.left();
+        let units: f32 = items.iter().map(|(_, _, t)| if cur == t { 1.5 } else { 1.0 }).sum();
+        // the round ends of the bar take a little room from the outer two
+        let unit = (pill.width() - 16.0) / units;
+        let mut x = pill.left() + 8.0;
         for (i, (label, icon, target)) in items.iter().enumerate() {
-            let w = unit * if cur == target { 1.55 } else { 1.0 };
+            let w = unit * if cur == target { 1.5 } else { 1.0 };
             let r = egui::Rect::from_min_size(egui::pos2(x, pill.top()), Vec2::new(w, pill.height()));
             x += w;
             let resp = ui.interact(r, ui.scope_id().with(("nav", i)), Sense::click());
@@ -284,9 +285,9 @@ impl App {
                 ui.painter().rect_filled(a, a.height() / 2.0, BG_HOVER);
             }
             let c = if active { ON_PRIMARY } else { TEXT_SECONDARY };
-            let cy = r.center().y - 9.0;
+            let cy = r.center().y - 10.0;
             icon::paint(ui.painter(), egui::pos2(r.center().x, cy), icon, 23.0, active, c);
-            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 15.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if rect.width() < 460.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
+            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 18.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(11.0, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
             if resp.clicked() && !active {
                 self.tab(target.clone());
             }
@@ -424,7 +425,7 @@ impl App {
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(scope).font(bold(12.0)).color(TEXT_SECONDARY));
-            ui.label(RichText::new(format!("{} · {}", s.competition, s.date)).font(body(12.0)).color(TEXT_SECONDARY));
+            ui.label(RichText::new(format!("{} · {}", s.competition, short_date(&s.date))).font(body(12.0)).color(TEXT_SECONDARY));
         });
         let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
         ui.painter().rect_filled(egui::Rect::from_min_max(r.min, egui::pos2(r.center().x, r.max.y)), 0.0, hc);
@@ -527,7 +528,7 @@ impl App {
         let e = self.lib.entries[m].clone();
         let crests = self.crest_ids(&ui.ctx().clone(), m);
         // competition and date where both fit in the middle of the strip, else the date alone, whole
-        let day = chrono::NaiveDate::parse_from_str(&e.s.date, "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| e.s.date.clone());
+        let day = short_date(&e.s.date);
         let both = if e.s.competition.is_empty() { day.clone() } else { format!("{} · {day}", e.s.competition) };
         let fits = ui.painter().layout_no_wrap(both.clone(), semi(10.5), TEXT_PRIMARY).size().x <= (width + 42.0) * 0.40 - 12.0;
         let over = if fits { both } else { day };
@@ -814,10 +815,12 @@ pub fn avatar_disc(p: &egui::Painter, c: egui::Pos2, r: f32, name: &str, face: O
         p.text(c, egui::Align2::CENTER_CENTER, ini.to_uppercase(), semi(r * 0.67), col.gamma_multiply(1.0 - shown));
     }
     if let Some((t, a)) = face {
-        // portraits are upright, and the square under their top edge holds the whole head
+        // portraits are upright: a square near their top edge holds the whole head, a little lower than the edge
+        // itself because the circle would cut the chin
         let [w, h] = t.size();
         let k = (w as f32 / h.max(1) as f32).min(1.0);
-        let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, k));
+        let top = ((1.0 - k) * 0.3).min(k * 0.1);
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(1.0, top + k));
         let sq = egui::Rect::from_center_size(c, Vec2::splat(r * 2.0));
         p.add(egui::epaint::RectShape::filled(sq, r, NO_TINT.gamma_multiply(*a)).with_texture(t.id(), uv));
     }

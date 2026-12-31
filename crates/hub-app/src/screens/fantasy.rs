@@ -294,7 +294,7 @@ impl App {
         }
         self.fantasy_start(&ctx);
         self.fantasy_refresh(ui.ctx().input(|i| i.pointer.any_down()));
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Build your", "Fantasy") {
                 self.back();
             }
@@ -376,7 +376,7 @@ impl App {
         let compact = self.class == Class::Compact;
         let club_combo = |s: &mut App, ui: &mut Ui, w: f32| {
             let cur = s.fantasy.club.as_ref().and_then(|k| clubs.iter().find(|c| &c.0 == k)).map(|c| c.1.clone()).unwrap_or_else(|| "All clubs".into());
-            egui::ComboBox::from_id_salt("fantasy_club").selected_text(cur).width(w).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("fantasy_club").truncate().selected_text(cur).width(w).show_ui(ui, |ui| {
                 if ui.selectable_label(s.fantasy.club.is_none(), "All clubs").clicked() {
                     s.fantasy.club = None;
                 }
@@ -409,7 +409,7 @@ impl App {
             ScrollArea::horizontal().id_salt("fantasy_pos").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| chips(self, ui));
             });
-            let half = ((ui.available_width() - 8.0) / 2.0 - 30.0).max(90.0);
+            let half = ((ui.available_width() - 8.0) / 2.0).max(90.0);
             ui.horizontal(|ui| {
                 club_combo(self, ui, half);
                 sort_combo(self, ui, half);
@@ -425,7 +425,7 @@ impl App {
                 ui.add_space(8.0);
                 club_combo(self, ui, 170.0);
                 ui.add_space(8.0);
-                ui.label(RichText::new("Min minutes").font(body(12.0)).color(sub()));
+                ui.add(egui::Label::new(RichText::new("Min minutes").font(body(12.0)).color(sub())).extend());
                 ui.spacing_mut().slider_width = 120.0;
                 ui.add(egui::Slider::new(&mut self.fantasy.min_minutes, 0.0..=2000.0).step_by(30.0).fixed_decimals(0));
                 ui.add_space(8.0);
@@ -524,7 +524,7 @@ impl App {
         ui.add_space(6.0);
         // column widths: player, next 3, pts, steady part, attacking part, price, buy score, shortlist
         let cols: Vec<(&str, f32, Option<usize>)> = if compact {
-            vec![("Player", (width - 58.0 - 46.0 - 60.0 - 44.0).max(120.0), None), ("Pts / 90", 58.0, Some(1)), ("Buy", 46.0, Some(0)), ("Start", 60.0, None), ("", 44.0, None)]
+            vec![("Player", (width - 58.0 - 52.0 - 60.0 - 48.0).max(110.0), None), ("Pts / 90", 58.0, Some(1)), ("Buy", 52.0, Some(0)), ("Start", 60.0, None), ("", 48.0, None)]
         } else {
             let fixed = 140.0 + 3.0 * 58.0 + 82.0 + 52.0 + 72.0 + 96.0;
             vec![("Player", (width - fixed).max(170.0), None), ("Next 3", 140.0, None), ("Pts / 90", 58.0, Some(1)), ("Steady", 58.0, Some(2)), ("Attack", 58.0, Some(3)), ("€M", 82.0, Some(4)), ("Buy", 52.0, Some(0)), ("Start", 72.0, None), ("", 96.0, None)]
@@ -535,6 +535,8 @@ impl App {
         let mut toggle: Option<u64> = None;
         let mut start_to: Option<(u64, u8)> = None;
         let mut price: Option<(u64, f32)> = None;
+        // a finger needs taller buttons than a pointer, and the padding of a pill would push them out of the cell
+        let (row, btn) = if compact { (52.0, 40.0) } else { (46.0, 28.0) };
         ScrollArea::horizontal().id_salt("fantasy_x").auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let (hr, _) = ui.allocate_exact_size(Vec2::new(total, 34.0), Sense::hover());
@@ -555,7 +557,7 @@ impl App {
             }
             ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             for (i, p) in rows.iter().take(60).enumerate() {
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(total, 46.0), Sense::click());
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(total, row), Sense::click());
                 zebra(ui, r, i);
                 let is_sel = self.fantasy.selected == Some(p.id);
                 if is_sel {
@@ -639,11 +641,11 @@ impl App {
                 x += bw;
                 // start chance: a click goes 100, 75, 25, 0 and round
                 let sp = self.fantasy.keep.start.get(&p.id).copied().unwrap_or(100);
-                let scell = Rect::from_min_size(egui::pos2(x + 4.0, r.center().y - 14.0), Vec2::new(cols[ci + 1].1 - 8.0, 28.0));
+                let scell = Rect::from_min_size(egui::pos2(x + 4.0, r.center().y - btn / 2.0), Vec2::new(cols[ci + 1].1 - 8.0, btn));
                 let sc = if sp >= 100 { RATING_HIGH } else if sp >= 75 { RATING_MID } else { RATING_LOW };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(scell));
-                c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
-                c.spacing_mut().button_padding.y = 0.0;
+                c.spacing_mut().interact_size = Vec2::new(10.0, btn);
+                c.spacing_mut().button_padding = Vec2::ZERO;
                 let label = fx::START_CHOICES.iter().find(|x| x.0 == sp).map(|x| x.1).unwrap_or("");
                 let sresp = c.add_sized(scell.size(), egui::Button::new(RichText::new(format!("{sp}%")).font(semi(11.5)).color(sc)).wrap_mode(egui::TextWrapMode::Extend).fill(alpha(sc, 38)).stroke(Stroke::NONE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).on_hover_text(format!("Start chance: {label}. Click to change."));
                 if sresp.clicked() {
@@ -651,11 +653,11 @@ impl App {
                 }
                 x += cols[ci + 1].1;
                 let on = self.fantasy.keep.shortlist.contains(&p.id);
-                let sb = Rect::from_min_size(egui::pos2(x + 4.0, r.center().y - 14.0), Vec2::new(cols[ci + 2].1 - 8.0, 28.0));
+                let sb = Rect::from_min_size(egui::pos2(x + 4.0, r.center().y - btn / 2.0), Vec2::new(cols[ci + 2].1 - 8.0, btn));
                 let label = if compact { if on { "-" } else { "+" } } else if on { "Listed" } else { "+ Shortlist" };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(sb));
-                c.spacing_mut().interact_size = Vec2::new(10.0, 28.0);
-                c.spacing_mut().button_padding.y = 0.0;
+                c.spacing_mut().interact_size = Vec2::new(10.0, btn);
+                c.spacing_mut().button_padding = Vec2::ZERO;
                 let resp = c.add_sized(sb.size(), egui::Button::new(RichText::new(label).font(semi(11.5)).color(if on { accent() } else { TEXT_SECONDARY })).wrap_mode(egui::TextWrapMode::Extend).fill(if on { selected() } else { Color32::TRANSPARENT }).stroke(Stroke::new(1.0, if on { accent() } else { BORDER_SUBTLE })).corner_radius(CornerRadius::same(BUTTON_RADIUS)));
                 if resp.clicked() {
                     toggle = Some(p.id);
@@ -1110,7 +1112,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 5.0;
             ui.label(RichText::new("Transfer sandbox").font(bold(13.0)).color(accent()));
             ui.horizontal(|ui| {
-                if chip(ui, &format!("Normal ({} per matchday)", fx::NORMAL_TRANSFER_LIMIT), !self.fantasy.wildcard, true) {
+                if chip(ui, &(if ui.available_width() < 400.0 { format!("Normal ({})", fx::NORMAL_TRANSFER_LIMIT) } else { format!("Normal ({} per matchday)", fx::NORMAL_TRANSFER_LIMIT) }), !self.fantasy.wildcard, true) {
                     self.fantasy.wildcard = false;
                 }
                 if chip(ui, "Wildcard", self.fantasy.wildcard, true) {
@@ -1123,8 +1125,10 @@ impl App {
             }
             let out_text = self.fantasy.swap_out.map(name).unwrap_or_else(|| "Out".into());
             let in_text = self.fantasy.swap_in.map(name).unwrap_or_else(|| "In".into());
+            // both lists and the arrow share the card's width
+            let half = ((ui.available_width() - 40.0) / 2.0).min(150.0);
             ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("sandbox_out").selected_text(out_text).width(150.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("sandbox_out").truncate().selected_text(out_text).width(half).show_ui(ui, |ui| {
                     for p in &squad {
                         if ui.selectable_label(self.fantasy.swap_out == Some(p.id), format!("{} {}", p.pos.label(), name(p.id))).clicked() {
                             self.fantasy.swap_out = Some(p.id);
@@ -1132,7 +1136,7 @@ impl App {
                     }
                 });
                 ui.label(RichText::new(crate::icon::ARROW_RIGHT).font(body(13.0)).color(sub()));
-                egui::ComboBox::from_id_salt("sandbox_in").selected_text(in_text).width(150.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("sandbox_in").truncate().selected_text(in_text).width(half).show_ui(ui, |ui| {
                     for p in &pool {
                         if ui.selectable_label(self.fantasy.swap_in == Some(p.id), format!("{} {} {:.1}M", p.pos.label(), name(p.id), p.price)).clicked() {
                             self.fantasy.swap_in = Some(p.id);

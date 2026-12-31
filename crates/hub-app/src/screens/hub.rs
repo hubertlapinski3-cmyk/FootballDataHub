@@ -91,7 +91,7 @@ impl App {
         set_sides(self.kits(&e).map(|k| k.shirt));
         let top = format!("{} · {}", if e.s.competition.is_empty() { "Match" } else { &e.s.competition }, super::home::day_text(&e.s.date, self.data.today()));
         let compact = self.class == crate::layout::Class::Compact;
-        let side_pad = if compact { 12 } else { 8 };
+        let side_pad = if compact { 16 } else { 8 };
         egui::Frame::new().inner_margin(egui::Margin::symmetric(side_pad, 0)).show(ui, |ui| {
             let tabs = [HubTab::Overview, HubTab::Goals, HubTab::Boards];
             let labels = if compact { ["Overview", "Goals 3D", "Stats"] } else { ["Overview", "Goals in 3D", "Stats board"] };
@@ -124,6 +124,12 @@ impl App {
                 }
                 if compact {
                     next = tab_row(ui, &labels, cur);
+                    ui.add_space(12.0);
+                } else if ui.available_width() < 760.0 {
+                    // a turned phone: the pages on one line, the ways on under them
+                    next = tab_row(ui, &labels, cur);
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| self.hub_ways(ui, m));
                     ui.add_space(12.0);
                 } else if !one_row {
                     ui.horizontal(|ui| {
@@ -589,7 +595,8 @@ impl App {
                             // measure the two values: they share a line only when both fit with the leader between
                             let (t0, t1) = (vals[0].map(&fmt).unwrap_or_else(|| "–".into()), vals[1].map(&fmt).unwrap_or_else(|| "–".into()));
                             let wid = |s: &str| ui.painter().layout_no_wrap(s.to_string(), fig(22.0), TEXT_PRIMARY).size().x;
-                            let stacked = wid(&t0) + wid(&t1) + 16.0 > iw;
+                            let (w0, w1) = (wid(&t0), wid(&t1));
+                            let stacked = w0 + w1 + 16.0 > iw;
                             let value = |ui: &mut Ui, v: Option<f64>, col: Color32, size: f32| {
                                 match v {
                                     Some(v) => ui.label(RichText::new(fmt(v)).font(fig(size)).color(col)),
@@ -611,11 +618,12 @@ impl App {
                                         value(ui, vals[1], side_col(1), 22.0);
                                     });
                                 });
-                                let y = row.response.rect.center().y;
-                                ui.painter().line_segment(
-                                    [egui::pos2(row.response.rect.left() + half * 0.62, y), egui::pos2(row.response.rect.left() + half * 1.38, y)],
-                                    Stroke::new(1.0, BORDER_SUBTLE),
-                                );
+                                let (y, rr) = (row.response.rect.center().y, row.response.rect);
+                                // the leader keeps clear of both figures, however wide they are
+                                let (x0, x1) = ((rr.left() + half * 0.62).max(rr.left() + w0 + 8.0), (rr.left() + half * 1.38).min(rr.left() + iw - w1 - 8.0));
+                                if x1 > x0 {
+                                    ui.painter().line_segment([egui::pos2(x0, y), egui::pos2(x1, y)], Stroke::new(1.0, BORDER_SUBTLE));
+                                }
                                 ui.add_space(8.0);
                             }
                             let (br, _) = ui.allocate_exact_size(Vec2::new(iw, 7.0), Sense::hover());

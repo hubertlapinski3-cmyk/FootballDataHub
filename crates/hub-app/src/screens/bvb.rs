@@ -128,7 +128,7 @@ impl App {
         let d = self.bvb_data();
         egui::ScrollArea::vertical().id_salt("bvb").show(ui, |ui| {
             ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
-            egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+            egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
                 ui.add_space(8.0);
                 ui.label(RichText::new(format!("Borussia Dortmund{}", if d.season.is_empty() { String::new() } else { format!(" · {}", d.season) })).font(body(20.0)).color(TEXT_SECONDARY));
                 ui.add_space(-10.0);

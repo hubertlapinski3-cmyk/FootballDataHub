@@ -71,16 +71,6 @@ impl App {
 
     /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
     pub(super) fn home_build_panel(&mut self, ui: &mut Ui) {
-                if self.class == crate::layout::Class::Compact {
-                    ui.label(RichText::new("Explore").font(body(24.0)).color(TEXT_SECONDARY));
-                    ui.add_space(-6.0);
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
-                        brand_mark(ui, r.translate(Vec2::new(-4.0, 5.0)));
-                        headline(ui, "Data-Hub", 60.0);
-                    });
-                    ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
-                }
                 let running = self.build.lock().unwrap().running;
                 if !cfg!(target_os = "android") {
                     // a computer has Ctrl/Cmd+V: one field over the full width, no Paste button
@@ -108,7 +98,8 @@ impl App {
                             library::spawn_build(self.root.clone(), Source::WhoScored(s), self.prefs.online(), self.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                         }
                     }
-                    if ghost(ui, "Sample match", lt()) && !running {
+                    // the sample is for someone who has nothing to look at yet
+                    if !(crate::phone() && (self.phone_matches() > 0 || !self.lib.entries.is_empty())) && ghost(ui, "Sample match", lt()) && !running {
                         self.open_on_done = true;
                         library::spawn_build(self.root.clone(), Source::Sample, false, None, None, self.build.clone(), ui.ctx().clone());
                     }
@@ -124,11 +115,14 @@ impl App {
                             library::spawn_build(self.root.clone(), Source::WhoScored(f.display().to_string()), self.prefs.online(), self.relay(), self.browser(), self.build.clone(), ui.ctx().clone());
                         }
                     }
-                } else {
+                } else if !crate::phone() {
                     ui.label(RichText::new("Saved pages in the import folder appear here").font(body(12.0)).color(sub())).on_hover_text(self.import_dir().display().to_string());
                 }
                 ui.add_space(8.0);
-                self.build_status(ui, lt());
+                // a failed build has its own card below: its steps say nothing more
+                if self.build.lock().unwrap().running || self.failed.is_none() {
+                    self.build_status(ui, lt());
+                }
                 if let Some((inp, msg)) = self.failed.clone() {
                     let lower = msg.to_lowercase();
                     let blocked = ["blocked", "403", "cloudflare", "bot wall", "429", "too many requests"].iter().any(|k| lower.contains(k));
@@ -152,6 +146,28 @@ impl App {
     }
 
     // ------------------------------------------------------------------ 2 home
+    /// The name of the app with search and settings at the right, for a phone.
+    fn home_title(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+            brand_mark(ui, r);
+            let w = ui.available_width() - 2.0 * 56.0;
+            ui.allocate_ui_with_layout(Vec2::new(w, 56.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_width(w);
+                // larger text gives the size back, so the name is never cut
+                headline(ui, "Data-Hub", 42.0 * (100.0 / text_scale_pct() as f32).min(1.0));
+            });
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if icon_button(ui, crate::icon::MAGNIFYING_GLASS, "Search") {
+                self.open_search();
+            }
+            if icon_button(ui, crate::icon::GEAR_SIX, "Settings") {
+                self.push(Screen::Settings);
+            }
+        });
+        ui.add_space(4.0);
+    }
+
     pub fn home(&mut self, ui: &mut Ui) {
         if self.class != crate::layout::Class::Compact {
             return self.home_wide(ui);
@@ -159,46 +175,39 @@ impl App {
         ScrollArea::vertical().id_salt("home").show(ui, |ui| {
             ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
             egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
-                self.home_build_panel(ui);
+                self.home_title(ui);
                 self.weekly_card(ui);
-                self.upcoming_strip(ui, None);
-                section_title(ui, "Latest built matches", lt());
-                if self.lib.entries.is_empty() {
-                    ui.label(RichText::new("No matches yet. Build one above or try the sample.").color(sub()));
-                }
+                // matches first: the leagues on this device, and what was opened before
+                section_title(ui, "Matches", lt());
                 let mut open = None;
-                if self.lib.entries.len() == 1 {
-                    // one match: a full-width card, outside any horizontal scroller (which would give it unbounded width)
-                    let w = ui.available_width() - 42.0;
-                    if self.match_card_featured(ui, 0, w) {
-                        open = Some(0);
-                    }
+                self.league_controls(ui, "home", false);
+                ui.add_space(8.0);
+                if self.data.league != 0 {
+                    self.remote_list(ui, Some(3));
+                } else if self.lib.entries.is_empty() {
+                    ui.label(RichText::new("Matches you open are kept here").font(body(13.0)).color(sub()));
                 } else {
-                    ScrollArea::horizontal().id_salt("latest").show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            for i in 0..self.lib.entries.len().min(8) {
-                                if if i == 0 { self.match_card_featured(ui, i, 280.0) } else { self.match_card(ui, i, 280.0) } {
-                                    open = Some(i);
-                                }
-                            }
-                        });
-                    });
+                    for i in 0..self.lib.entries.len().min(3) {
+                        let w = ui.available_width() - 42.0;
+                        if if i == 0 { self.match_card_featured(ui, i, w) } else { self.match_card(ui, i, w) } {
+                            open = Some(i);
+                        }
+                        ui.add_space(8.0);
+                    }
                 }
                 if let Some(i) = open {
                     self.open_saved(&ui.ctx().clone(), i);
                 }
-                section_title(ui, "Leagues", lt());
-                self.league_controls(ui, "home", false);
-                if self.data.league != 0 {
-                    ui.add_space(8.0);
-                    self.remote_list(ui, Some(3));
-                    if ghost(ui, "All matches", lt()) {
-                        self.push(Screen::Matches);
-                    }
+                if (self.data.catalog.is_some() || !self.lib.entries.is_empty()) && ghost(ui, "All matches", lt()) {
+                    self.tab(Screen::Matches);
                 }
+                self.upcoming_strip(ui, None);
+                section_title(ui, "Open a match by link", lt());
+                self.home_build_panel(ui);
                 section_title(ui, "Quick actions", lt());
-                let ncol = if ui.available_width() < 380.0 || self.prefs.text_scale > 115 { 2 } else { 4 };
-                let items = [(crate::icon::SOCCER_BALL, "Matches"), (crate::icon::BINOCULARS, "Scout"), (crate::icon::SQUARES_FOUR, "Boards"), (crate::icon::SCALES, "Compare"), (crate::icon::GEAR_SIX, "Settings")];
+                // what the bar at the bottom does not hold
+                let ncol = 2;
+                let items = [(crate::icon::BINOCULARS, "Scout"), (crate::icon::MAGNIFYING_GLASS, "Search"), (crate::icon::SQUARES_FOUR, "Boards"), (crate::icon::GEAR_SIX, "Settings")];
                 for chunk in items.chunks(ncol) {
                 ui.columns(ncol, |cols| {
                     for (k, (icon, label)) in chunk.iter().enumerate() {
@@ -211,7 +220,7 @@ impl App {
                         });
                         if r.response.interact(Sense::click()).clicked() {
                             match *label {
-                                "Matches" => self.push(Screen::Matches),
+                                "Search" => self.open_search(),
                                 "Boards" => {
                                     if self.lib.entries.is_empty() {
                                         self.toast(cols[k].ctx(), "Build a match first");
@@ -220,7 +229,6 @@ impl App {
                                     }
                                 }
                                 "Scout" => self.push(Screen::Scout),
-                                "Compare" => self.push(Screen::Compare),
                                 _ => self.push(Screen::Settings),
                             }
                         }
@@ -260,7 +268,7 @@ impl App {
 
     // ------------------------------------------------------------------ match list
     pub fn matches(&mut self, ui: &mut Ui) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Explore", "Matches") {
                 self.back();
             }
@@ -301,7 +309,7 @@ impl App {
                 return;
             }
             ScrollArea::vertical().id_salt("matches").auto_shrink([false, true]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 10.0); // clear of the scrollbar; wrap to the viewport, never widen it
+                ui.set_max_width(ui.available_width() - if self.class == crate::layout::Class::Compact { 0.0 } else { 10.0 }); // clear of the scrollbar; wrap to the viewport, never widen it
                 let n = self.lib.entries.len();
                 let wide = self.class != crate::layout::Class::Compact;
                 // a computer window opens with the newest match told in one card, the rest are tickets under it
@@ -457,7 +465,7 @@ impl App {
     // ------------------------------------------------------------------ 2b opening a catalog match
     /// A catalog match that is being built after the tap: its progress, or a readable failure with Retry.
     pub fn opening(&mut self, ui: &mut Ui, id: &str) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Read the", "Match report") {
                 self.opening = None;
                 self.build_error = None;
@@ -466,7 +474,7 @@ impl App {
             let (title, line) = match self.opening.as_ref() {
                 Some(m) => (
                     format!("{} v {}", m.home, m.away),
-                    format!("{} · {} {}–{} {}", m.date, m.home_short, m.score[0], m.score[1], m.away_short),
+                    format!("{} · {} {}–{} {}", short_date(&m.date), m.home_short, m.score[0], m.score[1], m.away_short),
                 ),
                 None => (id.to_string(), String::new()),
             };
@@ -590,7 +598,7 @@ impl App {
 
     // ------------------------------------------------------------------ 6 players
     pub fn players(&mut self, ui: &mut Ui, m: usize) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Explore", "Players") {
                 self.back();
             }
@@ -608,7 +616,7 @@ impl App {
                 return;
             }
             ScrollArea::vertical().id_salt("players").auto_shrink([false, true]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 10.0); // clear of the scrollbar; wrap to the viewport, never widen it
+                ui.set_max_width(ui.available_width() - if self.class == crate::layout::Class::Compact { 0.0 } else { 10.0 }); // clear of the scrollbar; wrap to the viewport, never widen it
                 if self.class == crate::layout::Class::Compact {
                     for side in 0..2 {
                         self.players_side(ui, m, side);
@@ -696,7 +704,7 @@ impl App {
             self.back();
             return;
         };
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Player", &p.short) {
                 self.back();
             }
@@ -731,8 +739,8 @@ impl App {
 
     // ------------------------------------------------------------------ 7 compare
     pub fn compare_screen(&mut self, ui: &mut Ui) {
-        let teams: Vec<(usize, usize, String)> = self.lib.entries.iter().enumerate().flat_map(|(i, e)| (0..2).map(move |s| (i, s, format!("{} ({} {}–{} {}, {})", if s == 0 { &e.s.home } else { &e.s.away }, e.s.home_short, e.s.score[0], e.s.score[1], e.s.away_short, e.s.date)))).collect();
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        let teams: Vec<(usize, usize, String)> = self.lib.entries.iter().enumerate().flat_map(|(i, e)| (0..2).map(move |s| (i, s, format!("{} ({} {}–{} {}, {})", if s == 0 { &e.s.home } else { &e.s.away }, e.s.home_short, e.s.score[0], e.s.score[1], e.s.away_short, short_date(&e.s.date))))).collect();
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "Side by side", "Compare") {
                 self.back();
             }
@@ -757,6 +765,8 @@ impl App {
             }
             ScrollArea::vertical().id_salt("compare_screen").show(ui, |ui| {
                 ui.set_max_width(ui.available_width()); // wrap to the viewport, never widen it
+                // two columns need the room: a turned phone and a small window stack them
+                let narrow = self.class == crate::layout::Class::Compact || ui.available_width() < 760.0;
                 let active = if self.compare.players_mode { 2 } else if self.compare.season_mode { 1 } else { 0 };
                 if let Some(i) = tab_row(ui, &["Match", "Season", "Players"], active) {
                     self.compare.players_mode = i == 2;
@@ -772,7 +782,7 @@ impl App {
                     return;
                 }
                 if self.compare.players_mode {
-                    if self.class == crate::layout::Class::Compact {
+                    if narrow {
                         if let Some(pair) = self.compare_players(ui) {
                             self.compare_bars(ui, &pair);
                         }
@@ -799,7 +809,7 @@ impl App {
                     }
                     return;
                 }
-                if self.class != crate::layout::Class::Compact {
+                if !narrow {
                     // a computer window: the pickers on the left, the comparison on the right, no swipe
                     self.compare.ran = true;
                     let (left_w, gap) = (320.0, 28.0);
@@ -821,19 +831,7 @@ impl App {
                     return;
                 }
                 self.compare_team_pickers(ui, &teams);
-                if !self.compare.ran {
-                    ui.add_space(8.0);
-                    egui::Frame::new().fill(BG_SIDEBAR).corner_radius(PILL_RADIUS).inner_margin(8).show(ui, |ui| {
-                        ui.spacing_mut().slider_width = ui.available_width() - 20.0;
-                        ui.visuals_mut().selection.bg_fill = accent();
-                        ui.add(egui::Slider::new(&mut self.compare.swipe, 0.0..=1.0).show_value(false).trailing_fill(true));
-                    });
-                    ui.vertical_centered(|ui| ui.label(RichText::new(format!("Swipe to run {}", crate::icon::ARROW_RIGHT)).font(semi(13.0)).color(accent())));
-                    if self.compare.swipe >= 0.98 {
-                        self.compare.ran = true;
-                    }
-                    return;
-                }
+                self.compare.ran = true;
                 self.compare_team_results(ui);
                 ui.add_space(20.0);
             });
@@ -844,6 +842,9 @@ impl App {
     /// Names of the two sides of a comparison: text-primary, an 8px series dot (A left, B right) as the only
     /// colour beside the name, and the club crest when the sides are clubs. Team colours never colour text.
     pub(crate) fn versus_header(&mut self, ui: &mut Ui, left: &str, right: &str, size: f32, marks: Marks) {
+        if self.class == crate::layout::Class::Compact {
+            return self.versus_header_phone(ui, [left, right], marks);
+        }
         let w = ui.available_width() - 28.0;
         let cs = match marks {
             Marks::Clubs(..) => size * 1.3,
@@ -878,6 +879,35 @@ impl App {
         }
     }
 
+    /// The two sides on a phone: each half has its mark over its name, so long names keep their size.
+    fn versus_header_phone(&mut self, ui: &mut Ui, names: [&str; 2], marks: Marks) {
+        let k = text_scale_pct() as f32 / 100.0;
+        let (w, cs) = (ui.available_width(), 52.0);
+        let half = (w - 24.0) / 2.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, cs + 12.0 + 30.0 * k), Sense::hover());
+        let p = ui.painter().clone();
+        p.text(egui::pos2(rect.center().x, rect.top() + cs / 2.0), egui::Align2::CENTER_CENTER, "v", body(15.0), TEXT_MUTED);
+        for side in 0..2 {
+            let cx = if side == 0 { rect.left() + half / 2.0 } else { rect.right() - half / 2.0 };
+            let c = egui::pos2(cx, rect.top() + cs / 2.0);
+            match &marks {
+                Marks::Clubs(l, r) => {
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_center_size(c, Vec2::splat(cs))));
+                    self.club_crest(&mut c, if side == 0 { l } else { r }, cs);
+                }
+                Marks::Players(l, r) => {
+                    let (id, name) = if side == 0 { *l } else { *r };
+                    self.avatar(ui, c, cs, id, name);
+                }
+            }
+            let g = one_line(ui, names[side], head(20.0), TEXT_PRIMARY, half - 16.0);
+            let x = cx - (g.size().x + 16.0) / 2.0;
+            let y = rect.top() + cs + 8.0;
+            p.circle_filled(egui::pos2(x + 4.0, y + g.size().y / 2.0), 4.0, if side == 0 { series_a() } else { series_b() });
+            p.galley(egui::pos2(x + 16.0, y), g, TEXT_PRIMARY);
+        }
+    }
+
     fn compare_team_pickers(&mut self, ui: &mut Ui, teams: &[(usize, usize, String)]) {
                 set_pair(self.one_match_pair());
                 for (k, label) in [(0, "Left team"), (1, "Right team")] {
@@ -886,7 +916,7 @@ impl App {
                     ui.label(RichText::new(label).font(bold(12.0)).color(TEXT_SECONDARY));
                     ui.horizontal(|ui| {
                     series_dot(ui, if k == 0 { series_a() } else { series_b() });
-                    egui::ComboBox::from_id_salt(("cmp", k)).selected_text(RichText::new(&cur_label).color(TEXT_PRIMARY)).width(ui.available_width()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt(("cmp", k)).truncate().selected_text(RichText::new(&cur_label).color(TEXT_PRIMARY)).width(ui.available_width()).show_ui(ui, |ui| {
                         for t in teams {
                             let sel = Some((t.0, t.1)) == cur;
                             if ui.selectable_label(sel, &t.2).clicked() {
@@ -902,6 +932,12 @@ impl App {
                     });
                     });
                 }
+                if self.class == crate::layout::Class::Compact {
+                    let on = self.compare.groups;
+                    if let Some(i) = chip_row(ui, "compare_groups", &["Attack", "Passing", "Pressing", "Defence"], &|i| on[i]) {
+                        self.compare.groups[i] = !on[i];
+                    }
+                } else {
                 for pair in [[(0, "Attack"), (1, "Passing")], [(2, "Pressing"), (3, "Defence")]] {
                     ui.horizontal(|ui| {
                         for (i, g) in pair {
@@ -910,6 +946,7 @@ impl App {
                             }
                         }
                     });
+                }
                 }
                 set_pair(None);
     }
@@ -929,11 +966,14 @@ impl App {
                 let (el, er) = (self.lib.entries[l.0].clone(), self.lib.entries[r.0].clone());
                 let (tl, tr) = (&el.s.teams[l.1], &er.s.teams[r.1]);
                 ui.add_space(8.0);
-                ui.set_max_width(ui.available_width() - 26.0);
+                let phone = self.class == crate::layout::Class::Compact;
+                if !phone {
+                    ui.set_max_width(ui.available_width() - 26.0);
+                }
                 self.versus_header(ui, &tl.name, &tr.name, 22.0, Marks::Clubs(&el.s.teams[l.1].name, &er.s.teams[r.1].name));
                 ui.horizontal(|ui| {
                     result_badge(ui, tl.goals as u32, tr.goals as u32);
-                    ui.add_space((ui.available_width() - 28.0 - 26.0).max(0.0));
+                    ui.add_space((ui.available_width() - 28.0 - if phone { 8.0 } else { 26.0 }).max(0.0));
                     result_badge(ui, tr.goals as u32, tl.goals as u32);
                 });
                 let pv = self.ppda_variant();
@@ -1008,9 +1048,11 @@ impl App {
                         c[1].with_layout(Layout::right_to_left(Align::Min), |ui| ui.label(RichText::new(band(tr.ppda_for(pv))).font(bold(12.0)).color(TEXT_SECONDARY)));
                     });
                 }
-                section_title(ui, "Shot maps side by side", true);
-                let w = (ui.available_width() - 10.0) / 2.0;
-                ui.horizontal(|ui| {
+                section_title(ui, if phone { "Shot maps" } else { "Shot maps side by side" }, true);
+                // a phone shows them one under the other, large enough to read
+                let w = if phone { ui.available_width() } else { (ui.available_width() - 10.0) / 2.0 };
+                let lay = if phone { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Center) };
+                ui.with_layout(lay, |ui| {
                     for (slot, (mi, si)) in [l, r].into_iter().enumerate() {
                         let id = format!("07_shot_map_{}", if si == 0 { "home" } else { "away" });
                         // two sides of one match keep their colours; any other pair takes the series: A left, B right
@@ -1019,7 +1061,7 @@ impl App {
                         }
                     }
                 });
-                if ghost(ui, "Reset", true) {
+                if !phone && ghost(ui, "Reset", true) {
                     self.compare.ran = false;
                     self.compare.swipe = 0.0;
                 }
@@ -1083,7 +1125,7 @@ impl App {
             ui.label(RichText::new(title).font(bold(12.0)).color(TEXT_SECONDARY));
             ui.horizontal(|ui| {
             series_dot(ui, if k == 0 { series_a() } else { series_b() });
-            egui::ComboBox::from_id_salt(("cmpp", k)).selected_text(RichText::new(text).color(TEXT_PRIMARY)).width(ui.available_width()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(("cmpp", k)).truncate().selected_text(RichText::new(text).color(TEXT_PRIMARY)).width(ui.available_width()).show_ui(ui, |ui| {
                 for (m, p) in &all {
                     let key = Some((*m, p.id));
                     if ui.selectable_label(key == cur, label_of(&CmpSrc::Match(*m, p.clone()))).clicked() {
@@ -1211,12 +1253,13 @@ impl App {
                         section_title(ui, "Personal use", lt());
                         card(lt()).show(ui, |ui| {
                             ui.set_width(ui.available_width());
+                            // on a phone every fetch starts with a press of its own button, there is nothing to allow here
                             let mut v = self.prefs.personal_fetch;
-                            if switch(ui, &mut v, "Allow fetching from WhoScored, FotMob and SofaScore on this device") {
+                            if !crate::phone() && switch(ui, &mut v, "Allow fetching from WhoScored, FotMob and SofaScore") {
                                 self.prefs.personal_fetch = v;
                                 self.save_prefs();
                             }
-                            ui.label(RichText::new("These sites' terms generally prohibit automated scraping and redistribution. Keep this for personal use, one polite request per match, cached afterwards. If WhoScored shows a bot wall, save the page in a browser and import it instead.").font(body(12.0)).color(sub()));
+                            ui.label(RichText::new("These sites' terms generally prohibit automated scraping and redistribution. Keep this for personal use, one polite request per match, cached afterwards.").font(body(12.0)).color(sub()));
                         });
                         if !crate::phone() {
                         section_title(ui, "Scrape relay (GitHub Actions)", lt());
@@ -1270,20 +1313,23 @@ impl App {
                         }
                     }
                     _ => {
-                        section_title(ui, "Cache", lt());
+                        if crate::phone() {
+                            self.phone_storage(ui);
+                        }
+                        section_title(ui, "Reports and cache", lt());
                         let cache = self.root.join("cache");
                         let mdir = self.root.join("matches");
-                        ui.label(format!("Source cache: {:.1} MB   ·   Built matches: {:.1} MB", library::dir_size_soon(&cache) as f64 / 1e6, library::dir_size_soon(&mdir) as f64 / 1e6));
+                        ui.label(format!("Cache {:.1} MB · Reports {:.1} MB", library::dir_size_soon(&cache) as f64 / 1e6, library::dir_size_soon(&mdir) as f64 / 1e6));
                         ui.horizontal_wrapped(|ui| {
-                            if ghost(ui, "Clear source cache", lt()) {
+                            if ghost(ui, "Clear cache", lt()) {
                                 let _ = std::fs::remove_dir_all(&cache);
-                                self.toast(ui.ctx(), "Source cache cleared");
+                                self.toast(ui.ctx(), "Cache cleared");
                             }
                             let armed = self.confirm_delete == Some(usize::MAX);
                             if armed && ghost(ui, "Keep them", lt()) {
                                 self.confirm_delete = None;
                             }
-                            let wipe = ui.add(egui::Button::new(RichText::new(if armed { "Delete for good" } else { "Delete all matches" }).font(semi(13.0)).color(if armed { ON_ACCENT } else { RATING_LOW })).fill(if armed { RATING_LOW } else { BG_CONTROL }).corner_radius(PILL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked();
+                            let wipe = ui.add(egui::Button::new(RichText::new(if armed { "Delete for good" } else { "Delete all reports" }).font(semi(13.0)).color(if armed { ON_ACCENT } else { RATING_LOW })).fill(if armed { RATING_LOW } else { BG_CONTROL }).corner_radius(PILL_RADIUS).min_size(Vec2::new(0.0, 48.0))).clicked();
                             if wipe && !armed {
                                 self.confirm_delete = Some(usize::MAX);
                             } else if wipe {
@@ -1292,9 +1338,10 @@ impl App {
                                 self.relist(|lib| lib.reload());
                                 self.raster.clear();
                                 self.report_cache = None;
-                                self.toast(ui.ctx(), "All built matches deleted");
+                                self.toast(ui.ctx(), "All reports deleted. The downloaded matches are still here.");
                             }
                         });
+                        if !crate::phone() {
                         section_title(ui, "Theme overrides (theme_overrides.toml)", lt());
                         ui.add(egui::TextEdit::multiline(&mut self.theme_text).font(egui::TextStyle::Monospace).desired_rows(10).desired_width(f32::INFINITY));
                         if ghost(ui, "Save overrides", lt()) {
@@ -1305,6 +1352,7 @@ impl App {
                                 }
                                 Err(e) => self.toast(ui.ctx(), &format!("Invalid TOML: {e}")),
                             }
+                        }
                         }
                         section_title(ui, "Data sources", lt());
                         for (n, d) in [
@@ -1317,6 +1365,8 @@ impl App {
                             ui.label(RichText::new(n).font(semi(13.0)).color(fg()));
                             ui.label(RichText::new(d).font(body(12.0)).color(sub()));
                         }
+                        // notes for whoever works on the app: a phone leaves them out
+                        if !crate::phone() {
                         section_title(ui, "Fallback notes (latest match)", lt());
                         if let Some(e) = self.lib.entries.first() {
                             for f in e.s.fallbacks.iter().chain(e.s.theme_decisions.iter()) {
@@ -1329,10 +1379,33 @@ impl App {
                             ui.label(RichText::new(format!("{} v {} · metric {} · built {}", e.s.home, e.s.away, e.s.metric_version, &e.s.built_at[..16.min(e.s.built_at.len())])).font(body(12.0)).color(sub()));
                         }
                         ui.label(RichText::new(format!("Import folder: {}", self.import_dir().display())).font(body(12.0)).color(sub()));
+                        }
                     }
                 }
                 ui.add_space(32.0);
             });
+        });
+    }
+}
+
+impl App {
+    /// What the phone's own fetch keeps, league by league, with a way to let one go.
+    fn phone_storage(&mut self, ui: &mut Ui) {
+        use matchhub::catalog::League;
+        section_title(ui, "Downloaded matches", lt());
+        let dir = self.root.join("ingest");
+        let counts: Vec<(League, usize)> = self.data.catalog.as_ref().map(|c| c.leagues.iter().filter_map(|l| League::from_slug(&l.slug).map(|x| (x, l.matches.len()))).filter(|x| x.1 > 0).collect()).unwrap_or_default();
+        card(lt()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let n: usize = counts.iter().map(|c| c.1).sum();
+            ui.label(RichText::new(format!("{n} matches · {:.0} MB", library::dir_size_soon(&dir) as f64 / 1e6)).font(semi(15.0)).color(fg()));
+            ui.label(RichText::new("Reports, tables, Scout and Fantasy are made from these. An app update keeps them.").font(body(12.0)).color(sub()));
+            for (l, n) in &counts {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(l.name()).font(body(13.0)).color(fg()));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(n.to_string()).font(fig(16.0)).color(fg())));
+                });
+            }
         });
     }
 }

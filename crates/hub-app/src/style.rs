@@ -556,6 +556,13 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
         s.spacing.interact_size.y = if dense { 36.0 } else { 48.0 };
         s.spacing.button_padding = Vec2::new(18.0, 8.0);
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        // a finger drags the page itself: a bar would only lie over the figures at the right edge
+        s.spacing.scroll = egui::style::ScrollStyle::floating();
+        if !dense {
+            let b = &mut s.spacing.scroll;
+            (b.bar_width, b.floating_width, b.floating_allocated_width) = (0.0, 0.0, 0.0);
+            b.handle_min_length = 0.0;
+        }
         s.animation_time = MOTION;
         s.text_styles.insert(egui::TextStyle::Body, body(scale::BODY));
         s.text_styles.insert(egui::TextStyle::Button, semi(scale::BODY));
@@ -631,6 +638,56 @@ pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     let stroke = Stroke::new(1.0, blend(ACCENT, BORDER_SUBTLE, pct.max((t * 60.0) as u32)));
     let btn = egui::Button::new(RichText::new(label).font(semi(scale::SMALL)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
     ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// One row of chips that scrolls sideways, for a phone. The chosen chip is brought into view, and an edge with
+/// more behind it fades out, so a cut chip reads as "there is more". Returns the index tapped.
+pub fn chip_row(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) -> bool) -> Option<usize> {
+    chip_row_on(ui, id, labels, on, BG_BASE)
+}
+
+/// `chip_row` on a card: `ground` is the fill the edges fade into.
+pub fn chip_row_on(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) -> bool, ground: Color32) -> Option<usize> {
+    use egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+    let mut hit = None;
+    let first_on = (0..labels.len()).find(|i| on(*i));
+    let key = ui.scope_id().with(("chip_row", id));
+    let seen = ui.data(|d| d.get_temp::<Option<usize>>(key));
+    let out = egui::ScrollArea::horizontal().id_salt(("chip_row", id)).auto_shrink([false, true]).scroll_bar_visibility(AlwaysHidden).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            for (i, l) in labels.iter().enumerate() {
+                let x = ui.cursor().left();
+                if chip(ui, l, on(i), true) {
+                    hit = Some(i);
+                }
+                if Some(i) == first_on && seen != Some(first_on) {
+                    let r = egui::Rect::from_min_max(egui::pos2(x - 32.0, ui.min_rect().top()), egui::pos2(ui.min_rect().right() + 32.0, ui.min_rect().bottom()));
+                    ui.scroll_to_rect_animation(r, None, egui::style::ScrollAnimation::none());
+                }
+            }
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(key, first_on));
+    let mut r = out.inner_rect;
+    r.max.y = r.max.y.min(r.top() + out.content_size.y);
+    let more = [(out.state.clamped_offset().x > 1.0, r.left(), 1.0), (out.state.clamped_offset().x + r.width() < out.content_size.x - 1.0, r.right(), -1.0)];
+    for (_, edge, dir) in more.into_iter().filter(|m| m.0) {
+        let mut m = egui::Mesh::default();
+        let far = edge + dir * 28.0;
+        for (x, c) in [(edge, ground), (far, alpha(ground, 0))] {
+            m.colored_vertex(egui::pos2(x, r.top()), c);
+            m.colored_vertex(egui::pos2(x, r.bottom()), c);
+        }
+        m.add_triangle(0, 1, 2);
+        m.add_triangle(1, 2, 3);
+        ui.painter().add(egui::Shape::mesh(m));
+    }
+    hit
+}
+
+/// "2026-11-12" as "12 Nov 2026"; anything else as it is.
+pub fn short_date(date: &str) -> String {
+    chrono::NaiveDate::parse_from_str(date.get(..10).unwrap_or(date), "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| date.to_string())
 }
 
 /// Static metric chip, e.g. "npxG 2.51 – 1.30": charcoal pill, quiet label, condensed figure.
@@ -716,6 +773,18 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
     back
 }
 
+/// An icon in a charcoal circle, 48dp target.
+pub fn icon_button(ui: &mut Ui, icon: &str, name: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
+    let t = hover(ui, &resp);
+    let p = ui.painter();
+    p.circle_filled(r.center(), 22.0, quiet_fill(t, resp.is_pointer_button_down_on()));
+    p.circle_stroke(r.center(), 21.5, Stroke::new(1.0, BORDER_SUBTLE));
+    crate::icon::paint(p, r.center(), icon, 21.0, false, TEXT_PRIMARY);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// Back arrow in a charcoal circle (one icon style across the app), 48dp target.
 pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
@@ -772,6 +841,10 @@ pub fn brand_mark(ui: &Ui, r: egui::Rect) {
 /// Segmented pill tab bar; returns the index tapped. A dark track holding one charcoal pill per tab,
 /// the active one lime with black text. Scrollable so it is never wider than the screen at large text sizes.
 pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
+    // larger text: a scrolling row of pills, which keeps its place in the page
+    if text_scale_pct() > 125 {
+        return chip_row(ui, "tabs", labels, &|i| i == active);
+    }
     let mut hit = None;
     egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels.len())).show(ui, |ui| {
         // at normal text size the tabs share the width evenly, so every label fits; larger text scrolls

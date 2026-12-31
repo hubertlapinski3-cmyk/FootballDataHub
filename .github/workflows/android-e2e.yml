@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 60
     env:
       NDK_VERSION: 27.2.12479018
+      # the commit of the APK in people's hands
+      OLD_APP: 1a91f0d
       REAL_SITE: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[real site]') }}
       # a quick build: this one is not for keeping
       CARGO_PROFILE_RELEASE_LTO: "off"
@@ -28,6 +30,8 @@ jobs:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,6 +58,11 @@ jobs:
           sed -i 's/^label = "Data Hub"/label = "Data Hub"\nuses_cleartext_traffic = true/' crates/hub-app/Cargo.toml
           touch crates/hub-app/src/phone_ingest.rs
           DATAHUB_SITE=http://10.0.2.2:8080 cargo apk build -p hub-app --lib --release && cp target/release/apk/DataHub.apk "$RUNNER_TEMP/test.apk"
+          # the version people had before this one, signed with the same key, for the update test
+          git stash -q && git checkout -q --detach "$OLD_APP" && bash ./scripts/build_webview_dex.sh
+          sed -i 's/^build_targets = .*/build_targets = ["x86_64-linux-android"]/; s/^label = "Data Hub"/label = "Data Hub"\nuses_cleartext_traffic = true/' crates/hub-app/Cargo.toml
+          DATAHUB_SITE=http://10.0.2.2:8080 cargo apk build -p hub-app --lib --release && cp target/release/apk/DataHub.apk "$RUNNER_TEMP/old.apk"
+          git checkout -q -f "$GITHUB_SHA"
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -69,6 +78,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/android_e2e/run.py "$RUNNER_TEMP/test.apk" /tmp/e2e
+            python3 scripts/android_e2e/run.py "$RUNNER_TEMP/test.apk" /tmp/e2e/update --update "$RUNNER_TEMP/old.apk"
             if [ "$REAL_SITE" = true ]; then python3 scripts/android_e2e/run.py "$RUNNER_TEMP/real.apk" /tmp/e2e --live; fi
       - if: always()
         run: cp /tmp/site.log /tmp/site.out /tmp/e2e/ || true

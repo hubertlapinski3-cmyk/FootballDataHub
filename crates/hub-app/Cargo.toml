@@ -1,6 +1,6 @@
 [package]
 name = "hub-app"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Data Hub: match analysis boards on Android and desktop (pure Rust, egui)"
 
@@ -72,7 +72,7 @@ icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.Black.NoTitleBar"
 
 [package.metadata.android.application.activity]
-config_changes = "orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density"
+config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|touchscreen|uiMode|density|fontScale|locale|layoutDirection|colorMode|mcc|mnc"
 launch_mode = "singleTask"
 orientation = "unspecified"
 resizeable_activity = true

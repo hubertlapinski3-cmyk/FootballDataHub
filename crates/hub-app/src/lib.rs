@@ -274,7 +274,8 @@ pub struct App {
     /// saved pages in the import folder, and when they were listed
     pub(crate) imports: (f64, std::sync::Arc<Vec<PathBuf>>),
     pub club_ids: std::collections::HashMap<String, Vec<(Option<String>, Option<u32>)>>,
-    pub last_dark: Option<bool>,
+    /// theme and touch sizes the style was last set for
+    pub last_dark: Option<(bool, bool)>,
     #[cfg(target_os = "android")]
     pub android: Option<winit::platform::android::activity::AndroidApp>,
     pub kb_shown: bool,
@@ -357,6 +358,9 @@ impl App {
         let theme_text = std::fs::read_to_string(root.join("theme_overrides.toml")).unwrap_or_else(|_| DEFAULT_OVERRIDES.to_string());
         #[allow(unused_mut)]
         let mut data = data::DataState::open(&root, if phone() { data::MODE_MAC } else { &prefs.data_mode });
+        if phone() && data.catalog.as_ref().is_some_and(|c| c.total_matches() > 0) {
+            data.league = 1; // the matches on the phone, not the few that were opened
+        }
         // the browser opens on the leagues as soon as there are any
         if data.catalog.is_some() {
             data.league = 1;
@@ -432,6 +436,16 @@ impl App {
         }
     }
 
+    /// Puts matches of an interrupted fetch on the lists, in the background; the screens follow the new catalog.
+    pub fn repair_phone_data(&self) {
+        let root = self.root.clone();
+        std::thread::spawn(move || match phone_ingest::repair(&root) {
+            Ok(true) => log::info!("the lists were behind the matches on the phone and are up to date again"),
+            Ok(false) => {}
+            Err(e) => log::warn!("lists not repaired: {e:#}"),
+        });
+    }
+
     /// Loads what the first match report and the first match hub would otherwise wait for, while the first
     /// screen is being read. The real app calls it once; tests do without.
     pub fn warm_up() {
@@ -445,7 +459,9 @@ impl App {
     }
 
     pub fn save_prefs(&self) {
-        let _ = std::fs::write(self.root.join("prefs.json"), serde_json::to_string(&self.prefs).unwrap_or_default());
+        if let Ok(b) = serde_json::to_vec(&self.prefs) {
+            let _ = matchhub::ingest::write_whole(&self.root.join("prefs.json"), &b);
+        }
     }
     pub fn screen(&self) -> Screen {
         self.stack.last().cloned().unwrap_or(Screen::Home)
@@ -582,6 +598,11 @@ impl App {
         self.manifest_cache = None;
     }
 
+    /// Space between a page and the window: one step wider where there is no sidebar.
+    pub fn page(&self) -> egui::Margin {
+        egui::Margin::symmetric(if self.class == layout::Class::Compact { 16 } else { 12 }, 4)
+    }
+
     pub fn toast(&mut self, ctx: &egui::Context, msg: &str) {
         self.toast = Some((msg.to_string(), ctx.input(|i| i.time) + 3.5));
     }
@@ -681,9 +702,11 @@ impl App {
         style::set_text_scale(if self.prefs.text_scale == 0 { self.sys_text_scale } else { self.prefs.text_scale });
         self.exclusion = None;
         let dark = scr.dark() || force;
-        if self.last_dark != Some(dark) {
+        // the sizes follow the window too: a phone that is turned, or a window dragged narrow
+        let touch = layout::class_of(ctx.viewport_rect().width()) == layout::Class::Compact;
+        if self.last_dark != Some((dark, touch)) {
             style::apply_visuals(&ctx, dark);
-            self.last_dark = Some(dark);
+            self.last_dark = Some((dark, touch));
         }
         // Cmd or Ctrl + Shift + F opens Fantasy
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) && scr != Screen::Fantasy {
@@ -829,7 +852,7 @@ impl App {
         // toast
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
-                egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -32.0]).show(&ctx, |ui| {
+                egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, if self.class == layout::Class::Compact { safe.bottom() - ctx.content_rect().bottom() - 96.0 } else { -32.0 }]).show(&ctx, |ui| {
                     egui::Frame::new().fill(style::BG_CONTROL).stroke(egui::Stroke::new(1.0, style::ACCENT)).corner_radius(style::PILL_RADIUS).inner_margin(egui::Margin::symmetric(18, 12)).show(ui, |ui| {
                         ui.set_max_width(360.0);
                         ui.label(egui::RichText::new(msg).color(style::TEXT_PRIMARY));
@@ -1055,6 +1078,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
             a.auto_crests = true;
             a.gl_stage = cc.gl.is_some();
             App::warm_up();
+            a.repair_phone_data();
             Ok(Box::new(a))
         }),
     );

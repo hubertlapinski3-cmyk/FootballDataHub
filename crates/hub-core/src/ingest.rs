@@ -81,14 +81,25 @@ pub fn ingest_match(mut m: Match, league: League, out: &Path, cache: &Path, onli
     store_match(m, league, out)
 }
 
+/// Writes a file whole or not at all: the app can be closed, or the storage full, at any moment.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+    let part = path.with_extension("part");
+    let done = std::fs::File::create(&part).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all())).and_then(|_| std::fs::rename(&part, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done.with_context(|| format!("write {}", path.display()))
+}
+
 /// Packet and row file of a match that is as enriched as it will get.
 pub fn store_match(mut m: Match, league: League, out: &Path) -> Result<RowFile> {
     crate::reep::fill_ages(&mut m);
     let packet = encode_packet(&m)?;
     let rel = packet_rel(league, &m.id);
     let path = out.join(&rel);
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, &packet)?;
+    write_whole(&path, &packet)?;
     write_rows(&m, catalog_entry(&m, &rel, packet.len() as u64), league, out)
 }
 
@@ -100,10 +111,63 @@ fn write_rows(m: &Match, entry: CatalogMatch, league: League, out: &Path) -> Res
     let values = models.apply(&mut an);
     let a = crate::derive::metrics::analyse(&an, values, crate::sim::simulate(&an, 2000), crate::sim::live_curve(&an, 5.0));
     let rf = RowFile { entry, rows: match_rows(&an, &a, league), teams: team_rows(&an, &a, league), rev: ROWS_REV };
-    let rp = rows_path(out, league, &m.id);
-    std::fs::create_dir_all(rp.parent().unwrap())?;
-    std::fs::write(&rp, serde_json::to_vec(&rf)?)?;
+    write_whole(&rows_path(out, league, &m.id), &serde_json::to_vec(&rf)?)?;
     Ok(rf)
+}
+
+/// The row file of a match. One that was cut off (full storage, the app killed while writing) is made again
+/// from the packet beside it; when the packet is damaged too both are removed, so the next run builds the
+/// match again from its raw file. One broken match never stands in the way of the others.
+fn read_rows(l: League, key: &str, out: &Path) -> Option<RowFile> {
+    let path = rows_path(out, l, key);
+    let bytes = std::fs::read(&path).ok()?;
+    if let Ok(rf) = serde_json::from_slice(&bytes) {
+        return Some(rf);
+    }
+    let rel = packet_rel(l, key);
+    let packet = out.join(&rel);
+    let again = read_packet(&packet).and_then(|m| {
+        let size = std::fs::metadata(&packet).map(|m| m.len()).unwrap_or(0);
+        write_rows(&m, catalog_entry(&m, &rel, size), l, out)
+    });
+    match again {
+        Ok(rf) => Some(rf),
+        Err(e) => {
+            eprintln!("{} is damaged and is built again from the raw file: {e:#}", path.display());
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&packet);
+            None
+        }
+    }
+}
+
+/// Does the raw file hold a whole JSON document? A cut off one is worth nothing: it has to be fetched again.
+fn raw_whole(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(b) = std::fs::read(path) else { return true }; // unreadable now is not damaged
+    let mut text = vec![];
+    if b.starts_with(&[0x1f, 0x8b]) {
+        if flate2::read::GzDecoder::new(&b[..]).read_to_end(&mut text).is_err() {
+            return false;
+        }
+    } else {
+        text = b;
+    }
+    serde_json::from_slice::<serde::de::IgnoredAny>(&text).is_ok()
+}
+
+/// Matches were built after the lists were last made, or a list is missing or damaged: `finalize` is due.
+pub fn stale(out: &Path) -> bool {
+    let rows: Vec<PathBuf> = League::COMPETITIONS.iter().filter_map(|l| std::fs::read_dir(out.join("rows").join(l.slug())).ok()).flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    if rows.is_empty() {
+        return false;
+    }
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    // the last file `finalize` writes for the lists tells whether it got to its end
+    let lists = ["catalog.json", "scout_index.json", "team_matches.json"].map(|f| out.join(f));
+    let Some(made) = lists.iter().map(|f| time(f)).collect::<Option<Vec<_>>>().and_then(|v| v.into_iter().min()) else { return true };
+    let whole = lists.iter().all(|f| std::fs::read(f).is_ok_and(|b| serde_json::from_slice::<serde::de::IgnoredAny>(&b).is_ok()));
+    !whole || rows.iter().any(|f| time(f).is_some_and(|t| t > made))
 }
 
 /// Rebuilds a row file written by an older version from the packet next to it, calling `start` first.
@@ -115,7 +179,10 @@ fn refresh_rows(l: League, key: &str, out: &Path, start: &mut dyn FnMut()) -> Re
         #[serde(default)]
         rev: u32,
     }
-    let h: Head = serde_json::from_slice(&std::fs::read(rows_path(out, l, key))?)?;
+    let Ok(h) = serde_json::from_slice::<Head>(&std::fs::read(rows_path(out, l, key))?) else {
+        start();
+        return Ok(read_rows(l, key, out).is_some());
+    };
     if h.rev >= ROWS_REV {
         return Ok(false);
     }
@@ -165,7 +232,11 @@ pub fn ingest_while(opts: &IngestOptions, progress: &mut dyn FnMut(&str) -> bool
                     rep.cancelled = true;
                     break 'outer;
                 }
-                continue;
+                // still there: done. Damaged beyond its packet: built from the raw file like a new one
+                if rows_path(&opts.out_dir, l, &key).exists() {
+                    continue;
+                }
+                rep.skipped -= 1;
             }
             if opts.max_matches.map(|n| rep.processed >= n).unwrap_or(false) {
                 break 'outer;
@@ -177,7 +248,12 @@ pub fn ingest_while(opts: &IngestOptions, progress: &mut dyn FnMut(&str) -> bool
             let res = crate::sources::whoscored::load(f.to_str().unwrap_or(""), &opts.cache_dir, None, None, &mut |_| {}).and_then(|m| ingest_match(m, l, &opts.out_dir, &opts.cache_dir, opts.online));
             match res {
                 Ok(_) => rep.processed += 1,
-                Err(e) => rep.failed.push((format!("{}/{key}", l.slug()), format!("{e:#}"))),
+                Err(e) => {
+                    if !raw_whole(&f) {
+                        let _ = std::fs::remove_file(&f);
+                    }
+                    rep.failed.push((format!("{}/{key}", l.slug()), format!("{e:#}")));
+                }
             }
         }
     }
@@ -206,7 +282,7 @@ pub fn evaluate(out: &Path, season: &str, models: &crate::ml::Models) -> Result<
             None
         }
     });
-    std::fs::write(&path, serde_json::to_vec(&e)?)?;
+    write_whole(&path, &serde_json::to_vec(&e)?)?;
     Ok(e)
 }
 
@@ -221,7 +297,7 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
         let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).collect();
         files.sort();
         for f in files {
-            let rf: RowFile = serde_json::from_slice(&std::fs::read(&f)?).with_context(|| format!("read {}", f.display()))?;
+            let Some(rf) = f.file_stem().and_then(|k| k.to_str()).and_then(|k| read_rows(l, k, out)) else { continue };
             entries.push((l, rf.entry));
             rows.extend(rf.rows);
             team_rows.extend(rf.teams);
@@ -231,15 +307,15 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     let cat = build_catalog(season, &entries, &now);
     let mut idx = build_index(&rows, season, &now, pool_minutes);
     idx.evaluation = std::fs::read(out.join(EVAL_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    std::fs::write(out.join("catalog.json"), serde_json::to_vec(&cat)?)?;
-    std::fs::write(out.join("scout_index.json"), serde_json::to_vec(&idx)?)?;
+    write_whole(&out.join("catalog.json"), &serde_json::to_vec(&cat)?)?;
+    write_whole(&out.join("scout_index.json"), &serde_json::to_vec(&idx)?)?;
     let mut tm = TeamMatches { version: CATALOG_VERSION, season: season.into(), generated_at: now.clone(), rows: team_rows };
     tm.normalise();
-    std::fs::write(out.join("team_matches.json"), serde_json::to_vec(&tm)?)?;
+    write_whole(&out.join("team_matches.json"), &serde_json::to_vec(&tm)?)?;
     // each UEFA competition is scouted on its own, with a lower minutes floor (fewer matches)
     for l in [League::ChampionsLeague] {
         let ix = build_competition_index(&rows, l, season, &now, (pool_minutes / 3.0).max(90.0));
-        std::fs::write(out.join(format!("scout_index_{}.json", l.slug())), serde_json::to_vec(&ix)?)?;
+        write_whole(&out.join(format!("scout_index_{}.json", l.slug())), &serde_json::to_vec(&ix)?)?;
     }
     Ok((cat, idx))
 }

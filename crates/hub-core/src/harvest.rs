@@ -9,6 +9,7 @@
 //! a refusal ends the run. A site that wants to see a human gets one: the page is shown to the person.
 
 use crate::catalog::League;
+use crate::ingest::write_whole;
 use crate::leagues::LeagueConfig;
 use crate::scrape::ScrapeError;
 use anyhow::{anyhow, bail, Result};
@@ -80,6 +81,8 @@ pub struct Report {
     /// matches already on the device
     pub known: usize,
     pub failed: Vec<(String, String)>,
+    /// leagues whose fixtures could not be read: their matches are missing from this run
+    pub leagues_failed: Vec<String>,
     pub cancelled: bool,
     /// why the run ended before its last match
     pub stopped: Option<String>,
@@ -94,8 +97,11 @@ const HUMAN_TIME: u64 = 180_000;
 const PAGE_TIME: u64 = 60_000;
 /// A finished page without what was asked for gets this long to add it.
 const SETTLE: u64 = 5_000;
-/// A match that came back empty this often is not opened again.
+/// A match that came back empty this often is left alone for `REST_DAYS`.
 const MISSES: u32 = 3;
+const REST_DAYS: i64 = 7;
+/// This many played matches without data one after the other: the site has a problem, not the matches.
+const EMPTY_ROW: usize = 6;
 
 const MARK_OLD: &str = "(function(){window.__hubOld=1;return 1;})()";
 const PROBE: &str = r#"(function(){
@@ -135,6 +141,10 @@ enum Wall {
     Check,
     /// a plain no
     Refused(&'static str),
+    /// too many requests: the run ends
+    Limited,
+    /// the site itself is in trouble: says nothing about the match
+    Down,
 }
 
 fn wall(p: &Probe) -> Option<Wall> {
@@ -148,6 +158,18 @@ fn wall(p: &Probe) -> Option<Wall> {
     }
     if has("access denied") || has("request unsuccessful") || has("incapsula incident") {
         return Some(Wall::Refused("a bot filter"));
+    }
+    // short pages only: a page with matches on it may well carry such words in an article
+    if p.links == 0 && p.text.len() < 500 {
+        if has("too many requests") || has("rate limit") || has("error 1015") || title.starts_with("429") {
+            return Some(Wall::Limited);
+        }
+        if title.starts_with("403") || title.starts_with("forbidden") || text.starts_with("forbidden") {
+            return Some(Wall::Refused("the site"));
+        }
+        if ["bad gateway", "service unavailable", "gateway time-out", "gateway timeout", "internal server error", "server is down", "temporarily unavailable", "server error"].iter().any(|k| has(k)) {
+            return Some(Wall::Down);
+        }
     }
     if p.check || has("just a moment") || has("verify you are human") || has("verifying you are human") {
         return Some(Wall::Check);
@@ -199,6 +221,9 @@ fn visit(page: &mut dyn Page, url: &str, want: Want, go_on: &mut dyn FnMut(&str)
         }
         match wall(&p) {
             Some(Wall::Refused(who)) => break Err(blocked(who)),
+            Some(Wall::Limited) => break Err(ScrapeError::RateLimited { host: "www.whoscored.com".into(), retry_after: None }.into()),
+            Some(Wall::Down) if p.state == "complete" => break Err(anyhow!("WhoScored has a fault of its own at the moment")),
+            Some(Wall::Down) => continue,
             Some(Wall::Check) => {
                 checking += POLL;
                 if checking >= PATIENCE && !shown {
@@ -351,11 +376,20 @@ fn feed(page: &mut dyn Page, stage: &str, ym: &str, token: &str, go_on: &mut dyn
     bail!("no answer")
 }
 
-/// Ids the fixtures page itself lists.
+/// Ids the fixtures page itself lists, without the matches it only offers a preview of: those are to come.
 fn page_ids(page: &mut dyn Page) -> Vec<String> {
     let v = page.eval(LINKS).unwrap_or(Value::Null);
-    let links: Vec<String> = v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-    ids_of_links(links.iter().map(|s| s.as_str()))
+    let links: Vec<&str> = v.as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+    let (soon, played): (Vec<&str>, Vec<&str>) = links.into_iter().partition(|l| l.to_lowercase().contains("/preview"));
+    let soon = ids_of_links(soon.into_iter());
+    ids_of_links(played.into_iter()).into_iter().filter(|id| !soon.contains(id)).collect()
+}
+
+/// "Dec 2026" or "December 2026", the calendar's own label, as its first day.
+fn label_month(label: &str) -> Option<NaiveDate> {
+    let mut w = label.split_whitespace();
+    let (m, y) = (w.next()?, w.next()?);
+    NaiveDate::parse_from_str(&format!("{} 1 {y}", m.get(..3)?), "%b %d %Y").ok()
 }
 
 /// Every match of a league the site lists for the months asked for, up to today.
@@ -376,16 +410,19 @@ fn discover(page: &mut dyn Page, plan: &Plan, l: &LeagueConfig, go_on: &mut dyn 
             let kept = saved.filter(|d| settled(&ym, *d)).and_then(|_| std::fs::read_to_string(&file).ok());
             let text = match kept {
                 Some(t) => t,
+                // the first refusal is enough; months already on the device still give their days
+                None if !refused.is_empty() => continue,
                 None => {
                     if !go_on(&format!("{}: fixtures of {}/{}", l.name, &ym[4..], &ym[..4])) {
                         return Err(ScrapeError::Cancelled.into());
                     }
-                    let token = page.token().or_else(|| page.eval(TOKEN).ok().and_then(|v| v.as_str().map(String::from))).unwrap_or_default();
+                    // this page's own first: the observed one may still be that of the league before
+                    let token = page.eval(TOKEN).ok().and_then(|v| v.as_str().map(String::from)).filter(|t| !t.is_empty()).or_else(|| page.token()).unwrap_or_default();
                     match feed(page, &stage, &ym, &token, go_on) {
                         Ok(t) => {
                             page.wait(PAUSE);
                             if !feed_rows(&t).is_empty() {
-                                std::fs::write(&file, &t)?;
+                                write_whole(&file, t.as_bytes())?;
                             }
                             t
                         }
@@ -393,7 +430,7 @@ fn discover(page: &mut dyn Page, plan: &Plan, l: &LeagueConfig, go_on: &mut dyn 
                         Err(_) => {
                             // a refused call is not repeated: the page's own calendar has the same fixtures
                             refused.push(ym);
-                            break;
+                            continue;
                         }
                     }
                 }
@@ -416,6 +453,10 @@ fn discover(page: &mut dyn Page, plan: &Plan, l: &LeagueConfig, go_on: &mut dyn 
                 for id in ids {
                     found.entry(id).or_default();
                 }
+                // the months before the one asked for stay closed
+                if plan.since.zip(label_month(&label)).is_some_and(|(s, m)| (m.year(), m.month()) <= (s.year(), s.month())) {
+                    break;
+                }
                 if (!label.is_empty() && label == last) || page.eval(MONTH_BACK).ok().and_then(|v| v.as_bool()) != Some(true) {
                     break;
                 }
@@ -427,12 +468,38 @@ fn discover(page: &mut dyn Page, plan: &Plan, l: &LeagueConfig, go_on: &mut dyn 
     Ok(found.into_iter().map(|(id, date)| Fixture { league, id, date }).collect())
 }
 
+/// How often a match came back empty, and when it did last. Older versions kept the bare number.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
+#[serde(from = "MissForm")]
+pub struct Miss {
+    pub n: u32,
+    pub last: Option<NaiveDate>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MissForm {
+    Count(u32),
+    Full { n: u32, last: Option<NaiveDate> },
+}
+
+impl From<MissForm> for Miss {
+    fn from(f: MissForm) -> Miss {
+        match f {
+            MissForm::Count(n) => Miss { n, last: None },
+            MissForm::Full { n, last } => Miss { n, last },
+        }
+    }
+}
+
 /// What is worth opening, newest first: played (or of an unknown day), wanted, not here yet and not known to be empty.
-pub fn worth_opening(mut all: Vec<Fixture>, today: NaiveDate, since: Option<NaiveDate>, have: &dyn Fn(&Fixture) -> bool, misses: &BTreeMap<String, u32>) -> Vec<Fixture> {
+pub fn worth_opening(mut all: Vec<Fixture>, today: NaiveDate, since: Option<NaiveDate>, have: &dyn Fn(&Fixture) -> bool, misses: &BTreeMap<String, Miss>) -> Vec<Fixture> {
     all.retain(|f| {
         let day = f.date.is_none_or(|d| d <= today && since.is_none_or(|s| d >= s));
-        // a match of the last days may still get its data
-        let given_up = misses.get(&f.id).copied().unwrap_or(0) >= MISSES && f.date.is_none_or(|d| (today - d).num_days() > 3);
+        // a match of the last days may still get its data, an older one is looked at again once a week:
+        // it may have been postponed, or the site was in trouble the days it was opened
+        let rests = |m: &Miss| m.n >= MISSES && m.last.is_some_and(|l| (today - l).num_days() < REST_DAYS);
+        let given_up = misses.get(&f.id).is_some_and(rests) && f.date.is_none_or(|d| (today - d).num_days() > 3);
         day && !given_up && !have(f)
     });
     all.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.id.cmp(&a.id)));
@@ -446,15 +513,6 @@ fn finished(v: &Value) -> bool {
 
 pub fn raw_file(dir: &Path, league: League, id: &str) -> PathBuf {
     dir.join("raw").join(league.slug()).join(format!("{id}.json.gz"))
-}
-
-/// Writes a file whole or not at all: the app can be closed at any moment.
-fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
-    std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-    let part = path.with_extension("part");
-    std::fs::write(&part, bytes)?;
-    std::fs::rename(&part, path)?;
-    Ok(())
 }
 
 /// Finds the matches of the plan and fetches those that are not on the device, newest first. What is saved
@@ -477,14 +535,20 @@ pub fn run(page: &mut dyn Page, plan: &Plan, on: &mut dyn FnMut(Note) -> bool) -
         }
         match got {
             // zero matches is never a quiet day: the page lists played and scheduled alike
-            Ok(v) if v.is_empty() => rep.failed.push((l.name.clone(), "the fixtures page came back empty".into())),
+            Ok(v) if v.is_empty() => {
+                rep.leagues_failed.push(l.name.clone());
+                rep.failed.push((l.name.clone(), "the fixtures page came back empty".into()))
+            }
             Ok(v) => all.extend(v),
             Err(e) if final_error(&e) => {
                 rep.cancelled = matches!(e.downcast_ref::<ScrapeError>(), Some(ScrapeError::Cancelled));
                 rep.stopped = (!rep.cancelled).then(|| format!("{e:#}"));
                 return Ok(rep);
             }
-            Err(e) => rep.failed.push((l.name.clone(), format!("{e:#}"))),
+            Err(e) => {
+                rep.leagues_failed.push(l.name.clone());
+                rep.failed.push((l.name.clone(), format!("{e:#}")))
+            }
         }
         page.wait(PAUSE);
     }
@@ -493,11 +557,13 @@ pub fn run(page: &mut dyn Page, plan: &Plan, on: &mut dyn FnMut(Note) -> bool) -
         return Ok(rep);
     }
     let misses_file = plan.dir.join("misses.json");
-    let mut misses: BTreeMap<String, u32> = std::fs::read(&misses_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut misses: BTreeMap<String, Miss> = std::fs::read(&misses_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let have = |f: &Fixture| raw_file(&plan.dir, f.league, &f.id).exists();
     rep.known = all.iter().filter(|f| have(f)).count();
     let todo = worth_opening(all, plan.today, plan.since, &have, &misses);
     let mut in_a_row = 0;
+    // played matches that came back empty one after the other, with what was known about them before
+    let mut empties: Vec<(String, Option<Miss>)> = vec![];
     for (done, f) in todo.iter().enumerate() {
         if !on(Note::Match { done, total: todo.len(), fixture: f }) {
             rep.cancelled = true;
@@ -512,6 +578,7 @@ pub fn run(page: &mut dyn Page, plan: &Plan, on: &mut dyn FnMut(Note) -> bool) -
                 let v = text.and_then(|t| serde_json::from_str::<Value>(&t).ok());
                 match v.filter(|v| finished(v) && v["events"].as_array().is_some_and(|e| !e.is_empty())) {
                     Some(mut v) => {
+                        empties.clear();
                         v["matchId"] = Value::from(f.id.parse::<u64>().unwrap_or(0));
                         v["competitionName"] = Value::from(l.map(|l| l.name.clone()).unwrap_or_default());
                         v["seasonName"] = Value::from(plan.season.clone());
@@ -527,8 +594,26 @@ pub fn run(page: &mut dyn Page, plan: &Plan, on: &mut dyn FnMut(Note) -> bool) -
                     }
                     None => {
                         rep.empty += 1;
-                        *misses.entry(f.id.clone()).or_default() += 1;
+                        let before = misses.get(&f.id).copied();
+                        if f.date.is_some_and(|d| d < plan.today) {
+                            empties.push((f.id.clone(), before));
+                        }
+                        misses.insert(f.id.clone(), Miss { n: before.map_or(0, |m| m.n) + 1, last: Some(plan.today) });
+                        let site_down = empties.len() >= EMPTY_ROW;
+                        if site_down {
+                            // not the fault of these matches: they are asked for again next time
+                            for (id, m) in empties.drain(..) {
+                                match m {
+                                    Some(m) => misses.insert(id, m),
+                                    None => misses.remove(&id),
+                                };
+                            }
+                        }
                         write_whole(&misses_file, &serde_json::to_vec(&misses)?)?;
+                        if site_down {
+                            rep.stopped = Some("WhoScored shows played matches without their data at the moment. Try again later: the fetch goes on where it stopped.".into());
+                            break;
+                        }
                     }
                 }
             }
@@ -591,9 +676,25 @@ mod tests {
         let f = |id: &str, d: Option<NaiveDate>| Fixture { league: League::Bundesliga, id: id.into(), date: d };
         let today = day(2026, 12, 30);
         let all = vec![f("1", Some(day(2026, 8, 1))), f("2", Some(day(2026, 12, 20))), f("3", Some(day(2027, 1, 9))), f("4", Some(day(2026, 12, 1))), f("5", None), f("6", Some(day(2026, 10, 1)))];
-        let misses = BTreeMap::from([("6".to_string(), 3)]);
+        let misses = BTreeMap::from([("6".to_string(), Miss { n: 3, last: Some(day(2026, 12, 28)) })]);
         let ids = |since| worth_opening(all.clone(), today, since, &|f| f.id == "4", &misses).into_iter().map(|f| f.id).collect::<Vec<_>>();
         assert_eq!(ids(None), ["2", "1", "5"]);
         assert_eq!(ids(Some(day(2026, 12, 1))), ["2", "5"]);
+        // a week later it gets another chance, and so does one an older version had given up on
+        let old: BTreeMap<String, Miss> = serde_json::from_str(r#"{"6":3,"1":{"n":4,"last":"2026-12-20"}}"#).unwrap();
+        assert_eq!(old["6"], Miss { n: 3, last: None });
+        assert_eq!(worth_opening(all.clone(), today, None, &|f| f.id == "4", &old).len(), 4);
+    }
+
+    #[test]
+    fn a_plain_too_many_requests_page_ends_the_run() {
+        let p = |title: &str, text: &str| Probe { title: title.into(), text: text.into(), state: "complete".into(), ..Default::default() };
+        assert_eq!(wall(&p("429 Too Many Requests", "nginx")), Some(Wall::Limited));
+        assert_eq!(wall(&p("", "Too Many Requests")), Some(Wall::Limited));
+        assert_eq!(wall(&p("403 Forbidden", "nginx")), Some(Wall::Refused("the site")));
+        assert_eq!(wall(&p("502 Bad Gateway", "")), Some(Wall::Down));
+        assert_eq!(wall(&Probe { links: 9, ..p("Fixtures", "Player tells of too many requests") }), None);
+        assert_eq!(label_month("Dec 2026"), label_month("December 2026"));
+        assert_eq!(label_month("Dec 2026"), Some(day(2026, 12, 1)));
     }
 }

@@ -360,7 +360,8 @@ if pw.is_none() {
         }
         return;
     }
-    if phone {
+    // SHOT_PHONE=all: every screen as the phone shows it; any other value: the fetch
+    if phone && std::env::var("SHOT_PHONE").as_deref() != Ok("all") {
         return phone_pages(&mut h, &o);
     }
     // SHOT_ONLY_HUB=1: just the match hub, for design checks against a real packet
@@ -403,6 +404,14 @@ if pw.is_none() {
     }
     h.app.stack = vec![Screen::Onboarding];
     h.shot(&o("1_onboarding.png"), 0.0);
+    if phone {
+        h.app.stack = vec![Screen::Home, Screen::Settings];
+        for (tab, name) in ["a_settings_look.png", "b_settings_data.png", "c_settings_storage.png"].into_iter().enumerate() {
+            h.app.settings_tab = tab;
+            h.shot(&o(name), 0.0);
+        }
+        h.app.settings_tab = 0;
+    }
     h.app.stack = vec![Screen::Home];
     h.shot(&o("2_home.png"), 0.0);
     h.app.stack = vec![Screen::Home, Screen::Hub(sample)];
@@ -677,10 +686,13 @@ if pw.is_none() {
     h.shot(&o("zz_top.png"), -9000.0);
     h.shot(&o("21_settings_league_data.png"), 1020.0);
     h.shot(&o("21c_settings_crests.png"), 700.0);
-    h.app.data.switch_mode("mac");
-    h.shot(&o("zz_top2.png"), -9000.0);
-    h.shot(&o("21b_settings_mac_source.png"), 1020.0);
-    h.app.data.switch_mode("download");
+    // the phone has one source only
+    if !phone {
+        h.app.data.switch_mode("mac");
+        h.shot(&o("zz_top2.png"), -9000.0);
+        h.shot(&o("21b_settings_mac_source.png"), 1020.0);
+        h.app.data.switch_mode("download");
+    }
     rename_dortmund(&mut h.app);
     h.app.stack = vec![Screen::Home, Screen::Bvb];
     h.shot(&o("22_bvb.png"), -5000.0);

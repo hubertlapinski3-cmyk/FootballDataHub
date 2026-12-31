@@ -104,7 +104,7 @@ pub fn team_boards(team: &str, log: &[&TeamMatchRow], players: &[&ScoutPlayerRow
     }
     s.tip = None;
     y += ph + 28.0 + 26.0;
-    for l in ["Dot size follows minutes played. Positions are the season average of each player's recorded actions, in the team's own attacking direction."] {
+    for l in ["Dot size follows minutes played. Positions: season average of each player's recorded actions, attacking upwards."] {
         for part in l.split(". ") {
             s.t(24.0, y, part.trim_end_matches('.'), 13.0, 400, theme::MUTED, Anchor::Start);
             y += 19.0;

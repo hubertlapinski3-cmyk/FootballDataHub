@@ -104,10 +104,14 @@ impl App {
                     }
                 }
             });
-            if cur != t.season {
+            if cur != t.season && self.class != Class::Compact {
                 ui.label(RichText::new("History: box scores only, from the football-data.co.uk season files").font(body(12.0)).color(TEXT_SECONDARY));
             }
         });
+        // on a phone the note takes a line of its own: in the row it would widen the page
+        if cur != t.season && self.class == Class::Compact {
+            ui.label(RichText::new("Past season: results and box scores only, from football-data.co.uk").font(body(12.0)).color(TEXT_SECONDARY));
+        }
         ui.add_space(6.0);
     }
 
@@ -118,7 +122,7 @@ impl App {
     }
 
     fn table_inner(&mut self, ui: &mut Ui) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "League", "Tables") {
                 self.back();
             }
@@ -130,16 +134,12 @@ impl App {
                 ui.add_space(8.0);
                 self.season_picker(ui, &t);
                 // competition pills: one row that scrolls sideways
-                ScrollArea::horizontal().id_salt("table_pills").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (i, l) in League::TOP5.iter().enumerate() {
-                            if chip(ui, l.pill(), self.data.t_league == i, true) {
-                                self.data.t_league = i;
-                                self.data.t_sort = usize::MAX;
-                            }
-                        }
-                    });
-                });
+                let pills: Vec<&str> = League::TOP5.iter().map(|l| l.pill()).collect();
+                let cur = self.data.t_league;
+                if let Some(i) = chip_row(ui, "table_pills", &pills, &|i| i == cur) {
+                    self.data.t_league = i;
+                    self.data.t_sort = usize::MAX;
+                }
                 let slug = League::TOP5[self.data.t_league.min(League::TOP5.len() - 1)].slug();
                 let pv = self.ppda_variant();
                 let season = self.data.season();
@@ -148,11 +148,17 @@ impl App {
                 let box_only = rows.iter().all(|r| !r.has_events());
                 // a column whose every cell would read a dash is hidden, not drawn: eight box columns always,
                 // the five event columns only when some club in this season has event data
-                let visible: Vec<usize> = (0..tables::COLUMNS.len()).filter(|k| *k < 8 || !box_only).collect();
+                let mut visible: Vec<usize> = (0..tables::COLUMNS.len()).filter(|k| *k < 8 || !box_only).collect();
+                let phone = self.class == Class::Compact;
+                if phone {
+                    // what a table is read for comes first: points, played, goal difference; the rest is a swipe away
+                    visible.sort_by_key(|k| [7usize, 0, 6].iter().position(|x| x == k).unwrap_or(3 + k));
+                }
                 if self.data.t_sort != usize::MAX && visible.contains(&self.data.t_sort) {
                     tables::sort(&mut rows, self.data.t_sort, self.data.t_desc);
                 }
-                ui.label(RichText::new(format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data, so their columns are hidden".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) })).font(body(12.0)).color(TEXT_SECONDARY));
+                let about = if phone { format!("{} · {season} · {} clubs{}", competition_name(slug), rows.len(), if box_only { " · no event data, so no xG or PPDA" } else { "" }) } else { format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data, so their columns are hidden".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) }) };
+                ui.label(RichText::new(about).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(6.0);
                 if rows.is_empty() {
                     ui.label(RichText::new("No matches of this competition in this season yet").font(body(13.0)).color(TEXT_SECONDARY));
@@ -160,15 +166,17 @@ impl App {
                 }
                 // Frozen rank + club column on the left; the stat columns scroll left–right under a
                 // swipe hint instead of cramping or clipping on a phone (scout-table pattern).
-                let club_w = if ui.available_width() < 560.0 { 176.0 } else { CLUB_W };
-                let left_w = RANK_W + club_w;
+                let rank_w = if phone { 28.0 } else { RANK_W };
+                let club_w = if phone { (ui.available_width() * 0.42).clamp(136.0, CLUB_W) } else { CLUB_W };
+                let left_w = rank_w + club_w;
                 let avail_w = ui.available_width();
                 // the stat columns share the room a wide window leaves, so the table ends where the page does
-                let col_w = ((avail_w - left_w) / visible.len() as f32).max(COL_W);
-                let stats_w = col_w * visible.len() as f32;
+                let shared = (avail_w - left_w) / visible.len() as f32;
+                let col_ws: Vec<f32> = visible.iter().map(|k| shared.max(if !phone { COL_W } else if *k < 8 { 42.0 } else { 58.0 })).collect();
+                let stats_w: f32 = col_ws.iter().sum();
                 let mut open: Option<String> = None;
                 if left_w + stats_w > avail_w + 0.5 {
-                    ui.label(RichText::new(if self.class == Class::Compact { "Swipe the stats sideways — club stays put" } else { "Scroll the stats sideways, the club stays put" }).font(body(11.0)).color(TEXT_MUTED));
+                    ui.label(RichText::new(if self.class == Class::Compact { "Swipe the figures sideways for more" } else { "Scroll the stats sideways, the club stays put" }).font(body(11.0)).color(TEXT_MUTED));
                     ui.add_space(4.0);
                 }
                 let top_left = ui.cursor().min;
@@ -192,12 +200,12 @@ impl App {
                                 ui.painter().rect_filled(r, 0.0, BG_HOVER);
                             }
                             let p = ui.painter().clone();
-                            p.text(egui::pos2(r.left() + RANK_W - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, rank.get(&row.team).copied().unwrap_or(0).to_string(), body(13.0), TEXT_SECONDARY);
-                            let crest_r = Rect::from_min_size(egui::pos2(r.left() + RANK_W + 4.0, r.center().y - 13.0), Vec2::splat(26.0));
+                            p.text(egui::pos2(r.left() + rank_w - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, rank.get(&row.team).copied().unwrap_or(0).to_string(), body(13.0), TEXT_SECONDARY);
+                            let crest_r = Rect::from_min_size(egui::pos2(r.left() + rank_w + 4.0, r.center().y - 13.0), Vec2::splat(26.0));
                             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(crest_r));
                             self.club_crest_in(&mut cui, &row.team, matchhub::crests::country_of_slug(slug), 26.0);
                             let g = super::one_line(ui, &row.team, semi(14.5), TEXT_PRIMARY, club_w - 46.0);
-                            p.galley(egui::pos2(r.left() + RANK_W + 38.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
+                            p.galley(egui::pos2(r.left() + rank_w + 38.0, r.center().y - g.size().y / 2.0), g, TEXT_PRIMARY);
                             // hairline where the frozen column meets the scrolling stats
                             p.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
                             if resp.clicked() {
@@ -213,9 +221,12 @@ impl App {
                         ui.vertical(|ui| {
                             ui.set_width(stats_w);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
-                            ui.horizontal(|ui| {
+                            // top-aligned at the height of its own cells: a plain row is at least a touch
+                            // target high and pushed the figures below their clubs
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().interact_size.y = 0.0;
                                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                                for k in visible.iter().copied() {
+                                for (k, col_w) in visible.iter().copied().zip(col_ws.iter().copied()) {
                                     let name = tables::COLUMNS[k];
                                     let (r, resp) = ui.allocate_exact_size(Vec2::new(col_w, 40.0), Sense::click());
                                     let on = self.data.t_sort == k;
@@ -244,8 +255,10 @@ impl App {
                                     ui.painter().rect_filled(r, 0.0, BG_HOVER);
                                 }
                                 let p = ui.painter().clone();
-                                for (pos, k) in visible.iter().copied().enumerate() {
-                                    let x = r.left() + col_w * (pos as f32 + 1.0) - 8.0;
+                                let mut right = r.left();
+                                for (k, col_w) in visible.iter().copied().zip(col_ws.iter().copied()) {
+                                    right += col_w;
+                                    let x = right - 8.0;
                                     let (txt, col) = match k {
                                         8..=12 if !row.has_events() => (row.text(k), TEXT_SECONDARY),
                                         6 | 10 => (row.text(k), if row.value(k) > 0.0 { RATING_HIGH } else if row.value(k) < 0.0 { RATING_LOW } else { TEXT_PRIMARY }),
@@ -302,7 +315,7 @@ impl App {
     }
 
     fn team_inner(&mut self, ui: &mut Ui, league: &str, team: &str) {
-        egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
+        egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, &format!("{} · {}", competition_name(league), self.data.season()), team) {
                 self.back();
             }
@@ -384,7 +397,10 @@ impl App {
         section_title(ui, "Match log", true);
         // zebra rows: date, result, opponent, venue, score, xG for and against
         let w = ui.available_width();
-        let cols = [("Date", 104.0), ("", 40.0), ("Opponent", (w - 104.0 - 40.0 - 36.0 - 64.0 - 118.0).max(120.0)), ("", 36.0), ("Score", 64.0), ("xG", 118.0)];
+        let phone = self.class == Class::Compact;
+        let k = text_scale_pct() as f32 / 100.0;
+        let [dw, vw, sw, xw] = if phone { [58.0 * k, 24.0, 44.0 * k, 70.0 * k] } else { [104.0, 36.0, 64.0, 118.0] };
+        let cols = [("Date", dw), ("", 40.0), ("Opponent", (w - dw - 40.0 - vw - sw - xw).max(if phone { 64.0 } else { 120.0 })), ("", vw), ("Score", sw), ("xG", xw)];
         let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
         let mut x = hr.left();
         for (name, cw) in cols {
@@ -396,7 +412,7 @@ impl App {
             zebra(ui, rect, i);
             let pt = ui.painter().clone();
             let mut x = rect.left();
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, &r.date, body(13.0), TEXT_SECONDARY);
+            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if phone { short_date(&r.date).rsplit_once(' ').map(|d| d.0.to_string()).unwrap_or_default() } else { short_date(&r.date) }, body(13.0), TEXT_SECONDARY);
             x += cols[0].1;
             let badge = Rect::from_min_size(egui::pos2(x + 6.0, rect.center().y - 11.0), Vec2::new(28.0, 22.0));
             let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(badge));
@@ -446,7 +462,7 @@ impl App {
         }
         let pv = self.ppda_variant();
         self.season_picker(ui, &t);
-        let wide = self.class != Class::Compact;
+        let wide = self.class != Class::Compact && ui.available_width() >= 760.0;
         let (left_w, gap) = (320.0, 28.0);
         let label = |c: &(String, String)| format!("{} · {}", c.1, competition_name(&c.0));
         let pick = |me: &mut App, ui: &mut Ui, k: usize| {
@@ -454,7 +470,7 @@ impl App {
             ui.horizontal(|ui| {
                 series_dot(ui, if k == 0 { series_a() } else { series_b() });
                 let cur = if k == 0 { me.compare.s_left.clone() } else { me.compare.s_right.clone() }.unwrap();
-                egui::ComboBox::from_id_salt(("cmp_season", k)).selected_text(RichText::new(label(&cur)).color(TEXT_PRIMARY)).width(ui.available_width()).height(360.0).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt(("cmp_season", k)).truncate().selected_text(RichText::new(label(&cur)).color(TEXT_PRIMARY)).width(ui.available_width()).height(360.0).show_ui(ui, |ui| {
                     for c in &clubs {
                         if ui.selectable_label(*c == cur, label(c)).clicked() {
                             if k == 0 { me.compare.s_left = Some(c.clone()) } else { me.compare.s_right = Some(c.clone()) }
@@ -467,7 +483,9 @@ impl App {
             let (l, r) = (me.compare.s_left.clone().unwrap(), me.compare.s_right.clone().unwrap());
             let (Some(a), Some(b)) = (me.data.profile(&season, &l.0, &l.1, pv.idx()), me.data.profile(&season, &r.0, &r.1, pv.idx())) else { return };
             ui.add_space(8.0);
-            ui.set_max_width(ui.available_width() - 6.0);
+            if me.class != Class::Compact {
+                ui.set_max_width(ui.available_width() - 6.0);
+            }
             me.versus_header(ui, &l.1, &r.1, 22.0, super::browse::Marks::Clubs(&l.1, &r.1));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{} played · {} pts", a.mp, a.pts)).font(body(12.0)).color(TEXT_SECONDARY));
@@ -488,9 +506,11 @@ impl App {
             dual_radar(ui, RADAR_LABELS, [&l.1, &r.1], frac(&a), frac(&b), series_a(), series_b());
             // aggregate boards, one per club, in its series colour
             section_title(ui, "Season boards", true);
-            let w = (ui.available_width() - 10.0) / 2.0;
+            let phone = me.class == Class::Compact;
+            let w = if phone { ui.available_width() } else { (ui.available_width() - 10.0) / 2.0 };
             let scenes: Vec<_> = [(&l, series_a()), (&r, series_b())].into_iter().map(|(c, col)| me.data.team_boards(&season, &c.0, &c.1, &hex_of(col))).collect();
-            ui.horizontal_top(|ui| {
+            let lay = if phone { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Min) };
+            ui.with_layout(lay, |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 for sc in scenes.into_iter().flatten() {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * sc.h / sc.w), Sense::hover());

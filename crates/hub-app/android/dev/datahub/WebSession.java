@@ -56,6 +56,7 @@ public final class WebSession {
     public void open(final String url) {
         failure = "";
         dismissed = false;
+        token = ""; // the one of the page before belongs to another league
         main.post(new Runnable() {
             public void run() {
                 if (over) {

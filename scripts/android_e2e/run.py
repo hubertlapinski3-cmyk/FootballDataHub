@@ -1,8 +1,9 @@
 """Drives the installed app on an emulator like a person: tap Fetch, answer the check, open a match.
 
-usage: python3 scripts/android_e2e/run.py <apk> <out folder> [--live]
+usage: python3 scripts/android_e2e/run.py <apk> <out folder> [--live | --update <older apk>]
   default  the test build that talks to scripts/android_e2e/site.py; every step is asserted
   --live   the real build against the real site: only photographs what happens (GitHub's machines are often refused)
+  --update the older app fetches everything, then <apk> is installed over it: nothing may be lost or fetched again
 """
 
 import json
@@ -87,7 +88,10 @@ adb("shell", "wm", "density", "420")
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS", check=False)
 adb("uninstall", APP, check=False)
-adb("install", APK)
+OLD = sys.argv[sys.argv.index("--update") + 1] if "--update" in sys.argv else None
+if OLD:
+    SITE_LOG.write_text("")
+adb("install", OLD or APK)
 adb("logcat", "-G", "16M", check=False)
 adb("logcat", "-c", check=False)
 start()
@@ -113,12 +117,34 @@ def running():
     return any("fetch: " in l for l in said()) if LIVE else asked("/Fixtures")
 
 
-# the button stands under the chips; from below upwards, starting above the match tickets, nothing else is hit
-for y in range(640, 500, -16):
+# the button of the empty Home stands under the chips; from below upwards nothing else is hit
+FIRST, LATER = range(460, 370, -14), range(246, 190, -14)
+for y in range(640, 500, -16) if OLD else FIRST:
     tap(110, y)
     time.sleep(1.5)
     if running():
         break
+
+
+def fetch_again(ys):
+    """A second fetch: it asks for the fixtures and must not open a match."""
+    opened, before = len(asked("/Matches/")), len(asked("/Fixtures"))
+    for y in ys:
+        tap(110, y)
+        time.sleep(2)
+        if len(asked("/Fixtures")) > before:
+            break
+    until("the second fetch asked for the fixtures", lambda: len(asked("/Fixtures")) > before, 10)
+    time.sleep(25)
+    assert len(asked("/Matches/")) == opened, "a match was fetched twice"
+    assert catalog() == 6, f"{catalog()} matches after the second fetch"
+
+
+def stored():
+    """Name and checksum of every downloaded file."""
+    return sorted(adb("shell", f"cd {FILES}/ingest && find raw data/matches -type f -exec md5sum {{}} +").splitlines())
+
+
 if LIVE:
     assert running(), "the button was not hit: nothing was asked of the real site"
     for i in range(12):
@@ -140,26 +166,52 @@ until("all six played matches are in the catalog", lambda: catalog() == 6, 120)
 assert not asked("/Matches/2900099/"), "a match of tomorrow was opened"
 time.sleep(12)
 shot("5_done")
-opened = len(asked("/Matches/"))
+if OLD:
+    adb("shell", "am", "force-stop", APP)
+    files = stored()
+    assert len(files) >= 12, files
+    adb("install", "-r", APK)
+    versions = [l.strip() for l in adb("shell", "dumpsys", "package", APP).splitlines() if "versionName" in l or "versionCode" in l]
+    print("updated to", *versions, flush=True)
+    start()
+    shot("u1_home_after_update")
+    assert catalog() == 6, f"{catalog()} matches after the update"
+    assert stored() == files, "the update changed the downloaded files"
+    fetch_again(LATER)
+    assert stored() == files, "the fetch after the update changed the downloaded files"
+    shot("u2_second_fetch")
+    tap(135, 838)
+    time.sleep(3)
+    shot("u3_matches")
+    tap(206, 390)
+    until("a match of the old app opens as a report", lambda: "2900001" in adb("shell", f"ls {FILES}/matches/*/summary.json", check=False), 120)
+    time.sleep(5)
+    shot("u4_report")
+    # a larger system font while the app is open: it has to stay alive and redraw
+    pid = adb("shell", "pidof", APP).strip()
+    adb("shell", "settings", "put", "system", "font_scale", "1.3")
+    time.sleep(6)
+    shot("u5_larger_font")
+    adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    assert adb("shell", "pidof", APP, check=False).strip() == pid, "the app ended when the font size changed"
+    adb("shell", "input", "keyevent", "BACK")
+    time.sleep(3)
+    assert "NativeActivity" in adb("shell", "dumpsys", "window"), "the app is not in front any more"
+    shot("u6_still_answers")
+    print("the update keeps every match")
+    raise SystemExit(0)
 # the same again finds nothing to open, also after the app was closed
 adb("shell", "am", "force-stop", APP)
 start()
-for y in range(640, 500, -16):
-    before = len(asked("/Fixtures"))
-    tap(110, y)
-    time.sleep(2)
-    if len(asked("/Fixtures")) > before:
-        break
-time.sleep(25)
+fetch_again(LATER)
 shot("6_second_run")
-assert len(asked("/Matches/")) == opened, "a match was fetched twice"
 # the reports: Matches in the bottom bar, the first card
 adb("shell", "am", "force-stop", APP)
 start()
-tap(118, 838)
+tap(135, 838)
 time.sleep(3)
 shot("7_matches")
-tap(206, 340)
+tap(206, 390)
 time.sleep(3)
 shot("8_opening")
 # the newest match; the sample's report is there from the start and proves nothing
