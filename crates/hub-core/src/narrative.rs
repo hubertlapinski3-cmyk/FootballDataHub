@@ -28,7 +28,9 @@ pub fn generate(m: &Match, a: &Analysis, boards: &[Board]) -> Report {
     let name = |s: Side| m.team(s).name.clone();
     let (hs, as_) = (m.team(Side::Home).score, m.team(Side::Away).score);
     let (h, aw) = (a.t(Side::Home), a.t(Side::Away));
-    let lead = if h.npxg >= aw.npxg { Side::Home } else { Side::Away };
+    let lead = if h.npxg_headline() >= aw.npxg_headline() { Side::Home } else { Side::Away };
+    // prose follows the same headline the boards show: the source's xG when the packet has it
+    let from = if h.xg_is_source() { format!(" ({})", h.xg_label()) } else { String::new() };
     let tl = a.t(lead);
     let to = a.t(lead.other());
     let pick = |prefix: &str| -> Vec<String> { boards.iter().filter(|b| b.id.starts_with(prefix)).map(|b| b.id.clone()).collect() };
@@ -99,10 +101,10 @@ pub fn generate(m: &Match, a: &Analysis, boards: &[Board]) -> Report {
         p1.push(format!("Around the goals: {}.", wood.join("; ")));
     }
     p1.extend(story.clone());
-    if (tl.npxg - to.npxg).abs() >= 0.5 {
-        p1.push(format!("On chances {} deserved more: {:.2} expected goals to {:.2}.", name(lead), tl.npxg, to.npxg));
+    if (tl.npxg_headline() - to.npxg_headline()).abs() >= 0.5 {
+        p1.push(format!("On chances {} deserved more: {:.2} expected goals to {:.2}{}.", name(lead), tl.npxg_headline(), to.npxg_headline(), from));
     } else {
-        p1.push(format!("The chances were close: {:.2} expected goals to {:.2}.", tl.npxg, to.npxg));
+        p1.push(format!("The chances were close: {:.2} expected goals to {:.2}{}.", tl.npxg_headline(), to.npxg_headline(), from));
     }
     let mut b = pick("01_");
     b.extend(pick("02_"));
@@ -129,7 +131,7 @@ pub fn generate(m: &Match, a: &Analysis, boards: &[Board]) -> Report {
         let t = a.t(s);
         p3.push(format!(
             "{} completed {} half-space passes ({} left, {} right) and {} into Zone 14. They produced {:.2} non-penalty xG: {} in the six-yard box ({:.2}), {} inside the box ({:.2}) and {} from outside ({:.2}), including {} and {} first-touch efforts.",
-            name(s), t.hs_left.len() + t.hs_right.len(), t.hs_left.len(), t.hs_right.len(), t.z14.len(), t.npxg, pl(t.six.n, "shot", "shots"), t.six.xg, t.in_box.n, t.in_box.xg, t.outside.n, t.outside.xg, pl(t.headed.n, "header", "headers"), t.first_touch.n
+            name(s), t.hs_left.len() + t.hs_right.len(), t.hs_left.len(), t.hs_right.len(), t.z14.len(), t.npxg_headline(), pl(t.six.n, "shot", "shots"), t.six.xg, t.in_box.n, t.in_box.xg, t.outside.n, t.outside.xg, pl(t.headed.n, "header", "headers"), t.first_touch.n
         ));
     }
     let mut b = pick("05_");
@@ -231,7 +233,7 @@ pub fn generate(m: &Match, a: &Analysis, boards: &[Board]) -> Report {
     // 9. What decided it
     let fin = |t: &TeamStats| if t.xgot < t.xg_on_target { "struck their shots worse than the chances were worth" } else { "struck their shots better than the chances were worth" };
     let p9 = vec![
-        format!("{} held {:.0}% of the final-third passing and carried the stronger chance edge ({:.2} expected goals to {:.2}).", name(lead), tl.field_tilt * 100.0, tl.npxg, to.npxg),
+        format!("{} held {:.0}% of the final-third passing and carried the stronger chance edge ({:.2} expected goals to {:.2}{}).", name(lead), tl.field_tilt * 100.0, tl.npxg_headline(), to.npxg_headline(), from),
         format!("{} {}; {} {}.", name(Side::Home), fin(h), name(Side::Away), fin(aw)),
     ];
     let mut b = pick("18_");

@@ -1,0 +1,199 @@
+{
+ "events": [
+  {
+   "id": "1001",
+   "uid": "s:600~l:700~e:1001",
+   "date": "2026-12-06T16:30Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "1001",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "364",
+        "displayName": "Liverpool"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "359",
+        "displayName": "Arsenal"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "1002",
+   "uid": "s:600~l:700~e:1002",
+   "date": "2026-12-05T12:30Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "1002",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "360",
+        "displayName": "Manchester United"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "363",
+        "displayName": "Chelsea"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "1003",
+   "uid": "s:600~l:700~e:1003",
+   "date": "2026-11-29T15:00Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "post",
+     "completed": true,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "1003",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "363",
+        "displayName": "Chelsea"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "368",
+        "displayName": "Everton"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "1004",
+   "uid": "s:600~l:700~e:1004",
+   "date": "2026-12-01T20:00Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "in",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "1004",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "382",
+        "displayName": "Manchester City"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "367",
+        "displayName": "Tottenham Hotspur"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "1005",
+   "uid": "s:600~l:700~e:1005",
+   "date": "1999-12-26T15:00Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "1005",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "363",
+        "displayName": "Chelsea"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "359",
+        "displayName": "Arsenal"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

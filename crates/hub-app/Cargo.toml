@@ -1,6 +1,6 @@
 [package]
 name = "hub-app"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Data Hub: match analysis boards on Android and desktop (pure Rust, egui)"
 
@@ -29,8 +29,21 @@ chrono = "0.4"
 resvg = "0.50.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+# accesskit: the macOS accessibility tree (VoiceOver and System Events can read the buttons, tabs and cards).
+# Desktop only: with android-native-activity eframe refuses it (compile_error: needs android-game-activity).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit"] }
+
+# the system's own "open file" window, for the recording of a match
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = "0.15"
+
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
+jni-sys = "0.3"
 winit = { version = "0.30", features = ["android-native-activity"] }
 
 
@@ -39,6 +52,7 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 [package.metadata.android]
 package = "com.datahub.app"
 apk_name = "DataHub"
+resources = "android/res"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 
 [package.metadata.android.sdk]
@@ -54,10 +68,11 @@ required = true
 
 [package.metadata.android.application]
 label = "Data Hub"
+icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.Black.NoTitleBar"
 
 [package.metadata.android.application.activity]
-config_changes = "orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density"
+config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|touchscreen|uiMode|density|fontScale|locale|layoutDirection|colorMode|mcc|mnc"
 launch_mode = "singleTask"
 orientation = "unspecified"
 resizeable_activity = true

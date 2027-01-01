@@ -1,0 +1,43 @@
+{
+ "events": [
+  {
+   "id": "3001",
+   "uid": "s:600~l:700~e:3001",
+   "date": "2026-12-06T14:30Z",
+   "season": {
+    "year": 2026
+   },
+   "status": {
+    "type": {
+     "state": "pre",
+     "completed": false,
+     "name": "STATUS",
+     "detail": ""
+    }
+   },
+   "competitions": [
+    {
+     "id": "3001",
+     "competitors": [
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "148",
+        "displayName": "PSV Eindhoven"
+       },
+       "score": "0"
+      },
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "139",
+        "displayName": "Ajax"
+       },
+       "score": "0"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -39,6 +39,37 @@ pub struct Scene {
     pub tips: Vec<String>,
     pub layers: Vec<String>,
     pub legend: Vec<LegendHit>,
+    /// index of the first footer primitive (how-to-read lines), 0 when there is none
+    #[serde(default)]
+    pub footer_start: usize,
+    /// boxes whose contents must stay together when the board is reflowed (a drawn pitch with its marks)
+    #[serde(default)]
+    pub regions: Vec<[f32; 4]>,
+}
+
+impl Scene {
+    /// A copy with every colour equal to `from` (case-insensitive) replaced by `to`: how a Compare board shows its
+    /// side in the series colour of its position instead of the club colour it was built with.
+    pub fn recoloured(&self, from: &str, to: &str) -> Scene {
+        let swap = |c: &mut String| {
+            if c.eq_ignore_ascii_case(from) {
+                *c = to.to_string();
+            }
+        };
+        let mut out = self.clone();
+        for p in &mut out.prims {
+            match p {
+                Prim::R { f, s, .. } | Prim::C { f, s, .. } | Prim::P { f, s, .. } => {
+                    swap(f);
+                    swap(s);
+                }
+                Prim::L { s, .. } => swap(s),
+                Prim::T { runs, .. } => runs.iter_mut().for_each(|r| swap(&mut r.1)),
+                Prim::I { .. } => {}
+            }
+        }
+        out
+    }
 }
 
 fn attr_f(extra: &str, key: &str) -> Option<f32> {
@@ -57,7 +88,10 @@ fn attr_dash(extra: &str) -> Option<[f32; 2]> {
     }
 }
 
-pub const HEAD: &str = "Barlow Condensed";
+pub const HEAD: &str = "Data Hub Display";
+/// Heading sizes are named on the scale of the condensed face the boards were laid out with; the wider serif is
+/// set at this share of it. Scenes keep the named size and the app applies the same share (`style::board_font`).
+pub const HEAD_SCALE: f64 = 0.78;
 pub const BODY: &str = "Inter";
 
 pub struct Svg {
@@ -115,6 +149,10 @@ impl Svg {
             Some(l) => self.layer_idx(&l),
             None => -1,
         }
+    }
+    /// Declares a box (x, y, w, h) as one atomic unit for the phone reflow.
+    pub fn region(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        self.scene.regions.push([x as f32, y as f32, w as f32, h as f32]);
     }
     pub fn legend_hit(&mut self, layer: &str, x: f64, y: f64, w: f64, h: f64) {
         let l = self.layer_idx(layer);
@@ -180,7 +218,7 @@ impl Svg {
         };
         let l = self.cur_layer();
         self.scene.prims.push(Prim::T { x: x as f32, y: y as f32, runs: vec![(s.to_string(), fill.to_string())], sz: size as f32, w: weight as u16, hd: family == HEAD, a: anchor as u8, o: 1.0, l });
-        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" fill="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, size, weight, fill, a, esc(s));
+        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" fill="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, f(set_size(size, family)), weight, fill, a, esc(s));
     }
     /// HighlightText-style rich text: coloured runs inside one line.
     #[allow(clippy::too_many_arguments)]
@@ -193,7 +231,7 @@ impl Svg {
         let l = self.cur_layer();
         self.scene.prims.push(Prim::T { x: x as f32, y: y as f32, runs: runs.to_vec(), sz: size as f32, w: weight as u16, hd: family == HEAD, a: anchor as u8, o: 1.0, l });
         let spans: String = runs.iter().map(|(t, c)| format!(r#"<tspan fill="{}">{}</tspan>"#, c, esc(t))).collect();
-        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, size, weight, a, spans);
+        let _ = write!(self.buf, r#"<text x="{}" y="{}" font-family="{}" font-size="{}" font-weight="{}" text-anchor="{}">{}</text>"#, f(x), f(y), family, f(set_size(size, family)), weight, a, spans);
     }
     /// Curved annotation arrow (quadratic bezier), drawarrow-style.
     pub fn curved_arrow(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, bend: f64, stroke: &str, sw: f64) {
@@ -278,6 +316,10 @@ pub fn base64(data: &[u8]) -> String {
         o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
     }
     o
+}
+
+fn set_size(size: f64, family: &str) -> f64 {
+    if family == HEAD { size * HEAD_SCALE } else { size }
 }
 
 /// Rough text width estimate (px) for layout decisions.
