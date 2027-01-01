@@ -16,11 +16,11 @@ compiles to DEX.
 | `crates/hub-app/android/dev/datahub/WebFetch.java` | Off-screen `WebView` helper, built to DEX by `scripts/build_webfetch_dex.sh` and loaded over JNI |
 | `crates/hub-core/src/catalog.rs` | League catalog and scouting index: `League`, `ScoutRole`, `METRICS`, `Catalog`, `ScoutIndex`, per-match rows, index builder (per-90, role percentiles), match packets, `CatalogStore` cache and `Remote` (raw.githubusercontent.com with a token) |
 | `crates/hub-core/src/ingest.rs`, `scripts/ingest_leagues.py`, `scripts/leagues.json` | Nightly ingest: raw WhoScored files -> packets, rows, `catalog.json`, `scout_index.json` (`matchhub ingest`); the Python step fetches raw files |
-| `.github/workflows/ingest-leagues.yml` | Nightly ingest on a self-hosted runner (WhoScored blocks GitHub's runners); publishes to the `data-catalog` branch |
+| `.github/workflows/ingest-leagues.yml` | Manual ingest alternative for a self-hosted runner (WhoScored blocks GitHub's runners — verified 2026-12-21); the nightly route is `scripts/daily_pipeline.py` on the Mac, which publishes to the `data-catalog` branch |
 | `crates/hub-core/src/render/scout.rs` | Season player card of one scouting-index row (percentile ring by role, average position) |
 | `crates/hub-core/src/tables.rs`, `render/team.rs`, `catalog::TeamMatchRow` | League tables, team seasons and season profiles from `team_matches.json` (written by `matchhub ingest`, one row per team per match); `render/team.rs` draws a club's aggregate boards |
 | `crates/hub-core/src/definitions.rs`, `sources/opta_ids.rs`, `render/pdf.rs`, `crests.rs` | Vendored metric definitions; Opta event and qualifier IDs the WhoScored parser reads first; one-page PDF export; crest keys through the entity resolver |
-| `crates/hub-app/src/screens/tables.rs`, `crest_fetch.rs` | Table, Team and Compare Season screens; the "Fetch crests" job that runs `scripts/fetch_crests.py` |
+| `crates/hub-app/src/screens/tables.rs`, `crest_fetch.rs` | Table, Team and Compare Season screens; the "Fetch crests" job (native Rust download, `matchhub::crests::fetch_all`; no Python/scripts folder) |
 | `crates/hub-app/src/data.rs`, `screens/scout.rs` | Cached catalog and index, background refresh, league pills, catalog match cards, league scout leaderboard and season card |
 | `crates/hub-core/src/render/portrait.rs` | Reflows the 1600 px landscape boards into a 640 px phone column |
 | `crates/hub-core/data/reep_players.tsv.gz` | Trimmed Reep player register (CC0), rebuilt by `scripts/trim_reep.py` |
@@ -28,9 +28,9 @@ compiles to DEX.
 | `crates/hub-app/src/style.rs` | **Design tokens and shared widgets.** Screens take colours, type and components only from here |
 | `crates/hub-app/src/android_bridge.rs` | JNI helpers (raw `jni-sys`) for system font scale, keyboard inset and gesture exclusion; no-ops off Android |
 | `crates/hub-app/src/scene.rs` | Native painter for board scenes: tooltips, legend toggles, motion |
-| `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
+| `crates/hub-app/src/screens/` | Screens: `browse.rs` (home, matches, hub, report, players, compare, settings), `bvb.rs` (Borussia Dortmund tab), `hub.rs`, `tables.rs`, `scout.rs`, `fantasy.rs`, `upcoming.rs`, `viewer.rs` (board viewer), `mod.rs` (shared pieces) |
 | `crates/hub-app/src/bin/screenshot.rs` | Headless screenshot harness: runs the real `App` without a GPU and rasterises in software |
-| `DESIGN.md` | Steel Sky design system (dark and light themes, tokens, Visuals mapping, contrast, type). Read it before any UI change |
+| `DESIGN.md` | Black / Lime design system (one dark theme, tokens, Visuals mapping, contrast, type, Top 5 scope, BVB tab). Read it before any UI change |
 | `.github/workflows/android-apk.yml` | CI: tests, then `cargo apk build` → `DataHub-apk` artifact |
 | `.github/workflows/scrape-whoscored.yml` | WhoScored scrape relay (currently blocked by Cloudflare on GitHub runners) |
 
@@ -75,22 +75,30 @@ request through `net`, and never retry a 403 or 429.
 
 Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live network access to these hosts from the cloud sandbox: every feed is tested with fixtures.
 
-## League data (seven leagues)
+## League data (Top 5 leagues)
 
-Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Belgian Pro League and Ekstraklasa. The app never scrapes
+Premier League, La Liga, Bundesliga, Serie A and Ligue 1 are the app-facing scope (`League::TOP5`,
+`League::ALL` is the same five). Belgian Pro League and Ekstraklasa are dormant: variants, slugs and
+parsers stay so cached catalogs/history still read, but they are not offered in pills/filters/tables,
+not ingested (`scripts/leagues.json` disables them) and not pulled weekly. The app never scrapes
 these and never bundles raw matches.
 
-1. `ingest-leagues.yml` runs on a self-hosted runner (labels `self-hosted`, `whoscored`), nightly and on demand
-   (`league`, `max_matches`, `backfill`). `scripts/ingest_leagues.py` saves raw WhoScored match data under
-   `work/raw/<league>/`; `matchhub ingest` turns it into packets (`matches/<league>/<id>.json.gz`, the parsed
-   `Match` with enrichment, about 70 KB), per-player rows (`rows/`), `catalog.json` and `scout_index.json`.
+1. The nightly route is `scripts/daily_pipeline.py` on the Mac (launchd, 06:00): `scripts/ingest_leagues.py`
+   saves raw WhoScored match data per league, `matchhub ingest` turns it into packets
+   (`matches/<league>/<id>.json.gz`, the parsed `Match` with enrichment, about 70 KB), per-player rows
+   (`rows/`), `catalog.json` and `scout_index.json`, and the pipeline's publish step pushes those files to
+   GitHub. WhoScored blocks GitHub's own runners (verified 2026-12-21: discovery returned zero match ids),
+   so `ingest-leagues.yml` is only a manual alternative for a self-hosted runner (labels `self-hosted`,
+   `whoscored`). Discovery returning zero match ids for a league fails the fetch loudly (exit 4) — that is
+   the bot wall, never a quiet day; ids found but all already cached stays a success.
 2. Everything is pushed to the orphan branch `data-catalog` (not a release: a release holds at most 1000 assets,
-   a season has about 2700 matches). The repository is private: the app reads the branch over HTTPS with the
-   token of Settings > Scrape relay (`Remote`), so there is no separate key.
+   a season has about 2700 matches). The app reads the branch over HTTPS (`Remote`); the token of
+   Settings > Scrape relay is only needed while the repository is private. Publishing refuses an empty
+   catalog, so a bad night can never wipe the phone's data.
 3. The app caches both files under `<data>/catalog/`, refreshes them in the background when older than 6 hours,
    and downloads one packet when a match is opened (`Source::Packet`), then builds its boards offline.
    `library::set_scout` hands the index to every build: player cards rank against the season role pool.
-4. `scripts/leagues.json` holds the tournament pages (region, tournament and, where known, season and stage ids).
+4. `scripts/leagues.json` (embedded into hub-core as `matchhub::leagues`, so the app reads season/enabled leagues without a scripts folder) holds the tournament pages (region, tournament and, where known, season and stage ids).
    The slugs must stay those of `League::slug` (`pro-league`, not `belgian-pro-league`): they name the raw and
    packet folders. Discovery and fetching have not been run against the live site from this sandbox.
 5. Test fixture: `crates/hub-core/tests/fixtures/scout/` (synthetic clubs and players, one real packet). Regenerate
@@ -110,10 +118,15 @@ these and never bundles raw matches.
 - Weekly update (`catalog::weekly`, `data.rs`): due once per week from Tuesday (`is_due`), offered on Home. It
   refreshes the catalog, then fetches the packets of matches played since two days before the last update that
   are not on the device; league matches and Champions League matches are counted apart.
-- The Champions League is `League::ChampionsLeague`: in `League::COMPETITIONS` (ingested, catalogued) but not in
-  `League::ALL`. `LeagueFilter::All` and `Top5` never include it; `build_index` leaves its rows out and
-  `build_ucl_index` makes `scout_index_ucl.json` from them (lower minute floors). Its entry in
-  `scripts/leagues.json` is `enabled: false` until the 2026-27 WhoScored page is filled in.
+- The Champions League is `League::ChampionsLeague`: in `League::COMPETITIONS` (catalogued) but not in
+  `League::ALL`/`TOP5`. It surfaces only in the BVB tab (Dortmund's matches, fixtures, xPts context and
+  squad), never as a general league offering. `LeagueFilter::All` and `Top5` never include it;
+  `build_index` leaves its rows out and its own scouting index is built apart (lower minute floors).
+  Europa League and Conference League are dormant like Pro League/Ekstraklasa. The Champions League
+  entry in `scripts/leagues.json` is `enabled: false` until the 2026-27 WhoScored page is filled in.
+- The BVB tab (`screens/bvb.rs`, `Screen::Bvb`) is a first-class nav destination (Compact bottom pill
+  and Wide sidebar) built only from existing data: catalog matches, team rows, scout index, ESPN
+  fixtures. xPts there is Poisson expected points from per-match xG for/against, labelled in the UI.
 
 ## Rules
 

@@ -22,10 +22,10 @@ impl App {
         ScrollArea::vertical().id_salt("onb").show(ui, |ui| egui::Frame::new().inner_margin(egui::Margin::symmetric(18, 0)).show(ui, |ui| {
             ui.add_space(36.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Data Hub").font(bold(13.0)).color(accent()));
+                ui.label(RichText::new("DATA HUB · TOP 5 LEAGUES + BVB").font(semi(11.0)).color(TEXT_SECONDARY));
                 // the headline gives back size as the text-size setting grows, so its longest word never breaks mid-word
                 let k = (1.2 / (text_scale_pct() as f32 / 100.0)).min(1.0);
-                ui.label(RichText::new("Every match, read like a broadcast").font(head(40.0 * k)).color(TEXT_PRIMARY));
+                ui.label(RichText::new("EVERY MATCH, READ LIKE A BROADCAST").font(head(46.0 * k)).color(TEXT_PRIMARY));
                 ui.add_space(4.0);
                 ui.label(RichText::new("31 analysis boards and a written report from one WhoScored match").font(body(15.0)).color(TEXT_SECONDARY));
             });
@@ -40,7 +40,7 @@ impl App {
                     }
                     None => {
                         let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-                        ui.painter().rect_filled(r, 10.0, BG_SURFACE);
+                        ui.painter().rect_filled(r, CARD_RADIUS as f32, BG_SURFACE);
                         let st = self.build.lock().unwrap().clone();
                         ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("Preparing a sample board… {}", st.step), body(13.0), TEXT_SECONDARY);
                     }
@@ -49,7 +49,7 @@ impl App {
                 ui.label(RichText::new(cap).font(body(12.0)).color(TEXT_SECONDARY));
             });
             ui.add_space(16.0);
-            ui.label(RichText::new("How the win model works").font(head(22.0)).color(TEXT_PRIMARY));
+            section_title(ui, "How the win model works", true);
             ui.label(RichText::new("Every shot is replayed at its expected-goals value thousands of times to price the result, and the live win curve is a transparent heuristic built only from the score, the time left and each side's xG so far. It is not a forecast of any other kind, and every board lists the models, sources and fallbacks behind it.").font(body(15.0)).color(TEXT_SECONDARY));
             ui.add_space(24.0);
             ui.vertical_centered_justified(|ui| {
@@ -66,7 +66,8 @@ impl App {
 
     /// Title, the match input, saved pages, build progress and a failed build: the left half of a wide Home.
     fn home_build_panel(&mut self, ui: &mut Ui) {
-                ui.label(RichText::new("Data Hub").font(head(34.0)).color(fg()));
+                eyebrow(ui, "Top 5 leagues · Bundesliga to Ligue 1 · plus BVB");
+                headline(ui, "Data Hub", 52.0);
                 ui.label(RichText::new("Paste a match ID or URL").font(body(13.0)).color(sub()));
                 let running = self.build.lock().unwrap().running;
                 ui.horizontal_wrapped(|ui| {
@@ -154,7 +155,7 @@ impl App {
                 for &i in row {
                     ui.vertical(|ui| {
                         ui.set_width(cw + 34.0);
-                        if self.match_card(ui, i, cw) {
+                        if if i == 0 { self.match_card_featured(ui, i, cw) } else { self.match_card(ui, i, cw) } {
                             open = Some(i);
                         }
                     });
@@ -246,14 +247,14 @@ impl App {
                 if self.lib.entries.len() == 1 {
                     // one match: a full-width card, outside any horizontal scroller (which would give it unbounded width)
                     let w = ui.available_width() - 34.0;
-                    if self.match_card(ui, 0, w) {
+                    if self.match_card_featured(ui, 0, w) {
                         open = Some(0);
                     }
                 } else {
                     ScrollArea::horizontal().id_salt("latest").show(ui, |ui| {
                         ui.horizontal(|ui| {
                             for i in 0..self.lib.entries.len().min(8) {
-                                if self.match_card(ui, i, 280.0) {
+                                if if i == 0 { self.match_card_featured(ui, i, 280.0) } else { self.match_card(ui, i, 280.0) } {
                                     open = Some(i);
                                 }
                             }
@@ -1171,31 +1172,13 @@ impl App {
                 card(lt()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
-                        for (k, label) in [("dark", "Darkroom"), ("light", "Print")] {
-                            if chip(ui, label, self.prefs.theme == k || (k == "dark" && self.prefs.theme != "light"), lt()) {
-                                self.prefs.theme = k.to_string();
-                                self.save_prefs();
-                            }
+                        if chip(ui, "Black / Lime", true, lt()) {
+                            self.prefs.theme = "dark".to_string();
+                            self.prefs.screen_theme.clear();
+                            self.save_prefs();
                         }
                     });
-                    ui.label(RichText::new("Darkroom is the dark forest look. Print is warm paper for Home, Matches, Report and Settings; boards always stay in Darkroom.").font(body(12.0)).color(sub()));
-                    ui.label(RichText::new("Per screen (overrides the choice above)").font(semi(13.0)).color(fg()));
-                    for (key, name) in [("home", "Home"), ("matches", "Matches"), ("report", "Report"), ("settings", "Settings")] {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(name).font(body(13.0)).color(fg()));
-                            let cur = self.prefs.screen_theme.get(key).cloned().unwrap_or_default();
-                            for (v, label) in [("", "Auto"), ("light", "Light"), ("dark", "Dark")] {
-                                if chip(ui, label, cur == v, lt()) {
-                                    if v.is_empty() {
-                                        self.prefs.screen_theme.remove(key);
-                                    } else {
-                                        self.prefs.screen_theme.insert(key.to_string(), v.to_string());
-                                    }
-                                    self.save_prefs();
-                                }
-                            }
-                        });
-                    }
+                    ui.label(RichText::new("One design everywhere: near-black canvas, charcoal cards, neon lime for what is selected. Print and PDF exports stay light on paper. Older theme choices in saved settings resolve to this design.").font(body(12.0)).color(sub()));
                 });
                 section_title(ui, "Text size", lt());
                 card(lt()).show(ui, |ui| {
@@ -1363,6 +1346,18 @@ pub fn draw_icon_col(ui: &Ui, r: egui::Rect, kind: &str, colr: Color32) {
             p.circle_stroke(c, r.width() / 2.0 - 1.6 * k, st);
             p.circle_filled(egui::pos2(c.x, c.y - 4.0 * k), 1.3 * k, colr);
             p.line_segment([egui::pos2(c.x, c.y - 0.8 * k), egui::pos2(c.x, c.y + 4.8 * k)], st);
+        }
+        "shield" => {
+            // club shield outline with a centre stripe
+            let pts = vec![
+                egui::pos2(r.left() + 3.0 * k, r.top() + 2.0 * k),
+                egui::pos2(r.right() - 3.0 * k, r.top() + 2.0 * k),
+                egui::pos2(r.right() - 3.0 * k, c.y + 2.0 * k),
+                egui::pos2(c.x, r.bottom() - 1.6 * k),
+                egui::pos2(r.left() + 3.0 * k, c.y + 2.0 * k),
+            ];
+            p.add(egui::Shape::closed_line(pts, st));
+            p.line_segment([egui::pos2(c.x, r.top() + 2.0 * k), egui::pos2(c.x, r.bottom() - 3.4 * k)], st);
         }
         "compare" => {
             p.line_segment([egui::pos2(r.left() + 2.4 * k, c.y - 4.0 * k), egui::pos2(r.right() - 2.4 * k, c.y - 4.0 * k)], st);

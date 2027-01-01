@@ -8,6 +8,10 @@ Three steps, in the same data folder the app reads:
   2. `scripts/sofascore_prefetch.py`: shot maps (x, y, xG, xGOT) for the matches whose page carries no
      events, so the packets can merge them.
   3. `matchhub ingest`: raw files -> match packets, player rows, catalog.json and the scouting indexes.
+  4. Publish: those app-facing files are pushed to the orphan `data-catalog` branch of the GitHub
+     repository, which is what the phone app downloads. This Mac is the publisher (WhoScored blocks
+     GitHub's own runners, so the ingest cannot run there); `--no-publish` skips the step. Git uses
+     this Mac's existing credentials; no token is embedded or printed.
 
 Per league it reports what the run did: new raw files, scheduled (not played yet), failed fetches, the
 shell the pages served (old `matchCentreData` or the new `incidents` page) and the shots merged from
@@ -16,6 +20,7 @@ macOS notification; everything else is logged and left to the next run.
 
 usage: python3 scripts/daily_pipeline.py [--root "<data folder>"] [--league all] [--max-matches N]
                                         [--skip-fetch|--skip-prefetch|--skip-ingest] [--dry-run] [--no-notify]
+                                        [--no-publish] [--publish-remote <git remote>]
 """
 
 import argparse
@@ -36,6 +41,13 @@ DEFAULT_ROOT = pathlib.Path.home() / "Library" / "Application Support" / "Data H
 # a queued shot map keeps being retried for this long before the run calls it missing
 STALE_DAYS = 3
 SUMMARY_RE = re.compile(r"^SUMMARY league=(\S+) needed=(\d+) fetched=(\d+) shots=(\d+) failed=(\d+) queued=(\d+) stale=(\d+)$")
+DATA_BRANCH = "data-catalog"
+DEFAULT_REMOTE = "https://github.com/hubertlapinski3-cmyk/FootballDataHub.git"
+# what `matchhub ingest` writes for the app, and therefore what the data branch holds: the same
+# set the ingest-leagues workflow publishes from its work/data checkout
+PUBLISH_FILES = ("catalog.json", "scout_index.json", "team_matches.json")
+PUBLISH_GLOBS = ("scout_index_*.json",)
+PUBLISH_DIRS = ("matches", "rows")
 
 
 class Run:
@@ -95,6 +107,143 @@ def catalog_counts(data_dir: pathlib.Path) -> dict[str, int]:
     return {l.get("slug", ""): len(l.get("matches", [])) for l in cat.get("leagues", [])}
 
 
+class PublishError(RuntimeError):
+    """Publishing to the data branch failed; the local catalog is unaffected."""
+
+
+def git(args: list[str], cwd: pathlib.Path | None = None) -> tuple[int, str]:
+    """One git command, output captured. Credentials come from this Mac's git setup only."""
+    try:
+        proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    except OSError as e:
+        return 127, f"could not start git: {e}"
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def publish_remote(override: str = "") -> str:
+    """Where the data branch is pushed: flag, then env, then this checkout's origin, then the repo."""
+    if override:
+        return override
+    env = os.environ.get("DATA_CATALOG_REMOTE", "").strip()
+    if env:
+        return env
+    code, out = git(["-C", str(HERE.parent), "remote", "get-url", "origin"])
+    if code == 0 and out:
+        return out.splitlines()[0].strip()
+    return DEFAULT_REMOTE
+
+
+def published_paths(data_dir: pathlib.Path) -> set[pathlib.Path]:
+    """The app-facing files under the ingest output, relative to it."""
+    out = set()
+    for name in PUBLISH_FILES:
+        if (data_dir / name).is_file():
+            out.add(pathlib.Path(name))
+    for pattern in PUBLISH_GLOBS:
+        out.update(p.relative_to(data_dir) for p in data_dir.glob(pattern) if p.is_file())
+    for name in PUBLISH_DIRS:
+        base = data_dir / name
+        if base.is_dir():
+            out.update(p.relative_to(data_dir) for p in base.rglob("*") if p.is_file())
+    return out
+
+
+def _branch_worktree(work: pathlib.Path, remote: str) -> None:
+    """A checkout of the data branch in `work`, created on first publish, refreshed after.
+
+    The local catalog is the source of truth, so an existing checkout is reset to the remote
+    branch before syncing: a half-finished earlier publish can never leak into the next one.
+    """
+    code, out = git(["ls-remote", "--heads", remote, DATA_BRANCH])
+    if code != 0:
+        raise PublishError(f"cannot reach {remote}: {out or 'git ls-remote failed'}")
+    remote_has_branch = bool(out.strip())
+    if (work / ".git").exists():
+        git(["remote", "set-url", "origin", remote], cwd=work)
+        if remote_has_branch:
+            code, out = git(["fetch", "--quiet", "origin", DATA_BRANCH], cwd=work)
+            if code != 0:
+                raise PublishError(f"fetching {DATA_BRANCH} failed: {out}")
+            for args in (["checkout", "--quiet", "-B", DATA_BRANCH, "FETCH_HEAD"], ["reset", "--quiet", "--hard", "FETCH_HEAD"]):
+                code, out = git(args, cwd=work)
+                if code != 0:
+                    raise PublishError(f"git {' '.join(args)} failed: {out}")
+        return
+    work.parent.mkdir(parents=True, exist_ok=True)
+    if remote_has_branch:
+        code, out = git(["clone", "--quiet", "--depth", "1", "--branch", DATA_BRANCH, remote, str(work)])
+        if code != 0:
+            raise PublishError(f"cloning {DATA_BRANCH} failed: {out}")
+    else:
+        work.mkdir(parents=True, exist_ok=True)
+        for args in (["init", "--quiet", "-b", DATA_BRANCH], ["remote", "add", "origin", remote]):
+            code, out = git(args, cwd=work)
+            if code != 0:
+                raise PublishError(f"git {' '.join(args)} failed: {out}")
+
+
+def publish(data_dir: pathlib.Path, work: pathlib.Path, remote: str, today: str) -> str:
+    """Push the app-facing ingest output to the orphan data branch; returns what happened.
+
+    Refuses an empty catalog: publishing one would wipe the data the phone already has.
+    Commits only when something changed, so a quiet night pushes nothing.
+    """
+    total = sum(catalog_counts(data_dir).values())
+    if not total:
+        raise PublishError(
+            f"refusing to publish: {data_dir / 'catalog.json'} holds 0 matches; "
+            "publishing it would wipe the phone's data"
+        )
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5)
+        result = _publish_once(data_dir, work, remote, today, total)
+        if result is not None:
+            return result
+    raise PublishError(f"pushing {DATA_BRANCH} failed after 3 tries (remote kept moving?)")
+
+
+def _publish_once(data_dir: pathlib.Path, work: pathlib.Path, remote: str, today: str, total: int) -> str | None:
+    """One sync-commit-push attempt; None when the push lost a race and should be retried.
+
+    A retry re-syncs onto the fresh remote head instead of rebasing: the checkout may be a
+    shallow clone with no merge base, and the local catalog is the source of truth anyway.
+    """
+    _branch_worktree(work, remote)
+    wanted = published_paths(data_dir)
+    for rel in sorted(wanted):
+        dest = work / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.is_file() or dest.read_bytes() != (data_dir / rel).read_bytes():
+            shutil.copy2(data_dir / rel, dest)
+    # stale published files that vanished from the source go too; anything else on the
+    # branch is left alone
+    for rel in sorted(published_paths(work) - wanted):
+        (work / rel).unlink()
+    code, out = git(["add", "-A"], cwd=work)
+    if code != 0:
+        raise PublishError(f"git add failed: {out}")
+    code, out = git(["status", "--porcelain"], cwd=work)
+    if code != 0:
+        raise PublishError(f"git status failed: {out}")
+    if not out.strip():
+        return f"nothing new to publish ({total} matches already on {DATA_BRANCH})"
+    changed = len(out.strip().splitlines())
+    # respect the Mac's git identity; only fill one in when none is configured
+    if git(["config", "user.email"], cwd=work)[0] != 0:
+        git(["config", "user.name", "Data Hub pipeline"], cwd=work)
+        git(["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=work)
+    code, out = git(["commit", "--quiet", "-m", f"data: league ingest {today}"], cwd=work)
+    if code != 0:
+        raise PublishError(f"git commit failed: {out}")
+    code, out = git(["push", "--quiet", "origin", f"HEAD:{DATA_BRANCH}"], cwd=work)
+    if code == 0:
+        return f"published {changed} changed file(s), {total} matches, to {DATA_BRANCH}"
+    if any(k in out for k in ("rejected", "non-fast-forward", "fetch first")):
+        return None  # the remote moved under us; re-sync onto its new head and try again
+    raise PublishError(f"pushing {DATA_BRANCH} failed: {out}")
+
+
 def notify(title: str, message: str) -> None:
     """A macOS notification; silently skipped when there is no osascript (tests, Linux)."""
     if not shutil.which("osascript"):
@@ -137,6 +286,8 @@ def main() -> int:
     ap.add_argument("--skip-fetch", action="store_true")
     ap.add_argument("--skip-prefetch", action="store_true")
     ap.add_argument("--skip-ingest", action="store_true")
+    ap.add_argument("--no-publish", action="store_true", help="do not push the catalog to the data-catalog branch")
+    ap.add_argument("--publish-remote", default="", help="git remote for the data branch (default: $DATA_CATALOG_REMOTE, else this checkout's origin)")
     ap.add_argument("--no-notify", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="print the steps and the summary, change nothing")
     ap.add_argument("--selftest", action="store_true", help="check the summary parsing, then exit")
@@ -183,6 +334,8 @@ def main() -> int:
             need = not raw_ids(raw / l["slug"])
             run.say(f"[dry run] {l['slug']}: ingest_leagues.py{' --backfill' if need else ''} --league {l['slug']}")
         run.say("[dry run] sofascore_prefetch.py, then matchhub ingest")
+        if not args.no_publish:
+            run.say(f"[dry run] publish {data} to {DATA_BRANCH} on {publish_remote(args.publish_remote)}")
         run.close()
         return 0
 
@@ -213,7 +366,10 @@ def main() -> int:
             row["shell"] = pick_shell(fresh)
             # exit 1 means "nothing new and some attempts failed": only a problem when those attempts
             # were real failures, not fixtures that simply have not been played yet
-            if code == 3:
+            if code == 4:
+                row["note"].append("discovery found no matches (bot wall?)")
+                run.problems.append(f"{slug}: discovery returned no match ids — WhoScored's bot wall, not a quiet day")
+            elif code == 3:
                 row["note"].append("a month stayed blocked")
                 run.problems.append(f"{slug}: a month of fixtures stayed blocked")
             elif code != 0 and (code != 1 or row["failed"] > 0):
@@ -258,12 +414,33 @@ def main() -> int:
             run.problems.append(f"sofascore prefetch exited {code}")
 
     # ---- step 3: packets, rows, catalog and indexes
+    ingest_ok = True
     if not args.skip_ingest:
         run.say("--- step 3: matchhub ingest")
         cmd = [str(matchhub), "ingest", "--raw", str(raw), "--out", str(data), "--cache", str(cache), "--season", season]
         code, _out = run_step(cmd, root / "ingest", env, run)
         if code != 0:
+            ingest_ok = False
             run.problems.append(f"matchhub ingest exited {code}")
+
+    # ---- step 4: publish to the data branch the phone downloads. A failed publish fails the
+    # run loudly, but the local catalog above is already built and stays valid either way.
+    published = None
+    if not args.no_publish:
+        run.say(f"--- step 4: publish to {DATA_BRANCH}")
+        if not ingest_ok:
+            run.say("skipped: matchhub ingest failed, so the catalog may be inconsistent")
+            run.problems.append("publish skipped: matchhub ingest failed")
+        else:
+            remote = publish_remote(args.publish_remote)
+            run.say(f"remote    {remote}")
+            try:
+                published = publish(data, root / "ingest" / DATA_BRANCH, remote, today)
+                run.say(published)
+            except PublishError as e:
+                run.say(f"PUBLISH FAILED: {e}")
+                run.say("the local catalog is built and fine; only publishing to GitHub failed")
+                run.problems.append(f"publish to {DATA_BRANCH} failed: {e}")
     after_cat = catalog_counts(data)
     for slug, n in after_cat.items():
         run.row(slug)["stored"] = n
@@ -295,6 +472,7 @@ def main() -> int:
         "seconds": round(time.time() - run.started, 1),
         "season": season,
         "leagues": run.rows,
+        "published": published,
         "problems": run.problems,
     }
     (log_dir / f"summary-{today}.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
@@ -394,6 +572,45 @@ def selftest() -> int:
         (data / "catalog.json").write_text(json.dumps({"leagues": [{"slug": "pro-league", "matches": [1, 2, 3]}, {"slug": "serie-a", "matches": []}]}))
         assert catalog_counts(data) == {"pro-league": 3, "serie-a": 0}
         assert catalog_counts(pathlib.Path(td) / "nowhere") == {}
+        # publishing to a local bare remote: creates the branch, no-change makes no commit,
+        # a changed file commits again, a vanished file is removed, an empty catalog is refused
+        pub = pathlib.Path(td) / "pub"
+        (pub / "matches" / "bundesliga").mkdir(parents=True)
+        (pub / "rows" / "bundesliga").mkdir(parents=True)
+        (pub / "catalog.json").write_text(json.dumps({"leagues": [{"slug": "bundesliga", "matches": [1, 2]}]}))
+        (pub / "scout_index.json").write_text("{}")
+        (pub / "scout_index_champions-league.json").write_text("{}")
+        (pub / "team_matches.json").write_text("[]")
+        (pub / "matches" / "bundesliga" / "1.json.gz").write_bytes(b"packet")
+        (pub / "rows" / "bundesliga" / "1.json").write_text("{}")
+        (pub / "private.txt").write_text("not app-facing, never published")
+        bare = pathlib.Path(td) / "remote.git"
+        assert git(["init", "--quiet", "--bare", str(bare)])[0] == 0
+        work = pathlib.Path(td) / "work"
+        assert "published" in publish(pub, work, str(bare), "2026-12-21")
+        code, files = git(["--git-dir", str(bare), "ls-tree", "-r", "--name-only", DATA_BRANCH])
+        assert code == 0 and set(files.splitlines()) == {
+            "catalog.json", "scout_index.json", "scout_index_champions-league.json",
+            "team_matches.json", "matches/bundesliga/1.json.gz", "rows/bundesliga/1.json",
+        }, files
+        head = git(["--git-dir", str(bare), "rev-parse", DATA_BRANCH])[1]
+        assert "nothing new" in publish(pub, work, str(bare), "2026-12-22")
+        assert git(["--git-dir", str(bare), "rev-parse", DATA_BRANCH])[1] == head, "no-change publish must not commit"
+        (pub / "catalog.json").write_text(json.dumps({"leagues": [{"slug": "bundesliga", "matches": [1, 2, 3]}]}))
+        (pub / "rows" / "bundesliga" / "1.json").unlink()
+        assert "published" in publish(pub, work, str(bare), "2026-12-22")
+        assert git(["--git-dir", str(bare), "rev-parse", DATA_BRANCH])[1] != head
+        files = git(["--git-dir", str(bare), "ls-tree", "-r", "--name-only", DATA_BRANCH])[1]
+        assert "rows/bundesliga/1.json" not in files.splitlines(), "vanished file must leave the branch"
+        head = git(["--git-dir", str(bare), "rev-parse", DATA_BRANCH])[1]
+        (pub / "catalog.json").write_text(json.dumps({"leagues": [{"slug": "bundesliga", "matches": []}]}))
+        try:
+            publish(pub, work, str(bare), "2026-12-23")
+            raise AssertionError("empty catalog must be refused")
+        except PublishError as e:
+            assert "0 matches" in str(e), e
+        assert git(["--git-dir", str(bare), "rev-parse", DATA_BRANCH])[1] == head, "refused publish must not move the branch"
+        assert publish_remote("/tmp/elsewhere.git") == "/tmp/elsewhere.git"
     print("selftest ok")
     return 0
 

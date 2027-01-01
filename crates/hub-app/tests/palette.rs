@@ -1,5 +1,5 @@
 //! Palette regression: no source file may carry a literal of a previous palette (blue-grey, emerald, violet,
-//! peacock), in hex, 0x or decimal (r, g, b) form, case-insensitive. Colours come from `style.rs` tokens (app)
+//! peacock, warm paper), in hex, 0x or decimal (r, g, b) form, case-insensitive. Colours come from `style.rs` tokens (app)
 //! and `theme.rs` constants (boards).
 
 use std::path::{Path, PathBuf};
@@ -15,6 +15,11 @@ const OLD: &[&str] = &[
 const PEACOCK: &[&str] = &[
     "04180C", "072414", "0A2E1C", "1C4A33", "1C988B", "1C9B88", "0F7B6C", "003D2E", "003302", "2A157A", "2A1E7A", "3E5FD9", "EAF5EE", "9DBFA9", "5E8570", // surfaces, accents, text
     "D64545", "E0A83C", "3DBE6B", // rating and win/draw/loss
+];
+
+/// The warm paper palette (previous theme): cream surfaces, brown ink, clay and sage accents.
+const WARM_PAPER: &[&str] = &[
+    "F0EAD2", "F7F1DC", "6C584C", "DDE5B6", "A98467", "ADC178", "2B211A", "3F3128",
 ];
 
 /// Files that declare the forbidden lists themselves: skipped by the scan.
@@ -85,7 +90,7 @@ fn no_previous_palette_literals() {
         let Ok(text) = std::fs::read_to_string(f) else { continue };
         for (n, line) in text.lines().enumerate() {
             let low = line.to_lowercase();
-            for old in OLD.iter().chain(PEACOCK.iter()) {
+            for old in OLD.iter().chain(PEACOCK.iter()).chain(WARM_PAPER.iter()) {
                 let lo = old.to_lowercase();
                 let [r, g, b] = rgb_of(old);
                 let hexform = format!("0x{r:02x}, 0x{g:02x}, 0x{b:02x}");

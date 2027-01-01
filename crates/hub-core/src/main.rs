@@ -67,7 +67,7 @@ enum Cmd {
         cache: PathBuf,
         #[arg(long, default_value = "2026-27")]
         season: String,
-        /// one league slug (premier-league, la-liga, bundesliga, serie-a, ligue-1, pro-league, ekstraklasa); default all seven
+        /// one league slug (premier-league, la-liga, bundesliga, serie-a, ligue-1, champions-league); default Top 5 plus Champions League
         #[arg(long)]
         league: Option<String>,
         /// stop after this many newly ingested matches

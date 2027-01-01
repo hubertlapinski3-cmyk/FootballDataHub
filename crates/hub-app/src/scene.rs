@@ -42,32 +42,40 @@ fn col(s: &str, o: f32) -> Option<Color32> {
     if s == "none" || s.is_empty() || s.starts_with("url(") {
         return None;
     }
-    let c = on_paper(style::hex(s));
+    let c = on_dark(style::hex(s));
     Some(Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (o.clamp(0.0, 1.0) * 255.0) as u8))
 }
 
-/// The boards are baked with the neutrals of a dark page: near-white ink, a slate pitch line, near-black
-/// shadows. The app is one cream paper now, so every neutral is mapped onto the paper palette by lightness
-/// while anything with real colour (team colours, series, goals) is passed through untouched. This is a
-/// display transform only: no scene file, no built match and no board changes.
-fn on_paper(c: Color32) -> Color32 {
+/// The boards are baked with the neutrals of a dark slate page: near-white ink, slate panels and
+/// pitch lines, near-black shadows. The app canvas is near-black now too, so the mapping is
+/// light-touch: each neutral lands on the matching Black / Lime surface by lightness, while
+/// anything with real colour (team colours, series, goals) passes through untouched. This is a
+/// display transform only: no scene file, no built match and no board changes. Print/PDF export
+/// does not go through here and stays light.
+fn on_dark(c: Color32) -> Color32 {
     let chroma = c.r().max(c.g()).max(c.b()) as i32 - c.r().min(c.g()).min(c.b()) as i32;
     if chroma >= 46 {
         return c;
     }
     let lum = style::luminance(c);
     if lum >= 0.5 {
-        TEXT_PRIMARY // the white ink of the dark page
-    } else if lum >= 0.28 {
+        TEXT_PRIMARY // the white ink of the board page
+    } else if lum >= 0.25 {
         TEXT_SECONDARY // captions and axis labels
-    } else if lum >= 0.08 {
-        mix(BG_SIDEBAR, BG_BASE, 45) // the slate pitch line and its frames
+    } else if lum >= 0.10 {
+        TEXT_MUTED // faint labels
+    } else if lum >= 0.035 {
+        mix(TEXT_PRIMARY, BG_BASE, 30) // pitch lines and frames
+    } else if lum >= 0.018 {
+        BG_SURFACE // board panels
+    } else if lum >= 0.010 {
+        BG_SIDEBAR // board sidebar tone
     } else {
-        mix(BG_SIDEBAR, BG_BASE, 62) // shadows and the darkest rules
+        BG_BASE // board canvas and shadows blend into the app canvas
     }
 }
 
-/// Boards sit on Darkroom: a saturated team colour that is too dark to read as text (crimson, navy) is
+/// Boards sit on black: a saturated team colour that is too dark to read as text (crimson, navy) is
 /// blended toward the page colour until it clears a luminance floor. Near-neutral dark ink is left alone,
 /// because that is the label colour used on light fills.
 fn lift_dark_text(c: Color32) -> Color32 {
@@ -335,7 +343,7 @@ pub fn paint(ui: &Ui, rect: Rect, sc: &Scene, o: &PaintOpts) {
         for lg in &sc.legend {
             if h.contains(&lg.layer) {
                 let rr = Rect::from_min_size(tp(lg.x, lg.y), Vec2::new(lg.w * s, lg.h * s));
-                painter.rect_filled(rr, 4.0, style::alpha(style::BG_BASE, 190));
+                painter.rect_filled(rr, style::TAG_RADIUS as f32, style::alpha(style::BG_BASE, 190));
                 painter.line_segment([rr.left_center(), rr.right_center()], Stroke::new(1.5, TEXT_SECONDARY));
             }
         }
@@ -443,8 +451,8 @@ pub fn tooltip(ui: &Ui, anchor: Pos2, text: &str, bounds: Rect) {
     pos.x = pos.x.clamp(bounds.left() + 6.0, (bounds.right() - size.x - 6.0).max(bounds.left() + 6.0));
     let r = Rect::from_min_size(pos, size);
     // darkroom tooltip: ink card, emerald indicator dot
-    painter.rect_filled(r, 12.0, style::SCRIM);
-    painter.rect_stroke(r, 12.0, Stroke::new(1.0, style::BORDER_SUBTLE), egui::StrokeKind::Inside);
+    painter.rect_filled(r, style::CARD_RADIUS as f32, style::SCRIM);
+    painter.rect_stroke(r, style::CARD_RADIUS as f32, Stroke::new(1.0, style::BORDER_SUBTLE), egui::StrokeKind::Inside);
     painter.circle_filled(egui::pos2(r.left() + 13.0, r.top() + 17.0), 4.0, style::accent());
     painter.circle_filled(anchor, 4.0, accent());
     painter.galley(pos + Vec2::new(24.0, 9.0), g, TEXT_PRIMARY);

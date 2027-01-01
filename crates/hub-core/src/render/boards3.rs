@@ -709,7 +709,7 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
     });
     let same: Vec<&PlayerStats> = c.a.players.iter().filter(|q| q.minutes >= 30.0 && q.role == Some(role)).collect();
     let (pool, pool_note) = if let Some((pools, _)) = &season {
-        (vec![], format!("Ranked against {} {} players with {:.0}+ minutes across the seven leagues this season, as per-90 figures. The grey ring marks the pool average.", pools[0].len(), scout_role.label(), c.scout.map(|i| i.pool_minutes).unwrap_or(270.0)))
+        (vec![], format!("Ranked against {} {} players with {:.0}+ minutes across the Top 5 leagues this season, as per-90 figures. The grey ring marks the pool average.", pools[0].len(), scout_role.label(), c.scout.map(|i| i.pool_minutes).unwrap_or(270.0)))
     } else if same.len() >= 5 {
         (same, format!("Ranked against {} players in the same role (30+ min). The grey ring marks the pool average.", c.a.players.iter().filter(|q| q.minutes >= 30.0 && q.role == Some(role)).count() - 1))
     } else {

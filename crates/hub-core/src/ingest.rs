@@ -92,13 +92,14 @@ fn raw_files(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// Processes the raw files of the chosen leagues (all seven by default), newest data last, up to `max_matches`
+/// Processes the raw files of the chosen leagues (Top 5 plus the Champions League by default, the
+/// latter for the BVB tab), newest data last, up to `max_matches`
 /// new matches in total. Matches already ingested are skipped unless `force` is set.
 pub fn ingest(opts: &IngestOptions, progress: &mut dyn FnMut(&str)) -> Result<IngestReport> {
     let mut rep = IngestReport::default();
     let leagues: Vec<League> = match opts.league {
         Some(l) => vec![l],
-        None => League::COMPETITIONS.to_vec(),
+        None => League::TOP5.iter().copied().chain([League::ChampionsLeague]).collect(),
     };
     'outer: for l in leagues {
         for f in raw_files(&opts.raw_dir.join(l.slug())) {
@@ -147,7 +148,7 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     tm.normalise();
     std::fs::write(out.join("team_matches.json"), serde_json::to_vec(&tm)?)?;
     // each UEFA competition is scouted on its own, with a lower minutes floor (fewer matches)
-    for l in League::EUROPEAN {
+    for l in [League::ChampionsLeague] {
         let ix = build_competition_index(&rows, l, season, &now, (pool_minutes / 3.0).max(90.0));
         std::fs::write(out.join(format!("scout_index_{}.json", l.slug())), serde_json::to_vec(&ix)?)?;
     }

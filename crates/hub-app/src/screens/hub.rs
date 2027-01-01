@@ -565,7 +565,7 @@ fn seg(ui: &mut Ui, w: f32, h: f32, layout: Layout, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// The hub's top bar: back, "League · date", and the scope pill, on the same cream band the app
+/// The hub's top bar: back, "League · date", and the scope pill, on the same black band the app
 /// uses everywhere else. Only the hub carries a pill here.
 fn hub_top_bar(ui: &mut Ui, title: &str, pill_text: Option<&str>) -> bool {
     let mut back = false;
@@ -590,7 +590,7 @@ fn hub_top_bar(ui: &mut Ui, title: &str, pill_text: Option<&str>) -> bool {
     back
 }
 
-/// A cream pill: the match scope line in the top bar.
+/// A charcoal pill: the match scope line in the top bar.
 fn pill(ui: &mut Ui, text: &str) {
     egui::Frame::new()
         .fill(BG_BASE)
@@ -673,7 +673,7 @@ fn funnel(ui: &mut Ui, entries: usize, shots: usize) {
     let _ = half;
 }
 
-/// The pitch: outline, halfway line, centre circle, both boxes. Warm hairlines on paper.
+/// The pitch: outline, halfway line, centre circle, both boxes. Hairlines on black.
 fn pitch(ui: &mut Ui, r: Rect) {
     let p = ui.painter().clone();
     let line = Stroke::new(1.0, mix(BG_SIDEBAR, BG_BASE, 30));
@@ -954,7 +954,7 @@ fn draw_momentum_xg(p: &egui::Painter, r: Rect, s: &library::Summary, xg: Option
             }
         }
         p.line_segment([egui::pos2(band.left(), mid), egui::pos2(band.right(), mid)], Stroke::new(1.0, mix(BG_SIDEBAR, BG_BASE, 26)));
-        // goals: a dot on the midline, its minute on a small paper plate so the wave never hides it
+        // goals: a dot on the midline, its minute on a small dark plate so the wave never hides it
         for (side, minute, text) in &s.goals {
             let t = minute.clamp(0.0, 90.0);
             let gx = r.left() + (t as f32) / 90.0 * r.width();

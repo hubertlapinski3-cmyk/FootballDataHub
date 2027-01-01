@@ -286,15 +286,16 @@ fn fixture_catalog_and_index_parse_and_filter() {
     assert_eq!(cat.leagues.len(), 10);
     assert!(cat.leagues.iter().all(|l| !l.matches.is_empty() && !l.teams.is_empty()));
     let all = cat.matches(LeagueFilter::All, "");
-    // "All 7" is the seven domestic leagues: the Champions League is listed apart
-    let european: usize = League::EUROPEAN.iter().map(|l| cat.league(l.slug()).unwrap().matches.len()).sum();
-    assert!(european > 0);
-    assert_eq!(all.len() + european, cat.total_matches());
+    // "All 5" is the Top 5 leagues: dormant and UEFA competitions in a cached catalog are not offered
+    let not_offered: usize = [League::ProLeague, League::Ekstraklasa, League::ChampionsLeague, League::EuropaLeague, League::ConferenceLeague].iter().map(|l| cat.league(l.slug()).unwrap().matches.len()).sum();
+    assert!(not_offered > 0);
+    assert_eq!(all.len() + not_offered, cat.total_matches());
+    assert!(all.iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().top5()));
     // newest first
     assert!(all.windows(2).all(|w| w[0].1.date >= w[1].1.date));
     let top5 = cat.matches(LeagueFilter::Top5, "").len();
     let pl = cat.matches(LeagueFilter::One(League::PremierLeague), "").len();
-    assert!(top5 > pl && top5 < all.len());
+    assert!(top5 > pl && top5 == all.len(), "All and Top5 are the same scope now");
     assert!(cat.matches(LeagueFilter::Top5, "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
     let team = cat.leagues[0].teams[0].clone();
     let by_team = cat.matches(LeagueFilter::All, &team.to_uppercase());
@@ -321,8 +322,8 @@ fn index_percentiles_are_role_pools_over_all_leagues() {
     };
     let rows = vec![
         mk(1, "premier-league", ScoutRole::FW, 90.0, 0.2),
-        mk(2, "ekstraklasa", ScoutRole::FW, 90.0, 0.4),
-        mk(3, "pro-league", ScoutRole::FW, 90.0, 0.6),
+        mk(2, "bundesliga", ScoutRole::FW, 90.0, 0.4),
+        mk(3, "serie-a", ScoutRole::FW, 90.0, 0.6),
         mk(4, "la-liga", ScoutRole::FW, 90.0, 0.8),
         // below the pool floor: gets a value but does not shape the percentiles
         mk(5, "ligue-1", ScoutRole::FW, 45.0, 5.0),
@@ -335,7 +336,7 @@ fn index_percentiles_are_role_pools_over_all_leagues() {
     assert_eq!(g(2, "xG"), 38);
     assert_eq!(g(4, "xG"), 88);
     assert_eq!(g(6, "xG"), 50); // alone in its role
-    // the Ekstraklasa forward ranks against Premier League and La Liga forwards, not his own league
+    // the Bundesliga forward ranks against Premier League and La Liga forwards, not his own league
     assert!(g(2, "xG") > g(1, "xG") && g(2, "xG") < g(4, "xG"));
     // per 90: 45 minutes of 5.0 xG is 10 per 90; a repeat of the same match is not counted twice
     assert!((idx.find(5).unwrap().xg90() - 10.0).abs() < 1e-3);
@@ -407,8 +408,8 @@ fn player_cards_rank_against_the_season_pool_when_the_index_is_present() {
     let cards = |o: &matchhub::BuildOutput| o.boards.iter().filter(|b| b.id.starts_with("31_player_")).map(|b| b.scene.clone()).collect::<Vec<_>>();
     let (a, b) = (cards(&plain), cards(&with));
     assert!(!a.is_empty() && a.len() == b.len());
-    assert!(a.iter().all(|s| !s.contains("seven leagues")), "no index: ranked within the match");
-    assert!(b.iter().all(|s| s.contains("across the seven leagues")), "index: ranked against the season pool");
+    assert!(a.iter().all(|s| !s.contains("Top 5 leagues")), "no index: ranked within the match");
+    assert!(b.iter().all(|s| s.contains("across the Top 5 leagues")), "index: ranked against the season pool");
     assert!(b.iter().all(|s| !s.contains("fewer than 4 peers")));
 }
 
@@ -440,7 +441,7 @@ fn season_card_is_role_specific_and_purely_offensive_for_forwards() {
     for defensive in ["Recoveries", "Aerials won", "PAdj defensive actions", "Defensive height"] {
         assert!(!fw.contains(defensive), "FW card must not measure {defensive}");
     }
-    assert!(fw.contains("Season percentile ring") && fw.contains("Average position") && fw.contains("seven leagues"));
+    assert!(fw.contains("Season percentile ring") && fw.contains("Average position") && fw.contains("Top 5 leagues"));
     let cb = text(ScoutRole::CB);
     assert!(cb.contains("Aerials won") && !cb.contains("Take-ons won"));
     let gk = text(ScoutRole::GK);
@@ -454,8 +455,8 @@ fn league_config_matches_the_league_slugs_the_ingest_reads() {
     let want: Vec<&str> = League::COMPETITIONS.iter().map(|l| l.slug()).collect();
     assert_eq!(slugs, want, "raw/<slug>/ folders must be the slugs League::from_slug knows");
     assert!(cfg["leagues"].as_array().unwrap().iter().all(|l| l.get("verify").is_none()));
-    // the Champions League stays off until its page is filled in
-    for i in 7..10 {
+    // dormant leagues and the UEFA competitions stay off (Champions League until its page is filled in)
+    for i in 5..10 {
         assert_eq!(cfg["leagues"][i]["enabled"].as_bool(), Some(false), "{}", cfg["leagues"][i]["slug"]);
     }
     let pl = &cfg["leagues"][5];
@@ -478,13 +479,13 @@ fn uefa_competitions_are_competitions_of_their_own() {
         assert_eq!(League::from_slug(l.slug()), Some(l));
         assert!(!LeagueFilter::All.matches(l.slug()) && !LeagueFilter::Top5.matches(l.slug()) && LeagueFilter::One(l).matches(l.slug()));
     }
-    assert_eq!(League::COMPETITIONS.len(), League::ALL.len() + League::EUROPEAN.len());
+    assert_eq!(League::COMPETITIONS.len(), League::ALL.len() + League::EUROPEAN.len() + 2, "plus dormant Pro League and Ekstraklasa");
     let cat: Catalog = serde_json::from_slice(&std::fs::read(fixture("catalog.json")).unwrap()).unwrap();
     for l in League::EUROPEAN {
         let m = cat.matches(LeagueFilter::One(l), "");
         assert!(!m.is_empty() && m.iter().all(|(x, _)| x.slug == l.slug()), "{l:?}");
     }
-    assert!(cat.matches(LeagueFilter::All, "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().domestic()));
+    assert!(cat.matches(LeagueFilter::All, "").iter().all(|(l, _)| League::from_slug(&l.slug).unwrap().top5()));
     // each competition has its own index file
     for l in League::EUROPEAN {
         let ix = CatalogStore::new(&fixture("")).load_scout_competition(l).unwrap_or_else(|| panic!("index of {l:?}"));
@@ -546,11 +547,9 @@ fn the_tuesday_update_is_due_once_per_week_and_splits_the_champions_league() {
     league.sort();
     assert_eq!(league, ["1", "2"], "old and already-saved matches are skipped");
     assert_eq!(ids(&b.european_of(League::ChampionsLeague)), ["4"]);
-    assert_eq!(ids(&b.european_of(League::EuropaLeague)), ["6"]);
-    let mut conf = ids(&b.european_of(League::ConferenceLeague));
-    conf.sort();
-    assert_eq!(conf, ["7", "8"]);
-    assert_eq!(b.all().len(), 6);
+    assert!(b.european_of(League::EuropaLeague).is_empty(), "dormant competitions are not fetched");
+    assert!(b.european_of(League::ConferenceLeague).is_empty());
+    assert_eq!(b.all().len(), 3, "Top 5 league matches plus Champions League only");
 }
 
 #[test]

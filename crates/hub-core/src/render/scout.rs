@@ -107,7 +107,7 @@ pub fn scout_scene(row: &ScoutPlayerRow, idx: &ScoutIndex, colour: &str) -> Scen
         s.t(lx, ly + dy + 17.0, &format_metric(labels[i], row.value(labels[i])), 15.0, 800, if top { SAGE } else { SOFT }, anchor);
     }
     y = cy + r1 + 62.0;
-    let note = format!("Ranked against {pool_n} {} players with {:.0}+ minutes in the seven leagues, season per 90. The grey ring marks the middle of the pool.", role.label(), idx.pool_minutes);
+    let note = format!("Ranked against {pool_n} {} players with {:.0}+ minutes in the Top 5 leagues, season per 90. The grey ring marks the middle of the pool.", role.label(), idx.pool_minutes);
     for l in wrap(&note, 14.5, PW - 48.0) {
         s.t(24.0, y, &l, 14.5, 400, SOFT, Anchor::Start);
         y += 20.0;

@@ -1,6 +1,6 @@
 //! Multi-league catalog and scouting index.
 //!
-//! A nightly job (`matchhub ingest`) turns every completed match of the seven covered leagues into a
+//! A nightly job (`matchhub ingest`) turns every completed match of the Top 5 covered leagues into a
 //! compact match packet (the parsed `Match`, gzip JSON) and a small file of per-player match rows. From
 //! those it publishes two light files the app downloads over plain HTTPS:
 //!
@@ -31,8 +31,8 @@ pub enum League {
     Ligue1,
     ProLeague,
     Ekstraklasa,
-    /// UEFA Champions League: a competition of its own, never part of the seven domestic leagues or their
-    /// season percentiles.
+    /// UEFA Champions League: a competition of its own, never part of the Top 5 domestic leagues or their
+    /// season percentiles. In the app it surfaces only through the BVB tab (Dortmund's matches).
     ChampionsLeague,
     /// UEFA Europa League and Conference League: European competitions like the Champions League, each kept apart.
     EuropaLeague,
@@ -40,12 +40,20 @@ pub enum League {
 }
 
 impl League {
-    /// The seven domestic leagues ("All 7").
-    pub const ALL: [League; 7] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa];
-    /// The seven leagues plus the Champions League: everything the nightly job ingests.
+    /// The Top 5 domestic leagues: the app-facing league scope ("All 5").
+    pub const TOP5: [League; 5] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1];
+    /// Alias of TOP5: every league the app offers in pills, filters and tables.
+    pub const ALL: [League; 5] = League::TOP5;
+    /// Every competition the code knows how to parse, including dormant ones (Belgian Pro League,
+    /// Ekstraklasa, Europa/Conference League): kept so cached catalogs and history files still read,
+    /// but never offered in the app. The Champions League is ingested for the BVB tab.
     pub const COMPETITIONS: [League; 10] = [League::PremierLeague, League::LaLiga, League::Bundesliga, League::SerieA, League::Ligue1, League::ProLeague, League::Ekstraklasa, League::ChampionsLeague, League::EuropaLeague, League::ConferenceLeague];
-    /// The three UEFA club competitions.
+    /// The three UEFA club competitions (only the Champions League is used, via the BVB tab).
     pub const EUROPEAN: [League; 3] = [League::ChampionsLeague, League::EuropaLeague, League::ConferenceLeague];
+    /// True for leagues the app offers (the Top 5).
+    pub fn in_app(self) -> bool {
+        League::TOP5.contains(&self)
+    }
     pub fn domestic(self) -> bool {
         !matches!(self, League::ChampionsLeague | League::EuropaLeague | League::ConferenceLeague)
     }
@@ -120,7 +128,8 @@ impl League {
     }
 }
 
-/// Filter used by the app: one competition, the top five, or the seven domestic leagues (never a UEFA competition).
+/// Filter used by the app: one competition, or the Top 5 domestic leagues (never a UEFA competition,
+/// never a dormant league). `All` and `Top5` are the same scope now; both names stay for callers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeagueFilter {
     All,
@@ -131,7 +140,7 @@ pub enum LeagueFilter {
 impl LeagueFilter {
     pub fn matches(self, slug: &str) -> bool {
         match (self, League::from_slug(slug)) {
-            (LeagueFilter::All, Some(l)) => l.domestic(),
+            (LeagueFilter::All, Some(l)) => l.top5(),
             (LeagueFilter::Top5, Some(l)) => l.top5(),
             (LeagueFilter::One(o), Some(l)) => o == l,
             _ => false,
@@ -746,10 +755,10 @@ pub fn build_catalog(season: &str, entries: &[(League, CatalogMatch)], generated
     Catalog { version: CATALOG_VERSION, season: season.into(), generated_at: generated_at.into(), leagues }
 }
 
-/// Season-to-date index of the seven domestic leagues: Champions League rows are left out, so a player's
-/// league percentiles never mix the two competitions.
+/// Season-to-date index of the Top 5 domestic leagues: Champions League and dormant-league rows are
+/// left out, so a player's league percentiles never mix competitions or out-of-scope leagues.
 pub fn build_index(rows: &[PlayerMatchRow], season: &str, generated_at: &str, pool_minutes: f32) -> ScoutIndex {
-    let domestic: Vec<PlayerMatchRow> = rows.iter().filter(|r| League::from_slug(&r.league).map(|l| l.domestic()).unwrap_or(true)).cloned().collect();
+    let domestic: Vec<PlayerMatchRow> = rows.iter().filter(|r| League::from_slug(&r.league).map(|l| l.top5()).unwrap_or(true)).cloned().collect();
     build_index_of(&domestic, season, generated_at, pool_minutes)
 }
 
@@ -1026,7 +1035,8 @@ impl CatalogStore {
             self.save_team_matches(&t)?;
         }
         // the UEFA competition indexes are optional: a repository that has none yet is not an error
-        for l in League::EUROPEAN {
+        // only the Champions League index is fetched apart now (it feeds the BVB tab)
+        for l in [League::ChampionsLeague] {
             if let Some(u) = remote.fetch(&format!("scout_index_{}.json", l.slug()), 60).ok().and_then(|b| serde_json::from_slice::<ScoutIndex>(&b).ok()) {
                 self.save_scout_competition(l, &u)?;
             }
@@ -1102,7 +1112,8 @@ pub mod weekly {
     }
 
     /// Matches the Tuesday update fetches: played since two days before the last update (late-published
-    /// matches are caught), not on the device yet, with the UEFA competitions listed apart from the leagues.
+    /// matches are caught), not on the device yet. Top 5 leagues in `league`, Champions League apart
+    /// in `european` (for the BVB tab); dormant competitions are not fetched.
     pub struct Batch<'a> {
         pub league: Vec<&'a CatalogMatch>,
         /// Champions League, Europa League and Conference League matches, tagged with their competition
@@ -1126,8 +1137,9 @@ pub mod weekly {
             for m in &l.matches {
                 if parse_day(&m.date).map(|d| d >= since).unwrap_or(false) && !have(m) {
                     match comp {
-                        Some(c) if !c.domestic() => b.european.push((c, m)),
-                        _ => b.league.push(m),
+                        Some(League::ChampionsLeague) => b.european.push((League::ChampionsLeague, m)),
+                        Some(c) if c.top5() => b.league.push(m),
+                        _ => {}
                     }
                 }
             }

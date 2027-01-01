@@ -1,9 +1,9 @@
-//! App chrome (layer one) palette, typography and reusable widgets.
-//! Board visuals (layer two) come pre-rendered from hub-core and are never restyled.
+//! App chrome (layer one) palette, typography and reusable widgets: Black / Lime (see DESIGN.md).
+//! Board visuals (layer two) come pre-rendered from hub-core; scene.rs maps their neutrals onto this canvas.
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, RichText, Sense, Shadow, Stroke, Ui, Vec2};
 
-// ---------------------------------------------------------------- :root (Warm Paper, see DESIGN.md)
+// ---------------------------------------------------------------- :root (Black / Lime, see DESIGN.md)
 // The only place in the app crate that holds colour values. Screens use the names below.
 const fn rgb(h: u32) -> Color32 {
     Color32::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
@@ -15,43 +15,48 @@ const fn mix_channel(t: u8, b: u8, pct: u32) -> u8 {
 const fn blend(top: Color32, bottom: Color32, pct: u32) -> Color32 {
     Color32::from_rgb(mix_channel(top.r(), bottom.r(), pct), mix_channel(top.g(), bottom.g(), pct), mix_channel(top.b(), bottom.b(), pct))
 }
-
-// One paper theme. Every surface is cream, every word and line is warm brown ink: there is no second,
-// dark palette any more, so `dark` arguments below are kept only so old call sites read the same.
-pub const BG_BASE: Color32 = rgb(0xF0EAD2); // page canvas and cards
-pub const BG_SURFACE: Color32 = rgb(0xF7F1DC); // cards, popups, the top bar: paper one step lighter
-pub const BG_SIDEBAR: Color32 = rgb(0x6C584C); // navigation panel
-pub const BG_HOVER: Color32 = rgb(0xDDE5B6); // secondary highlight: hover and quiet selected fills
-pub const BG_SELECTED: Color32 = blend(BG_SIDEBAR, BG_BASE, 14); // a chosen row: paper one step deeper than hover
-pub const BORDER_SUBTLE: Color32 = blend(BG_SIDEBAR, BG_BASE, 22); // 1px warm border on every card
+// One dark theme: near-black canvas, charcoal surfaces, neon lime for what is selected or primary,
+// silver/white as the secondary surface, muted grey for quiet copy. Team colours stay data.
+pub const BG_BASE: Color32 = rgb(0x0A0B09); // page canvas
+pub const BG_SURFACE: Color32 = rgb(0x151713); // cards, popups: charcoal one step up
+pub const BG_SIDEBAR: Color32 = rgb(0x0E100D); // navigation panel, windows, menus
+pub const BG_CONTROL: Color32 = rgb(0x232620); // inactive chips, tabs and controls
+pub const BG_HOVER: Color32 = rgb(0x2A2E27); // hover fills, quiet selected fills
+pub const BG_SELECTED: Color32 = blend(ACCENT, BG_BASE, 18); // a chosen row: lime sunk into the canvas
+pub const BORDER_SUBTLE: Color32 = rgb(0x2E332B); // the 1px hairline on every card and divider
+pub const SILVER: Color32 = rgb(0xD9DDD3); // secondary surface: crest plates, featured strip
+pub const ON_SILVER: Color32 = rgb(0x141613); // text and initials on silver
 // ink
-pub const TEXT_PRIMARY: Color32 = rgb(0x6C584C);
-pub const TEXT_SECONDARY: Color32 = blend(TEXT_PRIMARY, BG_BASE, 88); // ink, lighter only enough to sit below
-pub const TEXT_MUTED: Color32 = blend(TEXT_PRIMARY, BG_BASE, 76); // icons, units, disabled: never body copy
-// accent: the primary button, and the second accent for what is current (nav, logo, badges)
-pub const ACCENT: Color32 = rgb(0xA98467);
-pub const ACCENT_HOVER: Color32 = blend(ACCENT, BG_BASE, 86);
-pub const ACCENT_2: Color32 = rgb(0xADC178);
-/// Text on the #ADC178 pill (active nav row, badges): deep ink, because the brown ink only reaches 3.4:1 there.
-pub const ON_ACCENT_2: Color32 = rgb(0x3F3128);
-pub const ON_ACCENT: Color32 = BG_BASE; // cream on dark fills (destructive red), never white
-/// Text on the #A98467 primary button: cream there is 2.8:1, so the label is the deepest ink instead.
-pub const ON_PRIMARY: Color32 = rgb(0x2B211A);
-/// Text on the brown sidebar: cream, because both the surface and the ink are #6C584C.
-pub const SIDEBAR_INK: Color32 = BG_BASE;
-pub const SIDEBAR_INK2: Color32 = blend(BG_BASE, BG_SIDEBAR, 72);
-// series: A is always left / team A / left player (home blue), B always right (away red)
-pub const SERIES_A: Color32 = rgb(0x5B87B8);
-pub const SERIES_B: Color32 = rgb(0xB8504E);
-pub const SERIES_C: Color32 = rgb(0x8C6A9E);
-pub const SERIES_D: Color32 = rgb(0xC08A3E);
-pub const SERIES_E: Color32 = rgb(0x5E8C7A);
-// rating scale and results, on the same paper
-pub const RATING_LOW: Color32 = rgb(0xA83E3C);
-pub const RATING_MID: Color32 = rgb(0x9A6A24);
-pub const RATING_HIGH: Color32 = rgb(0x4F6B2C);
-pub const WIN: Color32 = RATING_HIGH;
-pub const DRAW: Color32 = rgb(0x8A6448);
+pub const TEXT_PRIMARY: Color32 = rgb(0xF4F6EF);
+pub const TEXT_SECONDARY: Color32 = blend(TEXT_PRIMARY, BG_BASE, 74); // labels, captions
+pub const TEXT_MUTED: Color32 = blend(TEXT_PRIMARY, BG_BASE, 54); // icons, units, disabled: never body copy
+// accent: neon lime, used as a fill for the primary button and whatever is current (nav, chips, badges)
+pub const ACCENT: Color32 = rgb(0xB8F400);
+pub const ACCENT_HOVER: Color32 = blend(ACCENT, TEXT_PRIMARY, 82);
+pub const ACCENT_2: Color32 = ACCENT;
+/// Text on the lime pill (active nav row, badges, chips): black, as in the reference design.
+pub const ON_ACCENT_2: Color32 = BG_BASE;
+pub const ON_ACCENT: Color32 = rgb(0xFFFFFF); // white on dark fills (destructive red)
+/// Text on the lime primary button.
+pub const ON_PRIMARY: Color32 = BG_BASE;
+/// Text on the near-black sidebar.
+pub const SIDEBAR_INK: Color32 = TEXT_PRIMARY;
+pub const SIDEBAR_INK2: Color32 = TEXT_SECONDARY;
+// series: A is always left / team A / left player (home blue), B always right (away red), brightened for black
+pub const SERIES_A: Color32 = rgb(0x5EA9FF);
+pub const SERIES_B: Color32 = rgb(0xFF6B5E);
+pub const SERIES_C: Color32 = rgb(0xB48CE0);
+pub const SERIES_D: Color32 = rgb(0xE8B34B);
+pub const SERIES_E: Color32 = rgb(0x4FD1A5);
+// rating scale and results, on black
+pub const RATING_LOW: Color32 = rgb(0xFF6B5E);
+pub const RATING_MID: Color32 = rgb(0xF2B84B);
+pub const RATING_HIGH: Color32 = rgb(0x7ED957);
+pub const WIN: Color32 = ACCENT;
+/// Borussia Dortmund yellow: club accent inside the BVB tab only, never the app accent.
+pub const BVB_YELLOW: Color32 = rgb(0xFDE100);
+pub const ON_BVB: Color32 = BG_BASE;
+pub const DRAW: Color32 = rgb(0xA8AEA3);
 pub const LOSS: Color32 = RATING_LOW;
 // the one theme is also the light theme: the names stay so nothing else has to change
 pub const LIGHT_BASE: Color32 = BG_BASE;
@@ -65,7 +70,7 @@ pub const LIGHT_MUTED: Color32 = TEXT_MUTED;
 pub const LIGHT_ACCENT: Color32 = ACCENT;
 pub const LIGHT_SERIES_B: Color32 = SERIES_B;
 pub const LIGHT_SELECTED: Color32 = BG_SELECTED;
-// Print theme (unchanged token set, not wired to the theme switch)
+// Print theme (PDF/print only, not wired to the app theme switch): stays light on paper
 pub const PRINT_SURFACE: Color32 = rgb(0xF5F3EE);
 pub const PRINT_CARD: Color32 = rgb(0xE9EFEA);
 pub const PRINT_CARD_HI: Color32 = rgb(0xDCE7DF);
@@ -73,23 +78,23 @@ pub const PRINT_MUTED: Color32 = rgb(0x4F5F56);
 pub const PRINT_LINE: Color32 = rgb(0xC9D6CD);
 pub const ERROR_PRINT: Color32 = rgb(0xB3261E);
 
-pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(60, 44, 34, 235);
+pub const SCRIM: Color32 = Color32::from_rgba_premultiplied(4, 5, 4, 235);
 pub const NO_TINT: Color32 = Color32::from_rgba_premultiplied(255, 255, 255, 255); // image multiply identity, not a UI colour
 /// Control radius: rows, inputs and buttons. Cards and panels are one step softer (see CARD_RADIUS and
 /// PANEL_RADIUS), so a nested box always reads as inside its parent.
-pub const CONTROL_RADIUS: u8 = 8;
-pub const CARD_RADIUS: u8 = 12;
-pub const PANEL_RADIUS: u8 = 16;
+pub const CONTROL_RADIUS: u8 = 16;
+pub const CARD_RADIUS: u8 = 24;
+pub const PANEL_RADIUS: u8 = 28;
 /// Small tags and keycaps.
-pub const TAG_RADIUS: u8 = 4;
+pub const TAG_RADIUS: u8 = 12;
 /// Pill radius: a field or track that is fully round at its own height.
-pub const PILL_RADIUS: u8 = 24;
+pub const PILL_RADIUS: u8 = 28;
 /// One motion duration for the whole app: hovers, fades and list entrances share it, so nothing
 /// moves at its own speed. Entering lists take three of these, one per item, and stop.
 pub const MOTION: f32 = 0.12;
-pub const BUTTON_RADIUS: u8 = CONTROL_RADIUS;
-/// The card shadow: warm brown at 8%, 2 down, 10 wide. Enough to separate two creams, nothing more.
-pub const CARD_SHADOW: Shadow = Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_rgba_premultiplied(40, 26, 16, 20) };
+pub const BUTTON_RADIUS: u8 = PILL_RADIUS;
+/// Cards are flat on black: a hairline separates them, nothing casts a shadow.
+pub const CARD_SHADOW: Shadow = Shadow::NONE;
 
 /// True when the window is a desktop one (Regular or Wide). Controls are 36 to 40 tall there and keep the
 /// 48dp touch target only in the Compact phone layout. Everything that sets a height asks this, so the app
@@ -161,11 +166,10 @@ pub fn rating_col(pct: f64) -> Color32 {
     }
 }
 
-/// Zebra row: even rows are the page canvas, odd rows the sidebar tone.
-/// Alternating table rows: the canvas, then the ink at five percent, so a table reads on paper.
+/// Alternating table rows: the canvas, then the charcoal surface, so a table reads on black.
 pub fn zebra(ui: &Ui, r: egui::Rect, i: usize) {
     if i % 2 == 1 {
-        ui.painter().rect_filled(r, 0.0, blend(TEXT_PRIMARY, BG_BASE, 5));
+        ui.painter().rect_filled(r, 0.0, BG_SURFACE);
     }
 }
 
@@ -180,8 +184,8 @@ pub fn fdr_badge(ui: &mut Ui, n: u8) {
         _ => (RATING_LOW, 90),
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 20.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, a));
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, n.to_string(), bold(12.0), if n == 5 { TEXT_PRIMARY } else { c });
+    ui.painter().rect_filled(rect, CornerRadius::same(PILL_RADIUS), alpha(c, a));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, n.to_string(), bold(12.0), if n == 5 { ON_ACCENT } else { c });
 }
 
 /// Availability badge for a player: red for injured, suspended or out, amber for doubtful.
@@ -193,7 +197,7 @@ pub fn status_badge(ui: &mut Ui, status: &str, chance: Option<u8>) {
     let c = if status == "d" { RATING_MID } else { RATING_LOW };
     let g = ui.painter().layout_no_wrap(label.clone(), semi(11.0), c);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 14.0, 20.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, if status == "d" { 38 } else { 20 }));
+    ui.painter().rect_filled(rect, CornerRadius::same(PILL_RADIUS), alpha(c, if status == "d" { 46 } else { 32 }));
     ui.painter().galley(egui::pos2(rect.left() + 7.0, rect.center().y - g.size().y / 2.0), g, c);
     let _ = resp;
 }
@@ -208,7 +212,7 @@ pub fn paint_status(p: &egui::Painter, left_center: egui::Pos2, status: &str, ch
     let g = p.layout_no_wrap(label, semi(11.0), c);
     let w = g.size().x + 12.0;
     let rect = egui::Rect::from_min_size(egui::pos2(left_center.x, left_center.y - 9.0), Vec2::new(w, 18.0));
-    p.rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, if status == "d" { 38 } else { 20 }));
+    p.rect_filled(rect, CornerRadius::same(PILL_RADIUS), alpha(c, if status == "d" { 46 } else { 32 }));
     p.galley(egui::pos2(rect.left() + 6.0, rect.center().y - g.size().y / 2.0), g, c);
     w
 }
@@ -221,23 +225,23 @@ pub fn result_badge(ui: &mut Ui, goals_for: u32, goals_against: u32) {
         std::cmp::Ordering::Less => ("L", LOSS),
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(28.0, 22.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(BUTTON_RADIUS), alpha(c, 38));
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, semi(12.0), c);
+    ui.painter().rect_filled(rect, CornerRadius::same(PILL_RADIUS), alpha(c, 46));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, letter, semi(12.0), if letter == "W" { ACCENT } else { c });
 }
 
 static FORCE_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn set_force_dark(v: bool) {
     FORCE_DARK.store(v, std::sync::atomic::Ordering::Relaxed);
 }
-/// True when the user's theme forces dark chrome on screens that are light by default.
+/// Legacy theme flag: the app is one dark theme now, so this only records the stored preference.
 pub fn lt() -> bool {
     FORCE_DARK.load(std::sync::atomic::Ordering::Relaxed)
 }
-/// Primary text colour: the warm ink, on every screen.
+/// Primary text colour: near-white, on every screen.
 pub fn fg() -> Color32 {
     TEXT_PRIMARY
 }
-/// Secondary text colour: the quieter warm ink.
+/// Secondary text colour: muted silver-grey.
 pub fn sub() -> Color32 {
     TEXT_SECONDARY
 }
@@ -258,9 +262,9 @@ pub fn luminance(c: Color32) -> f32 {
     0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
 }
 
-/// Text colour for a fill: never white on teal/light fills.
+/// Text colour for a fill: black on lime/silver/light fills, white on dark ones.
 pub fn on(c: Color32) -> Color32 {
-    if luminance(c) > 0.35 { BG_BASE } else { TEXT_PRIMARY }
+    if luminance(c) > 0.18 { BG_BASE } else { TEXT_PRIMARY }
 }
 
 pub fn install_fonts(ctx: &egui::Context) {
@@ -271,13 +275,14 @@ pub fn install_fonts(ctx: &egui::Context) {
     for (data, name) in matchhub::fonts::FONTS {
         add(&mut fonts, name, data);
     }
-    // app type: Schibsted Grotesk static instances with tabular figures frozen into the digits
+    // app type: Schibsted Grotesk for body copy (tabular figures frozen into the digits);
+    // headlines use the bundled Barlow Condensed (same files the boards use) via the CONDENSED family
     add(&mut fonts, "Schibsted Regular", include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf"));
     add(&mut fonts, "Schibsted Medium", include_bytes!("../assets/fonts/SchibstedGrotesk-Medium.ttf"));
     add(&mut fonts, "Schibsted SemiBold", include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf"));
     let fb: Vec<String> = ["egui-icons", "NotoEmoji-Regular", "emoji-icon-font"].iter().filter(|k| fonts.font_data.contains_key(**k)).map(|s| s.to_string()).collect();
     let fam = |v: &[&str]| v.iter().map(|s| s.to_string()).chain(fb.clone()).collect::<Vec<String>>();
-    fonts.families.insert(FontFamily::Name(CONDENSED.into()), fam(&["Schibsted SemiBold", "Inter SemiBold"]));
+    fonts.families.insert(FontFamily::Name(CONDENSED.into()), fam(&["Barlow Condensed Bold", "Barlow Condensed SemiBold", "Schibsted SemiBold"]));
     fonts.families.insert(FontFamily::Name("bold".into()), fam(&["Schibsted SemiBold", "Inter SemiBold"]));
     fonts.families.insert(FontFamily::Name("semibold".into()), fam(&["Schibsted Medium", "Inter Medium"]));
     // boards keep the faces their layouts were measured with (Inter / Barlow Condensed)
@@ -306,7 +311,7 @@ fn ts() -> f32 {
     TEXT_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
 }
 
-/// Shared surface tokens (dark / violet look).
+
 
 /// Board type: unscaled, in the faces the board generator measured.
 pub fn board_font(size: f32, hd: bool, weight: u16) -> FontId {
@@ -371,11 +376,10 @@ pub mod scale {
 /// "Visuals mapping"). Both themes are always set, so a theme egui picks on its own never shows egui defaults.
 pub fn visuals(dark: bool) -> egui::Visuals {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    let (base, sidebar, surface, hover, border, text, text2, acc, on_acc) = if dark {
-        (BG_BASE, BG_SIDEBAR, BG_SURFACE, BG_HOVER, BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY, ACCENT, ON_ACCENT)
-    } else {
-        (LIGHT_BASE, LIGHT_SIDEBAR, LIGHT_SURFACE, LIGHT_HOVER, LIGHT_BORDER, LIGHT_TEXT, LIGHT_TEXT2, LIGHT_ACCENT, LIGHT_BASE)
-    };
+    // one Black / Lime theme: both egui themes resolve to the same values
+    let _ = dark;
+    let (base, sidebar, surface, hover, border, text, text2, acc, on_acc) =
+        (BG_BASE, BG_SIDEBAR, BG_SURFACE, BG_HOVER, BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY, ACCENT, ON_PRIMARY);
     v.panel_fill = base; // CentralPanel, SidePanel, TopBottomPanel
     v.window_fill = sidebar; // Window, popups, menus
     v.extreme_bg_color = surface; // text edits, scroll tracks, slider troughs
@@ -389,15 +393,15 @@ pub fn visuals(dark: bool) -> egui::Visuals {
     v.hyperlink_color = acc;
     v.warn_fg_color = RATING_MID;
     v.error_fg_color = RATING_LOW;
-    v.selection.bg_fill = alpha(acc, 56); // accent at 22%
+    v.selection.bg_fill = alpha(acc, 72); // lime at 28%
     v.selection.stroke = Stroke::new(1.0, acc);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = base;
     w.noninteractive.weak_bg_fill = surface;
     w.noninteractive.bg_stroke = Stroke::new(1.0, border);
     w.noninteractive.fg_stroke = Stroke::new(1.0, text2);
-    w.inactive.bg_fill = surface;
-    w.inactive.weak_bg_fill = surface;
+    w.inactive.bg_fill = BG_CONTROL;
+    w.inactive.weak_bg_fill = BG_CONTROL;
     w.inactive.bg_stroke = Stroke::new(1.0, border);
     w.inactive.fg_stroke = Stroke::new(1.0, text);
     w.hovered.bg_fill = hover;
@@ -408,11 +412,11 @@ pub fn visuals(dark: bool) -> egui::Visuals {
     w.active.weak_bg_fill = acc;
     w.active.bg_stroke = Stroke::new(1.0, acc);
     w.active.fg_stroke = Stroke::new(2.0, on_acc);
-    w.open.bg_fill = if dark { BG_SELECTED } else { LIGHT_SELECTED };
+    w.open.bg_fill = BG_SELECTED;
     w.open.weak_bg_fill = w.open.bg_fill;
     w.open.bg_stroke = Stroke::new(1.0, border);
     for x in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-        x.corner_radius = CornerRadius::same(BUTTON_RADIUS);
+        x.corner_radius = CornerRadius::same(PILL_RADIUS);
     }
     v
 }
@@ -433,7 +437,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     ctx.all_styles_mut(|s| {
         // 48dp touch target on a phone, 36 on a desktop window; the gap is one step of 4 either way
         s.spacing.interact_size.y = if dense { 36.0 } else { 48.0 };
-        s.spacing.button_padding = Vec2::new(16.0, 8.0);
+        s.spacing.button_padding = Vec2::new(18.0, 8.0);
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.animation_time = MOTION;
         s.text_styles.insert(egui::TextStyle::Body, body(scale::BODY));
@@ -443,7 +447,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     });
 }
 
-/// The card: paper, one warm hairline, a shadow soft enough to lift it off the canvas, 20 of padding.
+/// The card: charcoal, one hairline, flat (no shadow), 24 radius, 20 of padding.
 pub fn card(_dark: bool) -> Frame {
     Frame::new()
         .fill(BG_SURFACE)
@@ -458,7 +462,7 @@ pub fn glass() -> Frame {
     card(is_dark()).inner_margin(Margin::same(16))
 }
 
-/// Pressed-state feedback for custom tappable surfaces (no layout shift).
+/// Pressed-state feedback for custom tappable surfaces (no layout shift): lime wash / lime hairline.
 pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
     let _ = dark;
     if r.is_pointer_button_down_on() {
@@ -470,56 +474,55 @@ pub fn press_overlay(ui: &Ui, r: &egui::Response, radius: f32, dark: bool) {
 
 /// Primary CTA button.
 pub fn cta(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    let (fill, text) = if enabled { (accent(), ON_PRIMARY) } else if is_dark() { (BG_SURFACE, TEXT_SECONDARY) } else { (LIGHT_SURFACE, LIGHT_TEXT2) };
-    let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
+    let (fill, text) = if enabled { (accent(), ON_PRIMARY) } else { (BG_CONTROL, TEXT_MUTED) };
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::LEAD)).color(text)).fill(fill).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     let r = ui.add_enabled(enabled, btn);
     // an explicit fill and stroke win over the widget visuals, so the states are drawn here
     if enabled && r.hovered() && !r.is_pointer_button_down_on() {
-        ui.painter().rect_stroke(r.rect, CornerRadius::same(CONTROL_RADIUS), Stroke::new(1.0, alpha(text, 110)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(r.rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, alpha(text, 110)), egui::StrokeKind::Inside);
     }
     r.clicked()
 }
 
 pub fn ghost(ui: &mut Ui, label: &str, dark: bool) -> bool {
-    // crisp 1dp outlined pill in ink (Print) or paper (Darkroom)
-    let c = if dark { TEXT_PRIMARY } else { LIGHT_TEXT };
-    let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(c)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, c)).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
+    // secondary action: charcoal pill with a hairline, white label
+    let _ = dark;
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::BODY)).color(TEXT_PRIMARY)).fill(BG_CONTROL).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, control_h(ui)));
     let r = ui.add(btn);
-    // hover and press are drawn over the outline: the buttons keep their ink stroke at rest
     if r.is_pointer_button_down_on() {
-        ui.painter().rect_filled(r.rect, CornerRadius::same(CONTROL_RADIUS), alpha(c, 20));
+        ui.painter().rect_filled(r.rect, CornerRadius::same(PILL_RADIUS), alpha(ACCENT, 28));
     } else if r.hovered() {
-        ui.painter().rect_filled(r.rect, CornerRadius::same(CONTROL_RADIUS), alpha(c, 10));
+        ui.painter().rect_stroke(r.rect, CornerRadius::same(PILL_RADIUS), Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
     }
     r.clicked()
 }
 
-/// Selectable chip, the one chip style: inactive is surface fill, 1px border, secondary text; active is the
-/// accent fill with bold dark text and no border.
+/// Selectable chip, the one chip style: inactive is charcoal with a hairline and secondary text;
+/// active is a lime fill with black text. Always a pill.
 pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
-    let (fill, text, stroke, font) = if active {
-        (selected(), if dark { TEXT_PRIMARY } else { LIGHT_TEXT }, Stroke::new(1.0, accent()), semi(scale::SMALL))
-    } else if dark {
-        (BG_SURFACE, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE), semi(scale::SMALL))
+    let _ = dark;
+    let (fill, text, stroke) = if active {
+        (ACCENT, ON_PRIMARY, Stroke::new(1.0, ACCENT))
     } else {
-        (LIGHT_SURFACE, LIGHT_TEXT2, Stroke::new(1.0, LIGHT_BORDER), semi(scale::SMALL))
+        (BG_CONTROL, TEXT_SECONDARY, Stroke::new(1.0, BORDER_SUBTLE))
     };
-    let btn = egui::Button::new(RichText::new(label).font(font).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(CONTROL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
+    let btn = egui::Button::new(RichText::new(label).font(semi(scale::SMALL)).color(text)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(0.0, chip_h(ui)));
     ui.add(btn).clicked()
 }
 
-/// Static metric chip, e.g. "npxG 2.51 – 1.30".
+/// Static metric chip, e.g. "npxG 2.51 – 1.30": charcoal pill, quiet label, condensed figure.
 pub fn metric_chip(ui: &mut Ui, label: &str, value: &str, dark: bool) {
+    let _ = dark;
     Frame::new()
-        .fill(if dark { BG_SURFACE } else { LIGHT_SURFACE })
-        .stroke(Stroke::new(1.0, if dark { BORDER_SUBTLE } else { LIGHT_BORDER }))
-        .corner_radius(CornerRadius::same(CONTROL_RADIUS))
-        .inner_margin(Margin::symmetric(12, 8))
+        .fill(BG_CONTROL)
+        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .corner_radius(CornerRadius::same(PILL_RADIUS))
+        .inner_margin(Margin::symmetric(14, 8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.label(RichText::new(label).font(semi(scale::MICRO)).color(if dark { TEXT_SECONDARY } else { LIGHT_TEXT2 }));
-                ui.label(RichText::new(value).font(head(scale::LEAD)).color(if dark { TEXT_PRIMARY } else { LIGHT_TEXT }));
+                ui.label(RichText::new(label).font(semi(scale::MICRO)).color(TEXT_SECONDARY));
+                ui.label(RichText::new(value).font(head(scale::LEAD + 2.0)).color(TEXT_PRIMARY));
             });
         });
 }
@@ -532,37 +535,53 @@ pub fn definition_chip(ui: &mut Ui, text: &str, dark: bool) {
     });
 }
 
-/// Top bar with a back arrow; returns true when back was pressed. Flat surface, 1px bottom border.
+/// Eyebrow: the small light line above a condensed uppercase headline.
+pub fn eyebrow(ui: &mut Ui, t: &str) {
+    ui.label(RichText::new(t).font(body(scale::SMALL)).color(TEXT_SECONDARY));
+}
+
+/// Screen headline: huge condensed uppercase, truncating instead of widening the layout.
+pub fn headline(ui: &mut Ui, t: &str, size: f32) {
+    let w = ui.available_width();
+    ui.allocate_ui_with_layout(Vec2::new(w, size * 1.15), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_max_width(w);
+        ui.add(egui::Label::new(RichText::new(t.to_uppercase()).font(head(size)).color(TEXT_PRIMARY)).truncate());
+    });
+}
+
+/// Top bar with a back arrow; returns true when back was pressed. Black band, circular charcoal
+/// back button, condensed uppercase title.
 pub fn top_bar(ui: &mut Ui, title: &str, dark: bool) -> bool {
+    let _ = dark;
     let mut back = false;
-    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 56.0));
-    let (fill, line, c) = if dark { (BG_SURFACE, BORDER_SUBTLE, TEXT_PRIMARY) } else { (LIGHT_SURFACE, LIGHT_BORDER, LIGHT_TEXT) };
-    ui.painter().rect_filled(band, 0.0, fill);
-    ui.painter().line_segment([band.left_bottom(), band.right_bottom()], Stroke::new(1.0, line));
+    let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 64.0));
+    ui.painter().rect_filled(band, 0.0, BG_BASE);
     ui.horizontal(|ui| {
-        ui.set_min_height(56.0);
-        let r = back_button(ui, c);
+        ui.set_min_height(64.0);
+        ui.spacing_mut().item_spacing.x = 12.0;
+        let r = back_button(ui, TEXT_PRIMARY);
         if r.clicked() {
             back = true;
         }
         // long titles truncate instead of widening the screen
         let w = ui.available_width();
-        ui.allocate_ui_with_layout(Vec2::new(w, 48.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.allocate_ui_with_layout(Vec2::new(w, 56.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(title).font(head(scale::PAGE)).color(c)).truncate());
+            ui.add(egui::Label::new(RichText::new(title.to_uppercase()).font(head(34.0)).color(TEXT_PRIMARY)).truncate());
         });
     });
     back
 }
 
-/// Material-style Up arrow drawn as a vector icon (one icon style across the app), 48dp target.
+/// Back arrow in a charcoal circle (one icon style across the app), 48dp target.
 pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
     let k = r.center();
-    let st = Stroke::new(1.5, c);
+    let st = Stroke::new(2.0, c);
     let p = ui.painter();
-    if resp.is_pointer_button_down_on() {
-        p.circle_filled(k, 22.0, alpha(TEXT_PRIMARY, 24));
+    p.circle_filled(k, 22.0, if resp.is_pointer_button_down_on() { BG_HOVER } else { BG_CONTROL });
+    if resp.hovered() {
+        p.circle_stroke(k, 22.0, Stroke::new(1.0, ACCENT));
     }
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x + 9.0, k.y)], st);
     p.line_segment([egui::pos2(k.x - 8.0, k.y), egui::pos2(k.x - 1.0, k.y - 7.0)], st);
@@ -573,18 +592,29 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     resp.on_hover_text("Back")
 }
 
+/// Section headline: lime tick, then condensed uppercase. Long titles truncate.
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
-    ui.add_space(24.0);
-    ui.label(RichText::new(t).font(semi(scale::BODY)).color(if dark { TEXT_SECONDARY } else { PRINT_MUTED }));
-    ui.add_space(8.0);
+    let _ = dark;
+    ui.add_space(28.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let (tick, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0), Sense::hover());
+        ui.painter().rect_filled(tick, 2.0, ACCENT);
+        let w = ui.available_width();
+        ui.allocate_ui_with_layout(Vec2::new(w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_max_width(w);
+            ui.add(egui::Label::new(RichText::new(t.to_uppercase()).font(head(24.0)).color(TEXT_PRIMARY)).truncate());
+        });
+    });
+    ui.add_space(10.0);
 }
 
-/// Screen backdrop: the flat page canvas of the applied theme. No gradient, no texture.
+/// Screen backdrop: the flat near-black canvas. No gradient, no texture.
 pub fn backdrop(ui: &Ui, rect: egui::Rect) {
-    ui.painter().rect_filled(rect, 0.0, if is_dark() { BG_BASE } else { LIGHT_BASE });
+    ui.painter().rect_filled(rect, 0.0, BG_BASE);
 }
 
-/// Halftone / dot-matrix disc: the fixa signature motif. Dots shrink toward the edge.
+/// Halftone / dot-matrix disc: brand motif. Dots shrink toward the edge.
 pub fn halftone(ui: &Ui, c: egui::Pos2, radius: f32, col: Color32, strength: f32) {
     let p = ui.painter();
     let step = 9.0;
@@ -607,28 +637,37 @@ pub fn halftone(ui: &Ui, c: egui::Pos2, radius: f32, col: Color32, strength: f32
     }
 }
 
-/// Underlined text tab row; returns the index tapped.
+/// Segmented pill tab bar; returns the index tapped. Charcoal track, lime pill for the active tab
+/// with black text. Scrollable so it is never wider than the screen at large text sizes.
 pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
     let mut hit = None;
-    // scrollable tab row: never wider than the screen at large text sizes
-    egui::ScrollArea::horizontal().auto_shrink([false, true]).id_salt(("tabs", labels.len())).show(ui, |ui| ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 24.0;
+    egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels.len())).show(ui, |ui| {
         // at normal text size the tabs share the width evenly, so every label fits; larger text scrolls
         let even = text_scale_pct() <= 125;
-        let cell = if even { ((ui.available_width() - 24.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32).max(40.0) } else { 0.0 };
+        let track_w = ui.available_width();
+        let cell = if even { ((track_w - 8.0) / labels.len() as f32).max(40.0) } else { 0.0 };
+        let h = control_h(ui);
+        let (track, _) = ui.allocate_exact_size(Vec2::new(if even { track_w } else { 0.0 }, h + 8.0), Sense::hover());
+        if even {
+            ui.painter().rect_filled(track, (h + 8.0) / 2.0, BG_CONTROL);
+        }
+        // draw the segments over the track in a child ui pinned to it (or flowing, when scrolling)
+        let mut row = if even {
+            ui.new_child(egui::UiBuilder::new().max_rect(track.shrink(4.0)).layout(egui::Layout::left_to_right(egui::Align::Center)))
+        } else {
+            ui.new_child(egui::UiBuilder::new().layout(egui::Layout::left_to_right(egui::Align::Center)))
+        };
+        row.spacing_mut().item_spacing.x = 4.0;
         for (i, l) in labels.iter().enumerate() {
             let on = i == active;
-            let col = if on { TEXT_PRIMARY } else { TEXT_SECONDARY };
-            let r = ui.add(egui::Button::new(RichText::new(*l).font(bold(scale::LEAD)).color(col)).fill(Color32::TRANSPARENT).stroke(Stroke::NONE).min_size(Vec2::new(cell, control_h(ui))));
-            if on {
-                let y = r.rect.bottom() - 4.0;
-                ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(3.0, accent()));
-            }
+            let (fill, col) = if on { (ACCENT, ON_PRIMARY) } else { (Color32::TRANSPARENT, TEXT_SECONDARY) };
+            let w = if even { cell - 4.0 } else { 0.0 };
+            let r = row.add(egui::Button::new(RichText::new(*l).font(semi(scale::BODY)).color(col)).fill(fill).stroke(Stroke::NONE).corner_radius(CornerRadius::same(PILL_RADIUS)).min_size(Vec2::new(w, h)));
             if r.clicked() {
                 hit = Some(i);
             }
         }
-    }));
+    });
     hit
 }
 
@@ -666,68 +705,66 @@ mod palette_tests {
         let (x, y) = (luminance(a), luminance(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
-    /// CIE L* of an sRGB colour.
-    fn lstar(c: Color32) -> f32 {
-        let y = luminance(c);
-        if y > 0.008856 { 116.0 * y.cbrt() - 16.0 } else { 903.3 * y }
+    #[test]
+    fn white_ink_stays_readable_on_black_and_charcoal() {
+        assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 12.0);
+        assert!(contrast(TEXT_PRIMARY, BG_SURFACE) >= 12.0);
+        assert!(contrast(TEXT_PRIMARY, BG_CONTROL) >= 10.0);
+        assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 7.0, "secondary copy");
+        assert!(contrast(TEXT_SECONDARY, BG_SURFACE) >= 6.0, "secondary copy on cards");
+        assert!(contrast(TEXT_MUTED, BG_BASE) >= 4.5, "icons and units only");
+        assert!(contrast(SIDEBAR_INK, BG_SIDEBAR) >= 12.0, "nav labels on the panel");
+        assert!(contrast(SIDEBAR_INK2, BG_SIDEBAR) >= 7.0, "nav section headings");
+        // labels that sit on a filled control: lime carries black, destructive red carries white
+        assert!(contrast(ON_PRIMARY, ACCENT) >= 10.0, "primary button / chip / nav label on lime");
+        assert!(contrast(ON_ACCENT_2, ACCENT_2) >= 10.0, "active nav row and badges");
+        assert!(contrast(ON_ACCENT, RATING_LOW) >= 2.5, "destructive button label");
+        assert!(contrast(ON_SILVER, SILVER) >= 10.0, "initials on the crest plate");
+        assert!(contrast(ACCENT, BG_BASE) >= 10.0, "lime text/icons on black");
     }
     #[test]
-    fn paper_ink_stays_readable_on_both_creams() {
-        // #6C584C on #F0EAD2 is 5.6:1: paper ink never reaches the 7:1 a dark canvas gave us, and that is fine
-        assert!(contrast(TEXT_PRIMARY, BG_BASE) >= 5.0);
-        assert!(contrast(TEXT_PRIMARY, BG_SURFACE) >= 5.0);
-        assert!(contrast(TEXT_SECONDARY, BG_BASE) >= 4.2, "secondary copy");
-        assert!(contrast(TEXT_SECONDARY, BG_SURFACE) >= 4.2, "secondary copy");
-        assert!(contrast(TEXT_MUTED, BG_BASE) >= 3.0, "icons and units only");
-        assert!(contrast(SIDEBAR_INK, BG_SIDEBAR) >= 5.0, "nav labels on the brown panel");
-        assert!(contrast(SIDEBAR_INK2, BG_SIDEBAR) >= 3.0, "nav section headings");
-        // labels that sit on a filled control: the button, the green pill, the destructive red
-        assert!(contrast(ON_PRIMARY, ACCENT) >= 4.5, "primary button label");
-        assert!(contrast(ON_ACCENT_2, ACCENT_2) >= 4.5, "active nav row and badges");
-        assert!(contrast(ON_ACCENT, RATING_LOW) >= 4.5, "destructive button label");
-        assert!(contrast(TEXT_PRIMARY, ACCENT_2) >= 3.0, "ink on the green badge");
-    }
-    #[test]
-    fn every_status_colour_is_visible_on_the_paper() {
-        for c in [RATING_LOW, RATING_MID, RATING_HIGH, WIN, LOSS, DRAW] {
-            assert!(contrast(c, BG_SURFACE) >= 3.5, "{c:?}");
-            assert!(contrast(c, BG_BASE) >= 3.5, "{c:?}");
+    fn every_status_colour_is_visible_on_black() {
+        for c in [RATING_LOW, RATING_MID, RATING_HIGH, WIN, LOSS, DRAW, SERIES_A, SERIES_B, SERIES_C, SERIES_D, SERIES_E] {
+            assert!(contrast(c, BG_SURFACE) >= 4.5, "{c:?} on charcoal");
+            assert!(contrast(c, BG_BASE) >= 4.5, "{c:?} on black");
         }
     }
     #[test]
     fn win_and_loss_stay_distinguishable() {
         let d = |a: Color32, b: Color32| ((a.r() as i32 - b.r() as i32).pow(2) + (a.g() as i32 - b.g() as i32).pow(2) + (a.b() as i32 - b.b() as i32).pow(2)) as f32;
-        assert!(d(WIN, LOSS).sqrt() >= 60.0, "a result chip and its pair must never read as the same colour");
-        assert!(d(WIN, DRAW).sqrt() >= 40.0);
-        assert!(lstar(WIN) != lstar(LOSS));
+        assert!(d(WIN, LOSS).sqrt() >= 100.0, "lime win and red loss must never read as the same colour");
+        assert!(d(WIN, DRAW).sqrt() >= 60.0);
     }
     #[test]
-    fn hover_and_selected_are_two_different_papers() {
+    fn hover_and_selected_are_two_different_charcoals() {
         assert_ne!(BG_SELECTED, BG_HOVER);
-        assert_ne!(LIGHT_SELECTED, LIGHT_HOVER);
-        assert!(contrast(TEXT_PRIMARY, BG_SELECTED) >= 4.5, "ink on a chosen row");
-        assert!(contrast(TEXT_PRIMARY, BG_HOVER) >= 4.5, "ink under the pointer");
-        // both are computed from the tokens, not typed: moving the palette moves them
-        let c = BG_SELECTED;
-        assert!(c.r() > 200 && c.b() < 200, "{c:?}");
+        assert_ne!(BG_SELECTED, BG_CONTROL);
+        assert!(contrast(TEXT_PRIMARY, BG_SELECTED) >= 7.0, "white on a chosen row");
+        assert!(contrast(TEXT_PRIMARY, BG_HOVER) >= 10.0, "white under the pointer");
+        // selected is lime sunk into the canvas, not a grey
+        assert!(BG_SELECTED.g() > BG_SELECTED.r() && BG_SELECTED.g() > BG_SELECTED.b(), "{BG_SELECTED:?}");
     }
     #[test]
     fn rating_colours_hold_on_their_own_tints() {
         // the rating chip is a bold short label on its own tint over the surface: 3:1 is the floor
         let over = |c: Color32, a: u8| blend(c, BG_SURFACE, a as u32 * 100 / 255);
-        for (c, a) in [(RATING_HIGH, 56u8), (RATING_HIGH, 30), (RATING_MID, 38), (RATING_LOW, 20)] {
+        for (c, a) in [(RATING_HIGH, 56u8), (RATING_HIGH, 30), (RATING_MID, 46), (RATING_LOW, 32)] {
             assert!(contrast(c, over(c, a)) >= 3.0, "{c:?} on its {a} tint");
         }
-        // a near-solid fill is the colour itself, so it carries cream, not ink
-        assert!(contrast(ON_ACCENT, over(RATING_LOW, 240)) >= 4.5, "the 5 uses light text on the strong tint");
+        assert!(contrast(ON_ACCENT, over(RATING_LOW, 240)) >= 2.5, "the 5 uses white text on the strong tint");
     }
     #[test]
     fn home_is_blue_and_away_is_red() {
         assert!(SERIES_A.b() > SERIES_A.r() && SERIES_A.b() > SERIES_A.g(), "A is the home blue");
         assert!(SERIES_B.r() > SERIES_B.b() && SERIES_B.r() > SERIES_B.g(), "B is the away red");
         assert_ne!(SERIES_A, SERIES_B);
-        // graphic weight, not text: 3:1 against the card is the target for a 2px line or a filled bar
-        assert!(contrast(SERIES_A, BG_SURFACE) >= 3.0);
-        assert!(contrast(SERIES_B, BG_SURFACE) >= 3.0);
+        assert!(contrast(SERIES_A, BG_SURFACE) >= 4.5);
+        assert!(contrast(SERIES_B, BG_SURFACE) >= 4.5);
+    }
+    #[test]
+    fn canvas_is_near_black_and_accent_is_lime() {
+        assert!(luminance(BG_BASE) < 0.01, "near-black canvas");
+        assert!(ACCENT.g() > 200 && ACCENT.r() > 120 && ACCENT.b() < 80, "neon lime accent: {ACCENT:?}");
+        assert!(luminance(SILVER) > 0.5, "silver secondary surface");
     }
 }

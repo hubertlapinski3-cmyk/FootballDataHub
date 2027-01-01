@@ -26,9 +26,6 @@ on:
         description: Also walk the monthly fixtures feed from the start of the season
         type: boolean
         default: false
-  schedule:
-    # 04:17 UTC: after the last late kick-offs of a matchday, before the next one
-    - cron: "17 4 * * *"
 
 permissions:
   contents: write
