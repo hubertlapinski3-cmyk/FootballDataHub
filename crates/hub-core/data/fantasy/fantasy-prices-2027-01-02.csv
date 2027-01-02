@@ -1,478 +1,567 @@
-name,pos,club,price_m,overall_pts,avg_pts,owned,unavailable
-Michael Olise,MID,FC Bayern München,38.66,3699,308,,
-Harry Kane,FOR,FC Bayern München,36.02,1831,183,,yes
-Luis Díaz,FOR,FC Bayern München,27.63,1844,184,,
-Joshua Kimmich,MID,FC Bayern München,24.11,1975,198,,
-Nico Schlotterbeck,DEF,Borussia Dortmund,23.15,2225,185,,
-Aleix García,MID,Bayer 04 Leverkusen,22.76,2912,208,,
-Jamal Musiala,MID,FC Bayern München,22.19,573,143,,yes
-Patrik Schick,FOR,Bayer 04 Leverkusen,21.31,3025,233,,
-Dayot Upamecano,DEF,FC Bayern München,20.42,2796,233,,
-Christoph Baumgartner,MID,RB Leipzig,19.39,1186,148,,
-Maximilian Mittelstädt,DEF,VfB Stuttgart,19.30,2550,213,,
-Ibrahim Maza,MID,Bayer 04 Leverkusen,19.15,2835,218,yes,
-David Raum,DEF,RB Leipzig,18.80,2187,182,,
-Serhou Guirassy,FOR,Borussia Dortmund,18.78,2033,169,,
-Edmond Tapsoba,DEF,Bayer 04 Leverkusen,18.64,1943,139,,
-Niclas Füllkrug,FOR,SV Werder Bremen,18.24,3139,224,,
-Deniz Undav,FOR,VfB Stuttgart,18.23,1148,88,,
-Antonio Nusa,FOR,RB Leipzig,18.20,2971,212,,
-Igor Matanović,FOR,SC Freiburg,18.09,2906,208,yes,
-Christopher Nkunku,FOR,RB Leipzig,18.06,2065,172,,
-Miguel Gutiérrez,DEF,Bayer 04 Leverkusen,17.72,2334,167,,
-Aleksandar Pavlović,MID,FC Bayern München,17.65,2455,205,,
-Nadiem Amiri,MID,1. FSV Mainz 05,17.46,1748,125,,
-Ismael Saibari,MID,FC Bayern München,17.14,1114,139,,yes
-Tom Bischof,MID,FC Bayern München,16.96,1867,144,,
-Felix Nmecha,MID,Borussia Dortmund,16.80,2825,217,,
-Willi Orbán,DEF,RB Leipzig,16.80,2390,171,,
-Jens Stage,MID,SV Werder Bremen,16.78,0,0,,yes
-Waldemar Anton,DEF,Borussia Dortmund,16.69,1879,145,,yes
-Jonathan Tah,DEF,FC Bayern München,16.52,1516,152,,
-Alphonso Davies,DEF,FC Bayern München,16.32,1524,152,,
-Can Uzun,MID,Eintracht Frankfurt,16.17,2046,186,,
-Nathaniel Brown,DEF,FC Bayern München,16.01,2166,155,,
-Minjae Kim,DEF,FC Bayern München,16.01,1271,141,,
-Lennart Karl,MID,FC Bayern München,15.95,1519,117,,
-Serge Gnabry,FOR,FC Bayern München,15.88,491,70,,
-Angelo Stiller,MID,VfB Stuttgart,15.75,1458,133,,yes
-Ramy Bensebaini,DEF,Borussia Dortmund,15.70,674,84,,
-Chris Führich,MID,VfB Stuttgart,15.69,2077,160,,
-Konrad Laimer,MID,FC Bayern München,15.68,1216,152,,yes
-Fabian Rieder,MID,FC Augsburg,15.64,2892,207,yes,
-Saïd El Mala,MID,1. FC Köln,15.32,2487,191,,
-Josip Stanišić,DEF,FC Bayern München,15.10,1705,131,,
-Wouter Burger,MID,TSG Hoffenheim,14.93,1322,132,,
-Konstantinos Karetsas,MID,Borussia Dortmund,14.87,966,97,,
-Jonathan Burkardt,FOR,Eintracht Frankfurt,14.83,2095,150,,
-Vladimír Coufal,DEF,TSG Hoffenheim,14.82,1894,146,,
-Brajan Gruda,MID,RB Leipzig,14.62,2147,179,,
-Rômulo,FOR,RB Leipzig,14.56,1686,141,,
-Assan Ouédraogo,MID,RB Leipzig,14.52,94,94,,
-Joey Veerman,MID,Borussia Dortmund,14.40,1662,128,,
-Alexis Claude-Maurice,MID,FC Augsburg,14.37,1227,123,,
-Raphael Onyedika,MID,Eintracht Frankfurt,14.12,1769,126,,yes
-Bilal El Khannouss,MID,VfB Stuttgart,14.02,2108,151,,
-Castello Lukeba,DEF,RB Leipzig,13.98,1342,149,,
-Kaishu Sano,MID,1. FSV Mainz 05,13.98,1879,145,,
-Michael Gregoritsch,FOR,FC Augsburg,13.97,2103,162,,
-Phillip Tietz,FOR,1. FSV Mainz 05,13.93,2678,191,,
-Jarell Quansah,DEF,Bayer 04 Leverkusen,13.89,2002,143,,
-Ritsu Dōan,MID,Eintracht Frankfurt,13.80,1344,112,,
-Moussa Diaby,FOR,Bayer 04 Leverkusen,13.75,1241,113,,
-Jamie Leweling,FOR,VfB Stuttgart,13.65,1199,86,,
-Ozan Kabak,DEF,TSG Hoffenheim,13.61,1379,138,,
-Neil El Aynaoui,MID,RB Leipzig,13.56,1724,133,,
-Ridle Baku,MID,RB Leipzig,13.48,1607,161,,
-Fisnik Asllani,FOR,TSG Hoffenheim,13.40,1712,143,,
-Afonso Moreira,FOR,Bayer 04 Leverkusen,13.40,2301,164,,
-Gregor Kobel,GK,Borussia Dortmund,13.36,1973,164,,
-Hiroki Ito,DEF,FC Bayern München,13.29,83,17,,
-Andrej Ilić,FOR,1. FC Union Berlin,13.22,646,108,,
-Jeff Chabot,DEF,VfB Stuttgart,13.21,1553,141,,
-Maarten Vandevoordt,GK,RB Leipzig,13.17,2149,179,,
-Moritz Nicolas,GK,Borussia Mönchengladbach,13.08,752,107,,
-Facundo Medina,DEF,Bayer 04 Leverkusen,13.04,1539,140,,
-Maximilian Eggestein,MID,SC Freiburg,12.88,2119,151,yes,
-Farès Chaïbi,MID,Eintracht Frankfurt,12.84,1915,160,,
-Lukas Petkov,MID,SV Elversberg,12.57,2665,190,yes,
-Dennis Seimen,GK,VfB Stuttgart,12.41,1397,155,,
-Robin Koch,DEF,Eintracht Frankfurt,12.20,1417,118,,
-Guéla Doué,DEF,Bayer 04 Leverkusen,12.12,180,36,,
-Rocco Reitz,MID,RB Leipzig,12.06,1048,105,,
-Maximilian Beier,FOR,Borussia Dortmund,12.05,1781,127,,
-Frederik Rønnow,GK,1. FC Union Berlin,12.00,2277,175,,
-Wael Mohya,MID,Borussia Mönchengladbach,11.98,2109,151,,
-Giannis Konstantelias,MID,Borussia Dortmund,11.93,224,224,,yes
-Anthony Caci,DEF,1. FSV Mainz 05,11.93,1939,149,,
-Ragnar Ache,FOR,1. FC Köln,11.90,860,108,,
-Ezequiel Fernández,MID,Bayer 04 Leverkusen,11.86,2145,153,,
-Ermedin Demirović,FOR,VfB Stuttgart,11.83,1411,101,,
-Julian Ryerson,DEF,Borussia Dortmund,11.71,1160,97,,yes
-Thijs Dallinga,FOR,1. FC Köln,11.62,388,129,,yes
-Fábio Vieira,MID,Hamburger SV,11.57,924,84,,
-Leon Avdullahu,MID,TSG Hoffenheim,11.56,1830,131,,
-Loïc Badé,DEF,Bayer 04 Leverkusen,11.55,691,99,,
-Ludovit Reis,MID,SV Werder Bremen,11.52,2178,156,,
-Anton Kade,MID,FC Augsburg,11.49,1766,161,,
-Hennes Behrens,MID,FC Augsburg,11.39,1809,129,,
-Noah Atubolu,GK,Eintracht Frankfurt,11.36,1853,143,,
-Kennet Eichhorn,MID,Bayer 04 Leverkusen,11.36,0,0,,
-Matthias Ginter,DEF,SC Freiburg,11.33,1911,137,,
-Stefan Posch,DEF,1. FSV Mainz 05,11.27,1725,144,,
-Nikolas Nartey,MID,VfB Stuttgart,11.20,441,63,,
-Nathan De Cat,MID,TSG Hoffenheim,11.16,33,17,,yes
-Daniel Batz,GK,Borussia Mönchengladbach,11.08,986,141,,
-Sebastiaan Bornauw,DEF,Hamburger SV,11.07,1255,114,,
-Eliesse Ben Seghir,FOR,Bayer 04 Leverkusen,11.05,0,0,,
-Karl Hein,GK,SV Werder Bremen,11.05,2154,154,,
-Marco Friedl,DEF,SV Werder Bremen,11.00,1588,122,,
-Arijon Ibrahimović,MID,FC Augsburg,11.00,1142,128,,
-Ethan Nwaneri,MID,Borussia Dortmund,10.95,690,69,,
-Daniel Svensson,DEF,Borussia Dortmund,10.91,1580,132,,
-Chrislain Matsima,DEF,FC Augsburg,10.85,1264,126,,
-Malik Tillman,MID,Bayer 04 Leverkusen,10.83,1149,88,,
-Mark Flekken,GK,Bayer 04 Leverkusen,10.78,1819,130,,
-Joe Scally,DEF,Borussia Mönchengladbach,10.77,1815,125,,
-Andrej Kramarić,MID,TSG Hoffenheim,10.76,684,49,,
-Tim Kleindienst,FOR,Borussia Mönchengladbach,10.75,539,77,,
-Mio Backhaus,GK,SC Freiburg,10.74,1861,133,,
-Oskar Wójcik,DEF,SV Werder Bremen,10.74,401,57,,
-Tim Lemperle,FOR,TSG Hoffenheim,10.73,1066,89,,
-Yannik Engelhardt,MID,SC Freiburg,10.68,1783,137,,
-Nicolás Capaldo,DEF,Hamburger SV,10.68,1530,153,,
-Joane Gadou,DEF,Borussia Dortmund,10.67,1782,127,,
-Philipp Sander,MID,Borussia Mönchengladbach,10.64,1515,117,,
-Marius Bülter,FOR,1. FC Köln,10.62,1441,111,,
-Nicolai Remberg,MID,Hamburger SV,10.62,381,76,,yes
-Adam Hložek,FOR,TSG Hoffenheim,10.59,2006,143,,
-Patrick Wimmer,MID,TSG Hoffenheim,10.59,708,89,,
-Derry Scherhant,FOR,SC Freiburg,10.57,1495,136,,
-Emmanuel Latte Lath,FOR,1. FC Union Berlin,10.57,529,59,,
-Dženan Pejčinović,FOR,VfB Stuttgart,10.52,812,62,,
-Manuel Neuer,GK,FC Bayern München,10.46,597,119,,
-Ansgar Knauff,MID,Eintracht Frankfurt,10.46,1541,140,,
-Loris Karius,GK,FC Schalke 04,10.45,2025,145,yes,
-Sheraldo Becker,FOR,1. FSV Mainz 05,10.45,1602,114,,
-Nathan Tella,MID,Bayer 04 Leverkusen,10.44,755,94,,
-Cajetan Lenz,MID,TSG Hoffenheim,10.32,29,29,,
-Luca Jaquez,DEF,VfB Stuttgart,10.26,672,112,,
-Miro Muheim,DEF,Hamburger SV,10.24,1091,182,,
-Leopold Querfeld,DEF,1. FC Union Berlin,10.24,1082,123,,
-Yuito Suzuki,MID,SC Freiburg,10.24,2137,164,,
-Senne Lynen,MID,SV Werder Bremen,10.24,334,48,,
-Finn Dahmen,GK,FC Augsburg,10.22,1934,138,,
-Marco Grüll,FOR,SV Werder Bremen,10.18,2035,170,,
-Emre Can,DEF,Borussia Dortmund,10.17,0,0,,
-Vincenzo Grifo,MID,SC Freiburg,10.17,771,64,,
-Florian Neuhaus,MID,Borussia Mönchengladbach,10.15,1438,131,,
-Kacper Potulski,DEF,1. FSV Mainz 05,10.13,1296,118,,yes
-Soufiane El-Faouzi,MID,FC Schalke 04,10.13,1525,117,,
-Edin Džeko,FOR,FC Schalke 04,10.10,546,50,,
-Marvin Schwäbe,GK,1. FC Köln,10.06,1893,158,,
-Fabio Silva,FOR,Borussia Dortmund,10.06,1459,112,yes,
-Martin Adeline,MID,Hamburger SV,10.05,1246,96,,
-Robert Andrich,MID,Bayer 04 Leverkusen,10.02,510,73,,
-Leo Sauer,FOR,VfB Stuttgart,9.97,244,35,,
-Benedict Hollerbach,FOR,1. FSV Mainz 05,9.94,536,54,,
-Adam Daghim,FOR,TSG Hoffenheim,9.92,2085,149,,
-Nahuel Noll,GK,SC Paderborn 07,9.88,1993,142,,
-Albert Grønbæk,MID,Hamburger SV,9.85,1925,148,,
-Marc Guiu,FOR,RB Leipzig,9.79,26,26,,
-Paul Nebel,MID,1. FSV Mainz 05,9.78,306,38,,
-Tom Krauß,MID,1. FC Köln,9.76,1714,132,,
-Eric Martel,DEF,1. FSV Mainz 05,9.75,879,80,,
-Olivier Deman,DEF,SV Werder Bremen,9.74,1321,110,,
-Grischa Prömel,MID,VfB Stuttgart,9.67,1491,107,,
-Keisuke Gotō,FOR,SC Freiburg,9.63,599,46,,
-Rihito Yamamoto,MID,SC Freiburg,9.51,42,14,,
-Kenan Karaman,FOR,FC Schalke 04,9.48,1414,118,,
-Tjark Scheller,DEF,SC Paderborn 07,9.45,2176,155,,
-Franck Honorat,MID,Borussia Mönchengladbach,9.43,1013,101,,
-Kevin Diks,DEF,Borussia Mönchengladbach,9.39,981,82,,
-Jae-Sung Lee,MID,1. FSV Mainz 05,9.38,1219,102,,
-Laurin Curda,DEF,SC Paderborn 07,9.38,1874,156,,yes
-Daniel Heuer Fernandes,GK,Hamburger SV,9.36,1398,108,,
-Nicolas Seiwald,MID,RB Leipzig,9.35,550,,,
-Oliver Baumann,GK,TSG Hoffenheim,9.29,1630,126,,
-Tiago Tomás,FOR,VfB Stuttgart,9.25,474,68,,
-Robin Fellhauer,DEF,FC Augsburg,9.25,1717,123,,
-Noel Futkeu,FOR,SV Elversberg,9.21,1026,93,,
-Lilian Brassier,DEF,Eintracht Frankfurt,9.14,1206,93,,
-Amos Pieper,DEF,SV Werder Bremen,9.11,1493,107,,
-Christian Kofane,FOR,Bayer 04 Leverkusen,9.06,772,86,,
-Kauã Prates,DEF,Borussia Dortmund,9.02,451,56,,
-Santiago Castaneda,MID,SC Paderborn 07,9.01,1937,138,,
-Janis Blaswich,GK,Bayer 04 Leverkusen,8.97,0,0,,
-Lucas Vázquez,DEF,Bayer 04 Leverkusen,8.97,125,25,,
-Noahkai Banks,DEF,FC Augsburg,8.96,506,127,,
-Niklas Beste,MID,SC Freiburg,8.87,1618,115,,
-Victor Boniface,FOR,Bayer 04 Leverkusen,8.85,106,53,,
-Albian Hajdari,DEF,TSG Hoffenheim,8.84,255,64,,
-Ramon Hendriks,DEF,VfB Stuttgart,8.84,1196,100,,
-Han-Noah Massengo,MID,FC Augsburg,8.81,1191,108,,
-Atakan Karazor,MID,VfB Stuttgart,8.76,919,102,,
-Martin Terrier,FOR,Bayer 04 Leverkusen,8.73,78,39,,
-Eren Dinkçi,FOR,SV Werder Bremen,8.72,1657,138,,
-Jonas Urbig,GK,FC Bayern München,8.71,936,117,,
-Dominik Kohr,MID,1. FSV Mainz 05,8.68,141,141,,
-Calvin Brackelmann,DEF,FC Augsburg,8.66,1310,131,,
-Nnamdi Collins,DEF,Eintracht Frankfurt,8.65,341,97,,
-Felix Keidel,MID,SV Elversberg,8.64,1987,142,,
-Mitchell Weiser,MID,SV Werder Bremen,8.63,709,89,,
-Robin Zentner,GK,1. FSV Mainz 05,8.63,1174,110,,
-Johan Bakayoko,FOR,RB Leipzig,8.61,1318,95,,
-Nodli Aacko,MID,Eintracht Frankfurt,8.56,1135,95,,
-Fabio Gruber,DEF,1. FSV Mainz 05,8.56,1338,134,,
-Alexander Prass,MID,TSG Hoffenheim,8.53,1157,129,,
-Mikey Moore,FOR,1. FC Köln,8.50,1599,123,,
-Arthur,DEF,SV Werder Bremen,8.46,1495,125,,
-Enzo Leopold,MID,Borussia Mönchengladbach,8.44,0,0,,
-András Schäfer,MID,1. FC Union Berlin,8.44,1505,108,,
-Luca Reggiani,DEF,Borussia Dortmund,8.44,32,32,,
-Raphael Obermair,MID,SC Paderborn 07,8.43,1676,129,,
-Youri Regeer,MID,SV Werder Bremen,8.42,1565,130,,
-Jobe Bellingham,MID,Borussia Dortmund,8.38,1737,124,yes,
-Hugo Bolin,MID,Borussia Mönchengladbach,8.38,1037,104,,
-Ayoube Ammaimouni-Echghouyab,MID,Eintracht Frankfurt,8.38,354,44,,
-Finn Jeltsch,DEF,VfB Stuttgart,8.37,1377,115,,
-Abdoul Koné,DEF,RB Leipzig,8.34,186,62,,
-Alexander Schlager,GK,SV Werder Bremen,8.33,0,0,,
-Borna Sosa,DEF,1. FC Köln,8.28,1403,128,,
-Philipp Treu,DEF,SC Freiburg,8.27,1501,115,,
-Hasan Kuruçay,DEF,FC Schalke 04,8.25,1670,119,,
-Alessio Castro-Montes,MID,1. FC Köln,8.22,563,70,,
-Maximilian Rohr,DEF,SV Elversberg,8.18,1775,127,,
-Mats Rots,DEF,TSG Hoffenheim,8.18,1036,86,,
-Luka Lochoshvili,DEF,1. FC Köln,8.09,1468,122,,
-Lasse Günther,DEF,SV Elversberg,8.08,1458,104,,
-Hee-Chan Hwang,FOR,FC Schalke 04,8.06,1070,89,,
-Mattes Hansen,MID,SC Paderborn 07,8.04,1897,146,,
-Sven Ulreich,GK,FC Bayern München,8.04,489,245,,
-Albert Sambi Lokonga,MID,Hamburger SV,8.03,650,72,,
-Stefan Bell,DEF,1. FSV Mainz 05,8.01,0,0,,
-Justin Lerma,MID,Borussia Dortmund,8.00,0,0,,
-Jens Castrop,MID,Borussia Mönchengladbach,7.99,960,87,,
-Jahmai Simpson-Pusey,DEF,1. FC Köln,7.92,1735,124,,
-Adil Aouchiche,MID,FC Schalke 04,7.91,1436,110,,
-Kō Itakura,DEF,Borussia Mönchengladbach,7.90,180,23,,
-Nicolas Kristof,GK,SV Elversberg,7.87,1551,111,,
-Robin Gosens,DEF,FC Schalke 04,7.82,1566,120,,
-Felix Agu,DEF,SV Werder Bremen,7.81,5,5,,
-Juma Bah,DEF,FC Augsburg,7.76,1118,140,,
-Luca Waldschmidt,FOR,1. FC Köln,7.75,103,17,,
-Felix Uduokhai,DEF,1. FC Union Berlin,7.71,404,67,,
-Younes Ebnoutalib,FOR,Eintracht Frankfurt,7.69,2003,167,,
-Michel Aebischer,MID,1. FC Union Berlin,7.69,1277,91,,
-Maurice Krattenmacher,MID,SV Elversberg,7.68,1666,139,,
-Jordy Makengo,DEF,SC Freiburg,7.66,1703,121,yes,
-Josha Vagnoman,DEF,VfB Stuttgart,7.65,986,141,,
-Jonas Hofmann,MID,Bayer 04 Leverkusen,7.64,314,39,,
-Bambasé Conté,MID,TSG Hoffenheim,7.64,1508,126,,
-Ezechiel Banzuzi,MID,RB Leipzig,7.64,1922,148,yes,
-Moussa Sylla,FOR,FC Schalke 04,7.54,720,83,,
-Dan-Axel Zagadou,DEF,VfB Stuttgart,7.54,127,64,,
-Bernardo,DEF,TSG Hoffenheim,7.54,372,62,,
-Francis Onyeka,MID,SV Elversberg,7.53,1694,121,,
-Kauã Santos,GK,Eintracht Frankfurt,7.46,43,22,,
-Satoshi Tanaka,MID,FC Schalke 04,7.45,940,86,,
-Chuki,MID,SV Werder Bremen,7.42,2435,203,,
-Kofi Amoako,DEF,Hamburger SV,7.41,139,28,,
-Philipp Mwene,DEF,1. FSV Mainz 05,7.38,2162,135,,
-Philipp Lienhart,DEF,SC Freiburg,7.38,1477,106,,
-Jens ter Horst,DEF,SC Paderborn 07,7.36,1553,139,,
-Lukas Kübler,DEF,SC Freiburg,7.36,673,56,,
-Stefano Marino,DEF,SC Paderborn 07,7.35,1645,138,,
-Marcel Sabitzer,MID,Borussia Dortmund,7.32,498,62,,
-Lucas Höler,FOR,SC Freiburg,7.29,674,56,,
-Maximilian Wöber,DEF,SV Werder Bremen,7.25,82,82,,
-Mert Kömür,MID,FC Augsburg,7.24,1051,88,,
-Zente Uno,MID,SC Freiburg,7.23,121,60,,
-Maxime Estève,DEF,SC Freiburg,7.22,0,0,,
-Max Finkgräfe,DEF,SC Freiburg,7.17,1221,112,,
-Carney Chukwuemeka,MID,Borussia Dortmund,7.16,1158,116,,
-Ransford-Yeboah Königsdörffer,FOR,Hamburger SV,7.16,1212,101,,
-Zeno van den Bosch,DEF,SC Freiburg,7.09,0,0,,
-Kevin Stöger,MID,Borussia Mönchengladbach,7.04,1028,103,,
-Moussa Ndiaye,DEF,SC Freiburg,7.04,0,0,,
-Joel Löbberg,MID,SC Freiburg,7.02,0,0,,
-Berkay Yılmaz,DEF,SC Freiburg,7.00,107,36,,
-Zakaria El Ouahdi,DEF,SC Freiburg,7.00,0,0,,
-Samuele Inácio,MID,Borussia Dortmund,7.00,27,27,,
-Sacha Boey,DEF,FC Bayern München,6.93,613,61,,
-Rani Khedira,MID,1. FC Union Berlin,6.92,1218,113,,
-Nicolas Kühn,MID,SC Freiburg,6.88,87,29,,
-Carl Klaus,GK,SC Freiburg,6.88,0,0,,
-Robin Hack,FOR,Borussia Mönchengladbach,6.85,698,64,,
-Sebastian Sebulonsen,DEF,1. FC Köln,6.82,1064,97,,
-Danny da Costa,DEF,1. FSV Mainz 05,6.80,1280,107,,
-Sander Tangvik,GK,SC Freiburg,6.76,0,0,,
-Adam Gomis,GK,SC Freiburg,6.75,0,0,,
-Shuto Machino,FOR,Borussia Mönchengladbach,6.74,1122,123,,
-Mathew Ryan,GK,SC Freiburg,6.73,0,0,,
-Tom Rothe,DEF,1. FC Union Berlin,6.73,1241,113,yes,
-Patrick Drewes,GK,Borussia Dortmund,6.72,0,0,,
-Yussuf Poulsen,FOR,Hamburger SV,6.70,720,90,,
-Marius Wolf,DEF,FC Augsburg,6.69,1257,105,,
-Kastriot Imeri,MID,SC Freiburg,6.68,0,0,,
-Felix Götze,DEF,SC Paderborn 07,6.67,1312,109,,
-Gabriel Vidović,MID,SC Freiburg,6.66,0,0,,
-Junior Adamu,FOR,SC Freiburg,6.63,1061,88,,
-Nils Katterbach,DEF,Hamburger SV,6.57,1107,123,,
-Josip Juranović,DEF,1. FC Union Berlin,6.46,120,30,,
-Gideon Mensah,DEF,SC Freiburg,6.44,0,0,,
-Paul Okon-Engstler,MID,SC Freiburg,6.42,0,0,,
-Rodrigo Ribeiro,FOR,FC Augsburg,6.40,0,0,,
-Justin Njinmah,FOR,SV Werder Bremen,6.40,568,114,,
-Marcel Hoffmeier,DEF,SC Paderborn 07,6.40,0,0,,
-Robin Hranáč,DEF,TSG Hoffenheim,6.40,369,53,,
-Linton Maina,MID,1. FC Köln,6.40,1367,98,,
-Łukasz Poręba,MID,SV Elversberg,6.38,1650,118,,
-Jordan Torunarigha,DEF,Hamburger SV,6.32,376,54,,
-Bruno Ogbus,DEF,SC Freiburg,6.29,0,0,,
-Alexander Schwolow,GK,1. FSV Mainz 05,6.26,625,125,,
-Markus Schubert,GK,SC Paderborn 07,6.26,0,0,,
-Ørjan Nyland,GK,SC Freiburg,6.20,0,0,,
-Montrell Culbreath,FOR,Bayer 04 Leverkusen,6.18,0,0,,
-Toren Moth,MID,SC Freiburg,6.18,0,0,,
-Marktian Ryhan,MID,SC Freiburg,6.15,0,0,,
-Alexander Meyer,GK,Borussia Dortmund,6.15,200,100,,
-Timo Becker,DEF,FC Schalke 04,6.14,1289,107,,
-Yakhyam Kone,DEF,SC Freiburg,6.09,0,0,,
-Bakery Jatta,FOR,Hamburger SV,6.08,1169,97,,
-Ellyes Skhiri,MID,Eintracht Frankfurt,5.98,372,124,,
-Cole Campbell,FOR,SV Elversberg,5.97,884,88,yes,
-Patson Daka,FOR,SC Freiburg,5.88,0,0,,
-Niklas Lamb,GK,SC Freiburg,5.85,0,0,,
-Immanuel Pherai,MID,Hamburger SV,5.82,0,0,,
-Kevin Müller,GK,FC Schalke 04,5.79,0,0,,
-David Herold,DEF,SC Freiburg,5.78,246,21,,
-Oliver Burke,FOR,1. FC Union Berlin,5.77,1323,110,,
-Ron-Robert Zieler,GK,1. FC Köln,5.77,0,0,,
-Mario Götze,MID,Eintracht Frankfurt,5.77,563,63,,
-Leopold Zingerle,GK,SC Paderborn 07,5.75,0,0,,
-Silas Ostrzinski,GK,Borussia Dortmund,5.73,0,0,,
-Luca Philipp,GK,SC Freiburg,5.68,0,0,,
-Cyriaque Irié,FOR,SC Freiburg,5.67,754,69,,
-Wormold Omari,DEF,Hamburger SV,5.66,983,98,,
-Maximilian Kinzig,DEF,SC Freiburg,5.66,0,0,,
-Cedric Itten,FOR,SC Freiburg,5.65,231,23,,
-Janik Haberer,MID,1. FC Union Berlin,5.65,1311,94,,
-Elias Baum,DEF,Eintracht Frankfurt,5.64,1076,83,,
-Marius Funk,GK,SC Freiburg,5.64,0,0,,
-Nedeljko Labrović,GK,FC Augsburg,5.64,0,0,,
-Yannik Keitel,MID,FC Augsburg,5.63,921,102,,
-Bara Sapoko Ndiaye,MID,FC Bayern München,5.62,103,34,,
-David Moller Wolfe,DEF,SC Freiburg,5.60,944,73,,
-Maximilian Neutgens,DEF,SC Freiburg,5.54,0,0,,
-Elias Lahti,GK,Hamburger SV,5.54,0,0,,
-Florian Müller,GK,SC Freiburg,5.53,0,0,,
-Lukas Petersson,GK,SC Freiburg,5.50,0,0,,
-Elias Erringer,DEF,SV Elversberg,5.49,0,0,,
-Benjamin Henrichs,DEF,RB Leipzig,5.49,1110,101,,
-Amil Siljević,MID,Eintracht Frankfurt,5.47,0,0,,
-Jens Grahl,GK,Eintracht Frankfurt,5.47,0,0,,
-Jeremiah Maluze,MID,Eintracht Frankfurt,5.46,0,0,,
-Jeffrey Gouweleeuw,DEF,FC Augsburg,5.42,323,46,,
-Bilal Nadir,MID,Hamburger SV,5.42,356,89,,
-Lukas Pinckert,DEF,SV Elversberg,5.41,1526,109,yes,
-Tim Boss,GK,SC Freiburg,5.40,0,0,,
-Tobias Sippel,GK,Borussia Mönchengladbach,5.40,0,0,,
-Koki Machida,DEF,TSG Hoffenheim,5.39,1246,104,,
-Jan Olschowsky,GK,Borussia Mönchengladbach,5.37,0,0,,
-Markus Kolke,GK,SV Werder Bremen,5.36,0,0,,
-Stefan Smarlakov,GK,SV Werder Bremen,5.36,0,0,,
-Lorenz Assignon,DEF,VfB Stuttgart,5.33,288,82,,
-Frank Lehmann,GK,SV Elversberg,5.33,0,0,,
-Jannik Huth,GK,SC Freiburg,5.33,0,0,,
-Timo Hübers,DEF,1. FC Köln,5.28,0,0,,
-Martin James,DEF,SC Freiburg,5.27,0,0,,
-Laurie Ulrich,DEF,SC Paderborn 07,5.26,0,0,,
-Johannes Siebking,MID,FC Schalke 04,5.24,0,0,,
-Florian Pruhs,MID,SC Paderborn 07,5.24,0,0,,
-Matthias Kölling,MID,1. FC Köln,5.22,0,0,,
-Woo-yeong Jeong,MID,1. FC Union Berlin,5.20,1018,73,,
-Steffen Tigges,FOR,SC Paderborn 07,5.18,1520,117,,
-Fernando Dickes,GK,SC Freiburg,5.17,0,0,,
-Lukas Klostermann,DEF,RB Leipzig,5.16,0,0,,
-Isak Johannesson,MID,1. FC Köln,5.12,1228,88,,
-Aljoscha Kemlein,MID,1. FC Union Berlin,5.10,277,23,,
-Fabian Bredlow,GK,VfB Stuttgart,5.07,413,83,,
-Daiki Hashioka,DEF,Borussia Mönchengladbach,5.04,238,40,,
-Oscar Højlund,MID,Eintracht Frankfurt,5.01,187,47,,
-Leonidas Stergiou,DEF,VfB Stuttgart,5.01,8,8,,
-Patrick Osterhage,MID,SC Freiburg,5.00,120,40,,
-Tom Zimmerschied,MID,SV Elversberg,4.98,368,74,,
-Keke Topp,FOR,SV Werder Bremen,4.91,0,0,,
-Livan Burcu,FOR,1. FC Union Berlin,4.91,758,69,,
-Otávio,DEF,Eintracht Frankfurt,4.90,-10,-10,,
-Silas Katompa Mvumpa,FOR,1. FSV Mainz 05,4.89,0,0,,
-Fabio Chiarodia,DEF,Borussia Mönchengladbach,4.86,812,81,,
-Oliver Batista Meier,MID,SC Paderborn 07,4.85,235,47,,
-Jan Thielmann,MID,1. FC Köln,4.85,380,42,,
-Reigan Heskey,MID,1. FC Köln,4.85,115,19,,
-Tomáš Kalas,DEF,FC Schalke 04,4.79,0,0,,
-Rayan Philippe,FOR,SC Paderborn 07,4.79,504,46,,
-Youngwoo Seol,DEF,FC Augsburg,4.79,348,32,,
-Lukas Ullrich,DEF,Borussia Mönchengladbach,4.76,791,99,,
-Junior Dina Ebimbe,MID,FC Schalke 04,4.72,740,74,,yes
-Mario Vušković,DEF,Hamburger SV,4.71,384,96,,
-Vitalie Becker,DEF,FC Schalke 04,4.71,873,79,,
-Silvan Widmer,DEF,1. FSV Mainz 05,4.69,364,36,,
-Ron Schallenberg,MID,FC Schalke 04,4.63,52,17,,
-David Santos Daiber,MID,FC Bayern München,4.62,0,0,,
-Tim Oermann,DEF,Bayer 04 Leverkusen,4.60,29,29,,
-Derrick Köhn,DEF,1. FC Union Berlin,4.59,449,56,,
-Alexander Røssing-Lelesiit,FOR,Hamburger SV,4.56,710,79,,
-Ameen Al-Dakhil,DEF,VfB Stuttgart,4.51,115,58,,
-Valentin Gendrey,DEF,TSG Hoffenheim,4.47,49,25,,
-Rav van den Berg,DEF,1. FC Köln,4.45,0,0,,
-Robert Skov,MID,1. FC Union Berlin,4.44,14,14,,
-Keita Kosugi,DEF,Eintracht Frankfurt,4.36,810,90,,
-Tom Baack,MID,SC Paderborn 07,4.32,877,80,,
-Stanley Nsoki,DEF,1. FC Union Berlin,4.31,0,0,,
-Joël Schmied,DEF,1. FC Köln,4.30,638,80,,
-Noah Darvich,MID,SV Elversberg,4.28,401,50,,
-David Mokwa,FOR,SV Elversberg,4.24,1077,77,,
-Marvin Friedrich,DEF,1. FC Union Berlin,4.23,693,116,,
-Tim Schnitzer,MID,FC Augsburg,4.16,382,76,,
-Niklas Stark,DEF,SV Werder Bremen,4.15,0,0,,
-Steve Mounié,FOR,FC Augsburg,4.12,0,0,,
-Toni Langsteiner,MID,RB Leipzig,4.07,0,0,,
-Jessic Ngankam,FOR,Eintracht Frankfurt,4.04,0,0,,
-Luis Stapelmann,DEF,1. FC Köln,4.00,0,0,,
-Ruben Müller,MID,SC Paderborn 07,3.96,419,70,,
-Stefan Drljača,GK,VfB Stuttgart,3.94,0,0,,
-Justin Diehl,FOR,VfB Stuttgart,3.92,0,0,,
-Zaid Tchibara,FOR,FC Schalke 04,3.92,0,0,,
-Julien Friedrich,FOR,1. FC Union Berlin,3.92,0,0,,
-Max Moerstedt,FOR,TSG Hoffenheim,3.87,288,41,,
-Deniz Zeitler,FOR,SC Paderborn 07,3.87,741,124,,
-Tim Skarke,MID,1. FC Union Berlin,3.86,713,55,,
-Dejan Ljubičić,MID,FC Schalke 04,3.82,774,77,,
-Amara Condé,MID,SV Elversberg,3.79,131,22,,
-Tristan Zobel,DEF,SC Paderborn 07,3.76,0,0,,
-Yanık Spalt,MID,VfB Stuttgart,3.76,230,115,,
-Adrian Gantenbein,DEF,FC Schalke 04,3.73,316,63,,
-Jonah Sticker,DEF,SC Paderborn 07,3.72,345,43,,
-Raif Adam,MID,SV Elversberg,3.72,185,21,,
-Christian Günter,DEF,SC Freiburg,3.67,27,27,,
-Anthony Jung,DEF,SC Freiburg,3.63,0,0,,
-Jannis Bärtl,GK,FC Bayern München,3.60,0,0,,
-Mathieu Nguefack,MID,Borussia Mönchengladbach,3.56,200,29,,
-Clemens Lippmann,DEF,SC Paderborn 07,3.56,115,23,,
-Tiago Poller,MID,TSG Hoffenheim,3.50,0,0,,
-Tim Binder,FOR,FC Bayern München,3.49,86,43,,
-Tim Breithaupt,MID,FC Augsburg,3.47,0,0,,
-Mick Schmetgens,DEF,SV Werder Bremen,3.46,763,64,,
-Jan Gyamerah,DEF,SV Elversberg,3.44,738,92,,
-Faik Sakar,MID,FC Augsburg,3.42,0,0,,
-Benno Kaltefleiter,MID,RB Leipzig,3.42,0,0,,
-Duje Šliśković,MID,1. FC Union Berlin,3.42,0,0,,
-Viggo Gebel,MID,RB Leipzig,3.42,0,0,,
-Samba Konaté,FOR,RB Leipzig,3.40,39,20,,
-Dustin Buck,FOR,Bayer 04 Leverkusen,3.36,0,0,,
-Luca Sirch,DEF,SV Elversberg,3.33,956,74,,
-Loris Music,MID,FC Augsburg,3.32,21,21,,
-David Podar-Stiube,GK,FC Bayern München,3.32,0,0,,
-Marvin Pieringer,FOR,SC Paderborn 07,3.31,899,75,,
-Mussa Kaba,MID,Borussia Dortmund,3.30,0,0,,
-Edion Gashi,DEF,FC Schalke 04,3.30,0,0,,
-Gabriel Minutillo,MID,Bayer 04 Leverkusen,3.30,0,0,,
-Kenan Doganay,MID,Bayer 04 Leverkusen,3.30,0,0,,
-Christopher Trimmel,DEF,1. FC Union Berlin,3.29,148,19,,
-Noah Codjo-Evora,FOR,FC Bayern München,3.25,285,57,,
-Nyamekye Awortwie-Grant,DEF,SC Paderborn 07,3.25,0,0,,
-Florian Le Joncour,DEF,SV Elversberg,3.24,124,62,,
-Erblin Osmani,MID,FC Bayern München,3.23,0,0,,
-Otto Stange,FOR,Hamburger SV,3.22,368,33,,
-Jannes von Diczelski,FOR,Hamburger SV,3.21,12,12,,
-Max Grüger,MID,FC Schalke 04,3.20,0,0,,
-Kenny Quetant,FOR,SV Werder Bremen,3.11,0,0,,
-Rouven Tarnutzer,MID,SC Freiburg,3.05,0,0,,
-Florent Muslija,MID,SC Freiburg,3.05,0,0,,
-Dominik Nothnagel,DEF,VfB Stuttgart,3.03,0,0,,
-Klaus Gjasula,MID,TSG Hoffenheim,3.03,0,0,,
-Lion Schweers,DEF,Borussia Mönchengladbach,3.03,0,0,,
-Louis Lemke,DEF,Hamburger SV,2.43,316,45,yes,
-Tom Wisbereit,GK,FC Augsburg,1.00,0,0,yes,
+name,pos,club,price_m,overall_pts,avg_pts,owned,unavailable,last5_oldest_first
+Michael Olise,MID,FC Bayern München,38.66,3699,308,,,started out started out started
+Harry Kane,FOR,FC Bayern München,36.02,1831,183,,yes,started out out out out
+Luis Díaz,FOR,FC Bayern München,27.63,1844,184,,,out sub sub started started
+Joshua Kimmich,MID,FC Bayern München,24.11,1975,198,,,started started out out out
+Nico Schlotterbeck,DEF,Borussia Dortmund,23.15,2225,185,,,started started started started started
+Aleix García,MID,Bayer 04 Leverkusen,22.76,2912,208,,,started started started started started
+Jamal Musiala,MID,FC Bayern München,22.19,573,143,,yes,sub out out out out
+Patrik Schick,FOR,Bayer 04 Leverkusen,21.31,3025,233,,,started started sub out started
+Dayot Upamecano,DEF,FC Bayern München,20.42,2796,233,,,started out out started started
+Christoph Baumgartner,MID,RB Leipzig,19.39,1186,148,,,started sub sub started started
+Maximilian Mittelstädt,DEF,VfB Stuttgart,19.30,2550,213,,,started started out sub started
+Ibrahim Maza,MID,Bayer 04 Leverkusen,19.15,2835,218,yes,,out started started started started
+David Raum,DEF,RB Leipzig,18.80,2187,182,,,started started out started started
+Serhou Guirassy,FOR,Borussia Dortmund,18.78,2033,169,,,out started started started started
+Edmond Tapsoba,DEF,Bayer 04 Leverkusen,18.64,1943,139,,,started started started started started
+Niclas Füllkrug,FOR,SV Werder Bremen,18.24,3139,224,,,started started started started started
+Deniz Undav,FOR,VfB Stuttgart,18.23,1148,88,,,started started sub out sub
+Antonio Nusa,FOR,RB Leipzig,18.20,2971,212,,,started started sub started started
+Igor Matanović,FOR,SC Freiburg,18.09,2906,208,yes,,started started started started sub
+Christopher Nkunku,FOR,RB Leipzig,18.06,2065,172,,,sub started started sub started
+Miguel Gutiérrez,DEF,Bayer 04 Leverkusen,17.72,2334,167,,,started started started started started
+Aleksandar Pavlović,MID,FC Bayern München,17.65,2455,205,,,started started started started out
+Nadiem Amiri,MID,1. FSV Mainz 05,17.46,1748,125,,,started started started started started
+Ismael Saibari,MID,FC Bayern München,17.14,1114,139,,yes,out out out out out
+Tom Bischof,MID,FC Bayern München,16.96,1867,144,,,sub started started started started
+Felix Nmecha,MID,Borussia Dortmund,16.80,2825,217,,,started started started started out
+Willi Orbán,DEF,RB Leipzig,16.80,2390,171,,,started started started started started
+Jens Stage,MID,SV Werder Bremen,16.78,0,0,,yes,out out out out out
+Waldemar Anton,DEF,Borussia Dortmund,16.69,1879,145,,yes,sub started out started started
+Jonathan Tah,DEF,FC Bayern München,16.52,1516,152,,,started started started started out
+Alphonso Davies,DEF,FC Bayern München,16.32,1524,152,,,out out out sub started
+Can Uzun,MID,Eintracht Frankfurt,16.17,2046,186,,,out out started started started
+Nathaniel Brown,DEF,FC Bayern München,16.01,2166,155,,,started sub started started started
+Minjae Kim,DEF,FC Bayern München,16.01,1271,141,,,sub started started out started
+Lennart Karl,MID,FC Bayern München,15.95,1519,117,,,started started started started started
+Serge Gnabry,FOR,FC Bayern München,15.88,491,70,,,out out out sub started
+Angelo Stiller,MID,VfB Stuttgart,15.75,1458,133,,yes,out sub started started started
+Ramy Bensebaini,DEF,Borussia Dortmund,15.70,674,84,,,started sub started sub out
+Chris Führich,MID,VfB Stuttgart,15.69,2077,160,,,started sub started started started
+Konrad Laimer,MID,FC Bayern München,15.68,1216,152,,yes,started sub out out out
+Fabian Rieder,MID,FC Augsburg,15.64,2892,207,yes,,started started started started started
+Saïd El Mala,MID,1. FC Köln,15.32,2487,191,,,started started started started started
+Josip Stanišić,DEF,FC Bayern München,15.10,1705,131,,,started started started started started
+Wouter Burger,MID,TSG Hoffenheim,14.93,1322,132,,,started out out sub out
+Konstantinos Karetsas,MID,Borussia Dortmund,14.87,966,97,,,started started out out sub
+Jonathan Burkardt,FOR,Eintracht Frankfurt,14.83,2095,150,,,started started started started started
+Vladimír Coufal,DEF,TSG Hoffenheim,14.82,1894,146,,,started started started started started
+Brajan Gruda,MID,RB Leipzig,14.62,2147,179,,,started started sub started started
+Rômulo,FOR,RB Leipzig,14.56,1686,141,,,started started started started sub
+Assan Ouédraogo,MID,RB Leipzig,14.52,94,94,,,out out out out out
+Joey Veerman,MID,Borussia Dortmund,14.40,1662,128,,,sub started started started started
+Alexis Claude-Maurice,MID,FC Augsburg,14.37,1227,123,,,started started started sub started
+Raphael Onyedika,MID,Eintracht Frankfurt,14.12,1769,126,,yes,started started started started started
+Bilal El Khannouss,MID,VfB Stuttgart,14.02,2108,151,,,sub sub started started started
+Castello Lukeba,DEF,RB Leipzig,13.98,1342,149,,,started out sub out started
+Kaishu Sano,MID,1. FSV Mainz 05,13.98,1879,145,,,started started started started out
+Michael Gregoritsch,FOR,FC Augsburg,13.97,2103,162,,,started started sub sub started
+Phillip Tietz,FOR,1. FSV Mainz 05,13.93,2678,191,,,started sub started started started
+Jarell Quansah,DEF,Bayer 04 Leverkusen,13.89,2002,143,,,started started started started started
+Ritsu Dōan,MID,Eintracht Frankfurt,13.80,1344,112,,,started started out sub started
+Moussa Diaby,FOR,Bayer 04 Leverkusen,13.75,1241,113,,,sub sub started started started
+Jamie Leweling,FOR,VfB Stuttgart,13.65,1199,86,,,started started started sub sub
+Ozan Kabak,DEF,TSG Hoffenheim,13.61,1379,138,,,started out out out out
+Neil El Aynaoui,MID,RB Leipzig,13.56,1724,133,,,started started sub started started
+Ridle Baku,MID,RB Leipzig,13.48,1607,161,,,started sub out started out
+Fisnik Asllani,FOR,TSG Hoffenheim,13.40,1712,143,,,started sub started started started
+Afonso Moreira,FOR,Bayer 04 Leverkusen,13.40,2301,164,,,started started started started started
+Gregor Kobel,GK,Borussia Dortmund,13.36,1973,164,,,started started started out out
+Hiroki Ito,DEF,FC Bayern München,13.29,83,17,,,out out sub started sub
+Andrej Ilić,FOR,1. FC Union Berlin,13.22,646,108,,,started started started started started
+Jeff Chabot,DEF,VfB Stuttgart,13.21,1553,141,,,started started out out out
+Maarten Vandevoordt,GK,RB Leipzig,13.17,2149,179,,,started started out started started
+Moritz Nicolas,GK,Borussia Mönchengladbach,13.08,752,107,,,out out out out out
+Facundo Medina,DEF,Bayer 04 Leverkusen,13.04,1539,140,,,out started out out started
+Maximilian Eggestein,MID,SC Freiburg,12.88,2119,151,yes,,started started started started started
+Farès Chaïbi,MID,Eintracht Frankfurt,12.84,1915,160,,,started started started started started
+Lukas Petkov,MID,SV Elversberg,12.57,2665,190,yes,,started started started started started
+Dennis Seimen,GK,VfB Stuttgart,12.41,1397,155,,,started started started out started
+Robin Koch,DEF,Eintracht Frankfurt,12.20,1417,118,,,started started started out out
+Guéla Doué,DEF,Bayer 04 Leverkusen,12.12,180,36,,,out sub sub sub sub
+Rocco Reitz,MID,RB Leipzig,12.06,1048,105,,,sub sub started sub sub
+Maximilian Beier,FOR,Borussia Dortmund,12.05,1781,127,,,started started started started started
+Frederik Rønnow,GK,1. FC Union Berlin,12.00,2277,175,,,started started started started started
+Wael Mohya,MID,Borussia Mönchengladbach,11.98,2109,151,,,started started started started started
+Giannis Konstantelias,MID,Borussia Dortmund,11.93,224,224,,yes,out out out out out
+Anthony Caci,DEF,1. FSV Mainz 05,11.93,1939,149,,,started started started started out
+Ragnar Ache,FOR,1. FC Köln,11.90,860,108,,,out sub sub sub started
+Ezequiel Fernández,MID,Bayer 04 Leverkusen,11.86,2145,153,,,started started sub started started
+Ermedin Demirović,FOR,VfB Stuttgart,11.83,1411,101,,,started started started sub started
+Julian Ryerson,DEF,Borussia Dortmund,11.71,1160,97,,yes,started sub out started started
+Thijs Dallinga,FOR,1. FC Köln,11.62,388,129,,yes,out out out out out
+Fábio Vieira,MID,Hamburger SV,11.57,924,84,,,sub sub started started sub
+Leon Avdullahu,MID,TSG Hoffenheim,11.56,1830,131,,,started started started started started
+Loïc Badé,DEF,Bayer 04 Leverkusen,11.55,691,99,,,started out started started out
+Ludovit Reis,MID,SV Werder Bremen,11.52,2178,156,,,started started started started started
+Anton Kade,MID,FC Augsburg,11.49,1766,161,,,started started started started started
+Hennes Behrens,MID,FC Augsburg,11.39,1809,129,,,started started started started started
+Noah Atubolu,GK,Eintracht Frankfurt,11.36,1853,143,,,started started started started out
+Kennet Eichhorn,MID,Bayer 04 Leverkusen,11.36,0,0,,,out out out out out
+Matthias Ginter,DEF,SC Freiburg,11.33,1911,137,,,started started started started started
+Stefan Posch,DEF,1. FSV Mainz 05,11.27,1725,144,,,started started started started started
+Nikolas Nartey,MID,VfB Stuttgart,11.20,441,63,,,sub started sub started out
+Nathan De Cat,MID,TSG Hoffenheim,11.16,33,17,,yes,out out out out out
+Daniel Batz,GK,Borussia Mönchengladbach,11.08,986,141,,,started started started started started
+Sebastiaan Bornauw,DEF,Hamburger SV,11.07,1255,114,,,started started started started started
+Eliesse Ben Seghir,FOR,Bayer 04 Leverkusen,11.05,0,0,,,out out out out out
+Karl Hein,GK,SV Werder Bremen,11.05,2154,154,,,started started started started started
+Marco Friedl,DEF,SV Werder Bremen,11.00,1588,122,,,started started started started out
+Arijon Ibrahimović,MID,FC Augsburg,11.00,1152,128,,,sub sub out out out
+Ethan Nwaneri,MID,Borussia Dortmund,10.95,690,69,,,sub sub sub out out
+Daniel Svensson,DEF,Borussia Dortmund,10.91,1580,132,,,started started out out sub
+Chrislain Matsima,DEF,FC Augsburg,10.85,1264,126,,,out out out started out
+Malik Tillman,MID,Bayer 04 Leverkusen,10.83,1149,88,,,started sub started sub sub
+Mark Flekken,GK,Bayer 04 Leverkusen,10.78,1819,130,,,started started started started started
+Joe Scally,DEF,Borussia Mönchengladbach,10.77,1885,135,,,started started started started started
+Andrej Kramarić,MID,TSG Hoffenheim,10.76,684,49,,,started started started sub sub
+Tim Kleindienst,FOR,Borussia Mönchengladbach,10.75,539,77,,,out sub sub sub started
+Mio Backhaus,GK,SC Freiburg,10.74,1861,133,,,started started started started started
+Oskar Wójcik,DEF,SV Werder Bremen,10.74,401,57,,,sub out out sub started
+Tim Lemperle,FOR,TSG Hoffenheim,10.73,1066,89,,,started started sub sub sub
+Yannik Engelhardt,MID,SC Freiburg,10.68,1783,137,,,started started started started started
+Nicolás Capaldo,MID,Hamburger SV,10.68,1530,153,,,started out sub started started
+Joane Gadou,DEF,Borussia Dortmund,10.67,1782,127,,,started started started started started
+Philipp Sander,MID,Borussia Mönchengladbach,10.64,1515,117,,,started started started started out
+Marius Bülter,FOR,1. FC Köln,10.62,1441,111,,,sub started started out sub
+Nicolai Remberg,MID,Hamburger SV,10.62,381,76,,yes,out out out out out
+Adam Hložek,FOR,TSG Hoffenheim,10.59,2006,143,,,sub sub started started started
+Patrick Wimmer,MID,TSG Hoffenheim,10.59,708,89,,,out started started sub started
+Derry Scherhant,FOR,SC Freiburg,10.57,1495,136,,,started started out out out
+Emmanuel Latte Lath,FOR,1. FC Union Berlin,10.57,529,59,,,out out started started started
+Dženan Pejčinović,FOR,VfB Stuttgart,10.52,812,62,,,sub sub sub started sub
+Manuel Neuer,GK,FC Bayern München,10.46,597,119,,,out out out out out
+Ansgar Knauff,FOR,Eintracht Frankfurt,10.46,1541,140,,,started started started started started
+Loris Karius,GK,FC Schalke 04,10.45,2025,145,yes,,started started started started started
+Sheraldo Becker,FOR,1. FSV Mainz 05,10.45,1602,114,,,started started sub sub started
+Nathan Tella,FOR,Bayer 04 Leverkusen,10.44,755,94,,,started started sub sub sub
+Cajetan Lenz,MID,TSG Hoffenheim,10.32,20,7,,,out sub sub out out
+Luca Jaquez,DEF,VfB Stuttgart,10.26,672,112,,,out started started sub started
+Miro Muheim,DEF,Hamburger SV,10.24,1091,182,,,started out out out out
+Leopold Querfeld,DEF,1. FC Union Berlin,10.24,1082,135,,,out started started started started
+Yuito Suzuki,MID,SC Freiburg,10.24,2137,164,,,sub started started started started
+Senne Lynen,MID,SV Werder Bremen,10.24,334,48,,,out sub sub sub started
+Finn Dahmen,GK,FC Augsburg,10.22,1934,138,,,started started started started started
+Marco Grüll,FOR,SV Werder Bremen,10.18,2035,170,,,out out sub started started
+Emre Can,DEF,Borussia Dortmund,10.17,0,0,,yes,out out out out out
+Vincenzo Grifo,MID,SC Freiburg,10.17,771,64,,,sub out started sub started
+Florian Neuhaus,MID,Borussia Mönchengladbach,10.15,1438,131,,,started started started started started
+Kacper Potulski,DEF,1. FSV Mainz 05,10.13,1296,118,,yes,started started out out out
+Soufiane El-Faouzi,MID,FC Schalke 04,10.13,1525,117,,,started started started started started
+Edin Džeko,FOR,FC Schalke 04,10.10,546,50,,,sub started sub sub out
+Marvin Schwäbe,GK,1. FC Köln,10.06,1893,158,,,started started started out out
+Fabio Silva,FOR,Borussia Dortmund,10.06,1459,112,yes,,started sub started started started
+Martin Adeline,MID,Hamburger SV,10.05,1246,96,,,started started started started started
+Robert Andrich,MID,Bayer 04 Leverkusen,10.02,510,73,,,sub out out out out
+Leo Sauer,FOR,VfB Stuttgart,9.97,244,35,,,out out sub out out
+Benedict Hollerbach,FOR,1. FSV Mainz 05,9.94,536,54,,,sub sub sub sub sub
+Adam Daghim,FOR,TSG Hoffenheim,9.92,2085,149,,,sub started started started started
+Nahuel Noll,GK,SC Paderborn 07,9.88,1993,142,,,started started started started started
+Albert Grønbæk,MID,Hamburger SV,9.85,1925,148,,,started started started started started
+Marc Guiu,FOR,RB Leipzig,9.79,26,26,,,out out out out out
+Paul Nebel,MID,1. FSV Mainz 05,9.78,306,38,,,started sub out sub sub
+Tom Krauß,MID,1. FC Köln,9.76,1714,122,,,started started sub started started
+Eric Martel,DEF,1. FSV Mainz 05,9.75,879,80,,,sub started started started started
+Olivier Deman,DEF,SV Werder Bremen,9.74,1321,110,,,started started started out out
+Grischa Prömel,MID,VfB Stuttgart,9.67,1491,107,,,started started started sub sub
+Keisuke Gotō,FOR,SC Freiburg,9.63,599,46,,,sub sub sub sub sub
+Rihito Yamamoto,MID,SC Freiburg,9.51,42,14,,,out out sub sub out
+Kenan Karaman,FOR,FC Schalke 04,9.48,1414,118,,,started started started started started
+Tjark Scheller,DEF,SC Paderborn 07,9.45,2176,155,,,started started started started started
+Franck Honorat,MID,Borussia Mönchengladbach,9.43,1013,101,,,sub started started started started
+Kevin Diks,DEF,Borussia Mönchengladbach,9.39,981,82,,,started started started started started
+Jae-Sung Lee,MID,1. FSV Mainz 05,9.38,1219,102,,,out sub sub sub started
+Laurin Curda,DEF,SC Paderborn 07,9.38,1874,156,,yes,started started started out out
+Daniel Heuer Fernandes,GK,Hamburger SV,9.36,1398,108,,,started started started started out
+Nicolas Seiwald,MID,RB Leipzig,9.35,550,55,,,sub sub started out out
+Oliver Baumann,GK,TSG Hoffenheim,9.29,1630,116,,,started started started started started
+Tiago Tomás,FOR,VfB Stuttgart,9.25,474,68,,,sub sub sub started started
+Robin Fellhauer,MID,FC Augsburg,9.25,1717,123,,,started started started started sub
+Noel Futkeu,FOR,SV Elversberg,9.21,1026,93,,,sub out started started started
+Lilian Brassier,DEF,Eintracht Frankfurt,9.14,1204,93,,,started started started started started
+Amos Pieper,DEF,SV Werder Bremen,9.11,1493,107,,,started started started started started
+Christian Kofane,FOR,Bayer 04 Leverkusen,9.06,772,86,,,sub sub started started sub
+Kauã Prates,DEF,Borussia Dortmund,9.02,45,23,,,out out sub out out
+Santiago Castañeda,MID,SC Paderborn 07,9.01,1937,138,,,started started started started started
+Janis Blaswich,GK,Bayer 04 Leverkusen,8.97,0,0,,,out out out out out
+Lucas Vázquez,DEF,Bayer 04 Leverkusen,8.97,125,25,,,out out out out out
+Noahkai Banks,DEF,FC Augsburg,8.96,506,127,,,out out out out out
+Niklas Beste,MID,SC Freiburg,8.87,1618,124,,,started started out started started
+Victor Boniface,FOR,Bayer 04 Leverkusen,8.85,106,53,,,out out out out out
+Albian Hajdari,DEF,TSG Hoffenheim,8.84,255,64,,yes,out out out out out
+Ramon Hendriks,DEF,VfB Stuttgart,8.84,1196,109,,,started started started out out
+Han-Noah Massengo,MID,FC Augsburg,8.81,1191,108,,,out out out sub started
+Atakan Karazor,MID,VfB Stuttgart,8.76,915,102,,,out started started started started
+Martin Terrier,FOR,Bayer 04 Leverkusen,8.73,78,39,,,out out out out out
+Eren Dinkçi,MID,SV Werder Bremen,8.72,1657,118,,,started started started started started
+Jonas Urbig,GK,FC Bayern München,8.71,936,117,,,started started out out started
+Dominik Kohr,DEF,1. FSV Mainz 05,8.68,141,141,,,out out out out out
+Calvin Brackelmann,DEF,FC Augsburg,8.66,1522,138,,,out started started started started
+Nnamdi Collins,DEF,Eintracht Frankfurt,8.65,341,57,,,sub out out out out
+Felix Keidel,DEF,SV Elversberg,8.64,1987,142,,,started started started started started
+Mitchell Weiser,DEF,SV Werder Bremen,8.63,709,89,,,out sub started out out
+Robin Zentner,GK,1. FSV Mainz 05,8.63,1174,130,,,started started started started started
+Johan Bakayoko,FOR,RB Leipzig,8.61,135,45,,,out out out out out
+Noëll Aséko,MID,Eintracht Frankfurt,8.56,1135,95,,,started sub sub started started
+Fabio Gruber,DEF,1. FSV Mainz 05,8.56,1338,134,,,out started started started started
+Alexander Prass,MID,TSG Hoffenheim,8.53,1157,129,,,started started started started sub
+Mikey Moore,FOR,1. FC Köln,8.50,1599,123,,,started started started started started
+Arthur,DEF,SV Werder Bremen,8.46,1495,125,,,started started out started started
+Enzo Leopold,MID,Borussia Mönchengladbach,8.44,0,0,,yes,out out out out out
+András Schäfer,MID,1. FC Union Berlin,8.44,1505,108,,,started started started started sub
+Luca Reggiani,DEF,Borussia Dortmund,8.44,32,32,,yes,out out out out out
+Raphael Obermair,MID,SC Paderborn 07,8.43,1676,129,,,started started out sub started
+Youri Regeer,MID,SV Werder Bremen,8.42,1565,130,,,started started started started out
+Jobe Bellingham,MID,Borussia Dortmund,8.38,1737,124,yes,,started started started started started
+Hugo Bolin,MID,Borussia Mönchengladbach,8.38,1037,104,,,out out sub sub sub
+Ayoube Amaimouni-Echghouyab,FOR,Eintracht Frankfurt,8.38,354,44,,,out sub sub out sub
+Finn Jeltsch,DEF,VfB Stuttgart,8.37,1377,115,,,started out out started started
+Abdoul Koné,DEF,RB Leipzig,8.34,186,62,,,out out out started out
+Alexander Schlager,GK,SV Werder Bremen,8.33,0,0,,,out out out out out
+Borna Sosa,DEF,1. FC Köln,8.28,1403,128,,,started started started started started
+Philipp Treu,DEF,SC Freiburg,8.27,1501,115,,,started started started started started
+Hasan Kuruçay,DEF,FC Schalke 04,8.25,1670,119,,,started started started started started
+Alessio Castro-Montes,MID,1. FC Köln,8.22,563,70,,,sub out out out out
+Maximilian Rohr,DEF,SV Elversberg,8.18,1775,127,,,started started started started started
+Mats Rots,DEF,TSG Hoffenheim,8.18,1036,86,,,sub started out started started
+Luka Lochoshvili,DEF,1. FC Köln,8.09,1468,122,,,started sub started started started
+Lasse Günther,DEF,SV Elversberg,8.08,1458,104,,,started started started started started
+Hee Chan Hwang,FOR,FC Schalke 04,8.06,1070,89,,,started sub sub started started
+Mattes Hansen,MID,SC Paderborn 07,8.04,1897,146,,,started started started started out
+Sven Ulreich,GK,FC Bayern München,8.04,489,245,,,out out started started out
+Albert Sambi Lokonga,MID,Hamburger SV,8.03,650,72,,,out out out sub sub
+Stefan Bell,DEF,1. FSV Mainz 05,8.01,0,0,,,out out out out out
+Justin Lerma,MID,Borussia Dortmund,8.00,0,0,,,out out out out out
+Jens Castrop,MID,Borussia Mönchengladbach,7.99,560,80,,,started started started started started
+Jahmai Simpson-Pusey,DEF,1. FC Köln,7.92,1735,124,,,started started started started started
+Adil Aouchiche,MID,FC Schalke 04,7.91,1436,110,,,started started started out sub
+Kō Itakura,DEF,Borussia Mönchengladbach,7.90,180,23,,,out sub out out started
+Nicolas Kristof,GK,SV Elversberg,7.87,1551,111,,,started started started started started
+Robin Gosens,DEF,FC Schalke 04,7.82,1094,99,,,out sub started started out
+Felix Agu,DEF,SV Werder Bremen,7.81,5,5,,,out out out out sub
+Juma Bah,DEF,FC Augsburg,7.76,1118,140,,,started started started started started
+Luca Waldschmidt,FOR,1. FC Köln,7.75,103,17,,,out out sub out out
+Felix Uduokhai,DEF,1. FC Union Berlin,7.71,404,67,,,out out out out out
+Younes Ebnoutalib,FOR,Eintracht Frankfurt,7.69,2051,147,,,started started started started sub
+Michel Aebischer,MID,1. FC Union Berlin,7.69,1277,91,,,started started started started started
+Maurice Krattenmacher,MID,SV Elversberg,7.68,1666,119,,,sub started sub sub sub
+Jordy Makengo,DEF,SC Freiburg,7.66,1705,155,yes,,started out started out out
+Josha Vagnoman,DEF,VfB Stuttgart,7.65,986,141,,,sub out out out out
+Jonas Hofmann,MID,Bayer 04 Leverkusen,7.64,314,39,,,sub out sub out out
+Bambasé Conté,MID,TSG Hoffenheim,7.64,1508,126,,,sub started sub started started
+Ezechiel Banzuzi,MID,RB Leipzig,7.64,1922,148,yes,,started started out started started
+Moussa Sylla,FOR,FC Schalke 04,7.54,730,81,,,sub sub started started started
+Dan-Axel Zagadou,DEF,VfB Stuttgart,7.54,127,64,,,out out out started sub
+Bernardo,DEF,TSG Hoffenheim,7.54,372,62,,,started sub started out out
+Francis Onyeka,MID,SV Elversberg,7.53,1594,133,,,started started started started started
+Kauã Santos,GK,Eintracht Frankfurt,7.46,43,22,,,out out out out started
+Satoshi Tanaka,MID,FC Schalke 04,7.45,949,86,,,sub sub out out started
+Chuki,MID,SV Werder Bremen,7.42,1435,103,,,started started started started sub
+Kofi Amoako,MID,Hamburger SV,7.41,139,28,,,sub out out out out
+Phillipp Mwene,DEF,1. FSV Mainz 05,7.38,1162,97,,,started out sub sub started
+Philipp Lienhart,DEF,SC Freiburg,7.38,1477,106,,,started started started started started
+Jano ter Horst,DEF,SC Paderborn 07,7.36,1553,119,,,started started out started started
+Lukas Kübler,DEF,SC Freiburg,7.36,673,56,,,out started sub started started
+Stefano Marino,FOR,SC Paderborn 07,7.35,1645,118,,yes,started started started started started
+Marcel Sabitzer,MID,Borussia Dortmund,7.32,496,50,,,sub out sub out out
+Lucas Höler,FOR,SC Freiburg,7.29,607,47,,,started sub sub started started
+Maximilian Wöber,DEF,FC Schalke 04,7.25,370,62,,,out out out out out
+Mert Kömür,MID,FC Augsburg,7.24,737,57,,,sub out sub started sub
+Zento Uno,MID,Borussia Mönchengladbach,7.21,852,85,,,started started started started started
+Maxime Estève,DEF,RB Leipzig,7.21,694,87,,,out started started out sub
+Max Finkgräfe,DEF,RB Leipzig,7.17,275,69,,,out out started out out
+Carney Chukwuemeka,MID,Borussia Dortmund,7.17,560,70,,,out sub sub sub started
+Ransford-Yeboah Königsdörffer,FOR,1. FSV Mainz 05,7.16,1025,73,,,sub started started started sub
+Zeno van den Bosch,DEF,1. FC Union Berlin,7.09,744,62,,,started out started sub started
+Berkay Yilmaz,DEF,SC Freiburg,7.08,36,18,,,out out sub out out
+Kevin Stöger,MID,Borussia Mönchengladbach,7.05,155,52,,,out out out out out
+Moussa Ndiaye,DEF,SV Werder Bremen,7.04,0,0,,,out out out out out
+Isac Lidberg,FOR,Borussia Mönchengladbach,7.02,656,60,,,sub out sub out sub
+Zakaria El Ouahdi,DEF,Hamburger SV,7.00,1216,101,,,started started started started started
+Samuele Inácio,FOR,Borussia Dortmund,7.00,-91,-46,,yes,out out out out out
+Sacha Boey,DEF,FC Bayern München,6.93,412,103,,,out started started sub out
+Rani Khedira,MID,1. FC Union Berlin,6.91,613,61,,,started out out out out
+Nicolas Kühn,MID,Borussia Mönchengladbach,6.88,87,29,,,sub out out out out
+Carl Klaus,GK,1. FC Union Berlin,6.88,0,0,,,out out out out out
+Robin Hack,MID,Borussia Mönchengladbach,6.85,680,62,,,started out out out sub
+Sebastian Sebulonsen,DEF,1. FC Köln,6.82,1213,110,,,started started started started started
+Danny da Costa,DEF,1. FSV Mainz 05,6.80,1239,89,,,started sub started started started
+Sander Tangvik,GK,Hamburger SV,6.76,185,185,,,out out out out started
+Tidiam Gomis,FOR,RB Leipzig,6.75,1649,118,,,sub sub started sub sub
+Shuto Machino,FOR,Borussia Mönchengladbach,6.75,915,83,,,started started started started out
+Tom Rothe,DEF,1. FC Union Berlin,6.73,1241,113,yes,,out out started started started
+Matheo Raab,GK,1. FC Union Berlin,6.73,18,18,,,out out out out out
+Patrick Drewes,GK,Borussia Dortmund,6.72,0,0,,,out out out out out
+Yussuf Poulsen,FOR,Hamburger SV,6.70,720,90,,,out out out out sub
+Marius Wolf,DEF,FC Augsburg,6.69,1299,108,,,started started started started started
+Kastriot Imeri,MID,1. FC Union Berlin,6.68,511,73,,,started started sub out out
+Felix Götze,DEF,SC Paderborn 07,6.67,788,88,,,sub sub started started started
+Gabriel Vidović,MID,SC Paderborn 07,6.66,1332,102,,,started sub out sub sub
+Junior Adamu,FOR,FC Schalke 04,6.63,962,80,,,started started sub sub sub
+Nikola Katić,DEF,FC Schalke 04,6.57,1469,105,,,started started started started started
+Rodrigo Ribeiro,FOR,FC Augsburg,6.48,669,51,,,out sub started started sub
+Josip Juranović,DEF,1. FC Union Berlin,6.46,294,98,,,out out out out out
+Gideon Mensah,DEF,1. FC Köln,6.46,486,81,,,out out out sub sub
+Paul Okon-Engstler,MID,1. FC Köln,6.42,1127,94,,,started started started started started
+Justin Njinmah,FOR,SV Werder Bremen,6.40,568,114,,,started out out sub started
+Marcel Hoffmeier,DEF,SC Paderborn 07,6.40,0,0,,,out out out out out
+Robin Hranáč,DEF,TSG Hoffenheim,6.40,369,53,,,out out out started started
+Linton Maina,MID,1. FC Köln,6.40,1367,98,,,started started sub started sub
+Łukasz Poręba,MID,SV Elversberg,6.38,1650,118,,,started started started started started
+Jordan Torunarigha,DEF,Hamburger SV,6.32,376,54,,,out out sub out started
+Bruno Ogbus,DEF,SC Freiburg,6.29,0,0,,,out out out out out
+Alexander Schwolow,GK,1. FSV Mainz 05,6.26,625,125,,,out out out out out
+Markus Schubert,GK,SC Paderborn 07,6.26,0,0,,,out out out out out
+Ørjan Nyland,GK,RB Leipzig,6.20,385,193,,,out out started out out
+Montrell Culbreath,FOR,Bayer 04 Leverkusen,6.18,2,2,,,out out out sub out
+Terem Moffi,FOR,Hamburger SV,6.18,655,47,,,sub sub sub sub sub
+Mertcan Ayhan,DEF,FC Schalke 04,6.15,586,65,,,sub sub started started started
+Alexander Meyer,GK,Borussia Dortmund,6.15,250,125,,,out out out started started
+Timo Becker,DEF,FC Schalke 04,6.15,868,87,,,out out out sub sub
+Yukhym Konoplia,DEF,Borussia Mönchengladbach,6.09,-6,-6,,,out out out out out
+Bakery Jatta,FOR,Hamburger SV,6.08,159,40,,,out sub out out out
+Ellyes Skhiri,MID,1. FC Köln,5.98,572,114,,,out out out out out
+Cole Campbell,FOR,SV Elversberg,5.97,884,88,yes,,started sub out out out
+Patson Daka,FOR,Hamburger SV,5.88,744,68,,,started started started sub started
+Niklas Lomb,GK,Bayer 04 Leverkusen,5.85,0,0,,,out out out out out
+Immanuël Pherai,MID,Hamburger SV,5.82,0,0,,,out out out out out
+Kevin Müller,GK,FC Schalke 04,5.79,85,85,,,out out out out out
+David Herold,DEF,Borussia Mönchengladbach,5.78,146,21,,,sub sub out out sub
+Oliver Burke,FOR,1. FC Union Berlin,5.77,431,48,,,started started sub sub sub
+Ron-Robert Zieler,GK,1. FC Köln,5.77,314,157,,,out out out started started
+Mario Götze,MID,Eintracht Frankfurt,5.77,546,61,,,sub started started out out
+Leopold Zingerle,GK,RB Leipzig,5.75,0,0,,,out out out out out
+Silas Ostrzinski,GK,Borussia Dortmund,5.73,0,0,,,out out out out out
+Luca Philipp,GK,TSG Hoffenheim,5.68,0,0,,,out out out out out
+Cyriaque Irié,FOR,SC Freiburg,5.67,754,69,,,sub sub started sub sub
+Warmed Omari,DEF,Hamburger SV,5.66,963,96,,yes,started started started out out
+Maximilian Kinzig,GK,1. FSV Mainz 05,5.66,0,0,,,out out out out out
+Cedric Itten,FOR,SV Werder Bremen,5.65,231,23,,,sub sub sub sub out
+Janik Haberer,MID,1. FC Union Berlin,5.65,1311,94,,,started started started started sub
+Elias Baum,DEF,Eintracht Frankfurt,5.64,1076,83,,yes,out started started started started
+Marius Funk,GK,VfB Stuttgart,5.64,0,0,,,out out out out out
+Nediljko Labrović,GK,FC Augsburg,5.64,0,0,,,out out out out out
+Yannik Keitel,MID,FC Augsburg,5.63,921,102,,,started started started out started
+Bara Sapoko Ndiaye,MID,FC Bayern München,5.62,103,34,,,out started sub out sub
+David Møller Wolfe,DEF,Hamburger SV,5.55,944,73,,,started started started started started
+Maximilian Neutgens,GK,Borussia Mönchengladbach,5.54,0,0,,,out out out out out
+Elias Lahti,GK,Hamburger SV,5.54,0,0,,,out out out out out
+Florian Müller,GK,SC Freiburg,5.51,0,0,,,out out out out out
+Lúkas Petersson,GK,TSG Hoffenheim,5.50,0,0,,,out out out out out
+Elias Etringer,GK,SV Elversberg,5.49,0,0,,,out out out out out
+Benjamin Henrichs,DEF,RB Leipzig,5.49,1110,101,,,out started started out started
+Amil Siljevic,GK,Eintracht Frankfurt,5.47,0,0,,,out out out out out
+Jens Grahl,GK,Eintracht Frankfurt,5.47,0,0,,,out out out out out
+Jeremiaha Maluze,MID,Eintracht Frankfurt,5.46,873,175,,,out out sub started started
+Jeffrey Gouweleeuw,DEF,FC Augsburg,5.42,323,36,,,out out out out sub
+Bilal Nadir,MID,Hamburger SV,5.41,356,89,,,out out out out out
+Lukas Pinckert,DEF,SV Elversberg,5.41,1526,109,yes,,started started started started started
+Tim Boss,GK,SV Elversberg,5.40,0,0,,,out out out out out
+Tobias Sippel,GK,Borussia Mönchengladbach,5.40,0,0,,,out out out out out
+Koki Machida,DEF,TSG Hoffenheim,5.39,1246,104,,,started started started started started
+Jan Olschowsky,GK,Borussia Mönchengladbach,5.37,0,0,,,out out out out out
+Markus Kolke,GK,SV Werder Bremen,5.36,0,0,,,out out out out out
+Stefan Smarkalev,GK,SV Werder Bremen,5.36,0,0,,,out out out out out
+Lorenz Assignon,DEF,VfB Stuttgart,5.33,288,72,,,out out out started started
+Frank Lehmann,GK,SV Elversberg,5.33,0,0,,,out out out out out
+Jannik Huth,GK,SC Freiburg,5.33,0,0,,,out out out out out
+Timo Hübers,DEF,1. FC Köln,5.28,0,0,,yes,out out out out out
+Martin James,GK,1. FC Köln,5.27,0,0,,,out out out out out
+Laurin Ulrich,MID,SC Paderborn 07,5.26,1115,93,,,sub out sub sub sub
+Matthias Köbbing,GK,1. FC Köln,5.25,0,0,,,out out out out out
+Johannes Siebeking,GK,FC Schalke 04,5.24,0,0,,,out out out out out
+Florian Pruhs,GK,SC Paderborn 07,5.24,0,0,,,out out out out out
+Woo-yeong Jeong,MID,1. FC Union Berlin,5.20,1018,73,,,sub started started started started
+Steffen Tigges,FOR,SC Paderborn 07,5.18,1520,117,,,out started sub started started
+Fernando Dickes,GK,Hamburger SV,5.17,0,0,,,out out out out out
+Lukas Klostermann,DEF,RB Leipzig,5.16,-5,-5,,,out out out out out
+Ísak Jóhannesson,MID,1. FC Köln,5.12,1226,88,,,sub sub started started started
+Aljoscha Kemlein,MID,1. FC Union Berlin,5.10,277,23,,,sub sub out sub started
+Fabian Bredlow,GK,VfB Stuttgart,5.07,413,83,,,out out out started out
+Daiki Hashioka,DEF,Borussia Mönchengladbach,5.04,238,40,,,out out out out out
+Oscar Højlund,MID,Eintracht Frankfurt,5.01,187,47,,,sub out out out out
+Leonidas Stergiou,DEF,VfB Stuttgart,5.01,8,8,,,out out out out out
+Patrick Osterhage,MID,SC Freiburg,5.00,120,40,,,out out out out out
+Tom Zimmerschied,MID,SV Elversberg,4.98,368,74,,,sub out started started started
+Keke Topp,FOR,SV Werder Bremen,4.91,0,0,,,out out out out out
+Livan Burcu,FOR,1. FC Union Berlin,4.91,758,69,,,out out sub sub sub
+Otávio,DEF,Eintracht Frankfurt,4.90,-10,-10,,,out out out out out
+Silas Katompa Mvumpa,FOR,1. FSV Mainz 05,4.89,0,0,,,out out out out out
+Fabio Chiarodia,DEF,Borussia Mönchengladbach,4.86,812,81,,,started started started started started
+Oliver Batista Meier,MID,SC Paderborn 07,4.85,235,47,,,out out sub out sub
+Jan Thielmann,MID,1. FC Köln,4.85,380,42,,,sub sub started sub sub
+Reigan Heskey,MID,1. FC Köln,4.85,115,19,,,sub sub out out out
+Tomáš Kalas,DEF,FC Schalke 04,4.79,0,0,,,out out out out out
+Rayan Philippe,FOR,SC Paderborn 07,4.79,504,46,,,out out sub out sub
+Youngwoo Seol,DEF,FC Augsburg,4.79,348,32,,,sub sub sub sub sub
+Lukas Ullrich,DEF,Borussia Mönchengladbach,4.76,791,99,,,out out out out out
+Junior Dina Ebimbe,MID,FC Schalke 04,4.72,740,74,,yes,started started out out out
+Mario Vušković,DEF,Hamburger SV,4.71,384,96,,,out started started started started
+Vitalie Becker,DEF,FC Schalke 04,4.71,873,79,,,started started started started out
+Silvan Widmer,DEF,1. FSV Mainz 05,4.69,364,36,,,sub started started started started
+Ron Schallenberg,MID,FC Schalke 04,4.63,52,17,,,out out out out out
+David Santos Daiber,MID,FC Bayern München,4.62,0,0,,,out out out out out
+Tim Oermann,DEF,Bayer 04 Leverkusen,4.60,29,29,,,sub out out out out
+Derrick Köhn,DEF,1. FC Union Berlin,4.59,449,56,,,started started started started out
+Alexander Røssing-Lelesiit,FOR,Hamburger SV,4.56,710,79,,,started started started started started
+Ameen Al-Dakhil,DEF,VfB Stuttgart,4.51,115,58,,,out out started out out
+Valentin Gendrey,DEF,TSG Hoffenheim,4.47,49,25,,,out out out out out
+Rav van den Berg,DEF,1. FC Köln,4.45,0,0,,,out out out out out
+Robert Skov,MID,1. FC Union Berlin,4.44,14,14,,,out out out out out
+Keita Kosugi,DEF,Eintracht Frankfurt,4.36,810,90,,,started out out out sub
+Tom Baack,MID,SC Paderborn 07,4.32,877,80,,,started started started started started
+Stanley Nsoki,DEF,1. FC Union Berlin,4.31,0,0,,,out out out out out
+Joël Schmied,DEF,1. FC Köln,4.30,638,80,,,started started out out out
+Noah Darvich,MID,SV Elversberg,4.28,401,50,,,out out sub sub sub
+David Mokwa,FOR,SV Elversberg,4.24,1077,77,,,started started sub sub sub
+Marvin Friedrich,DEF,1. FC Union Berlin,4.23,693,116,,,started started out started started
+Tim Schnitzer,MID,FC Augsburg,4.16,382,76,,,started sub sub sub out
+Niklas Stark,DEF,SV Werder Bremen,4.15,0,0,,,out out out out out
+Steve Mounié,FOR,FC Augsburg,4.12,0,0,,,out out out out out
+Toni Langsteiner,MID,RB Leipzig,4.07,0,0,,,
+Jessic Ngankam,FOR,Eintracht Frankfurt,4.04,0,0,,,out out out out out
+Luis Stapelmann,DEF,1. FC Köln,4.00,0,0,,,
+Ruben Müller,DEF,SC Paderborn 07,3.96,418,70,,,started started started started out
+Stefan Drljača,GK,VfB Stuttgart,3.94,0,0,,,out out out out out
+Justin Diehl,FOR,VfB Stuttgart,3.92,0,0,,,out out out out out
+Zaid Tchibara,FOR,FC Schalke 04,3.92,0,0,,,out out out out out
+Julien Friedrich,FOR,1. FC Union Berlin,3.92,0,0,,,out out out out out
+Max Moerstedt,FOR,TSG Hoffenheim,3.87,288,41,,,sub sub out out out
+Deniz Zeitler,FOR,SC Paderborn 07,3.87,741,124,,,sub sub started sub started
+Tim Skarke,MID,1. FC Union Berlin,3.86,713,55,,,sub sub out sub sub
+Dejan Ljubičić,MID,FC Schalke 04,3.82,771,77,,,started started started started started
+Amara Condé,MID,SV Elversberg,3.79,131,22,,,out sub sub sub out
+Tristan Zobel,DEF,SC Paderborn 07,3.76,0,0,,,out out out out out
+Yanik Spalt,MID,VfB Stuttgart,3.76,230,115,,,started out out out out
+Adrian Gantenbein,DEF,FC Schalke 04,3.73,316,63,,,out out sub sub started
+Jonah Sticker,DEF,SC Paderborn 07,3.72,345,43,,,sub sub out out started
+Raïf Adam,MID,SV Elversberg,3.72,185,21,,,sub sub sub sub sub
+Christian Günter,DEF,SC Freiburg,3.67,27,27,,,out out out out sub
+Anthony Jung,DEF,SC Freiburg,3.63,0,0,,,out out out out out
+Jannis Bärtl,GK,FC Bayern München,3.60,0,0,,,out out out out out
+Mathieu Nguefack,MID,Borussia Mönchengladbach,3.56,200,29,,,sub sub out out out
+Clemens Lippmann,DEF,SC Paderborn 07,3.56,115,23,,,out out started started out
+Tiago Poller,MID,TSG Hoffenheim,3.50,0,0,,,out out out out out
+Tim Binder,FOR,FC Bayern München,3.49,86,43,,,sub out out sub out
+Tim Breithaupt,MID,FC Augsburg,3.47,0,0,,,out out out out out
+Mick Schmetgens,DEF,SV Werder Bremen,3.46,763,64,,,sub sub started started started
+Jan Gyamerah,DEF,SV Elversberg,3.44,738,92,,,started started out out out
+Faik Sakar,MID,FC Augsburg,3.42,0,0,,,out out out out out
+Benno Kaltefleiter,MID,RB Leipzig,3.42,0,0,,,out out out out out
+Duje Slišković,MID,1. FC Union Berlin,3.42,0,0,,,out out out out out
+Viggo Gebel,MID,RB Leipzig,3.42,0,0,,,out out out out out
+Samba Konaté,FOR,RB Leipzig,3.40,39,20,,,out out out out out
+Dustin Buck,FOR,Bayer 04 Leverkusen,3.36,0,0,,,out out out out out
+Luca Sirch,DEF,SV Elversberg,3.33,956,74,,,sub sub started started started
+Loris Husic,MID,FC Augsburg,3.32,21,21,,,out sub out out out
+David Podar-Stiube,GK,FC Bayern München,3.32,0,0,,,out out out out out
+Marvin Pieringer,FOR,SC Paderborn 07,3.31,899,75,,,sub out out sub sub
+Mussa Kaba,MID,Borussia Dortmund,3.30,0,0,,,out out out out out
+Edion Gashi,MID,FC Schalke 04,3.30,0,0,,,out out out out out
+Gabriel Minutillo,MID,Bayer 04 Leverkusen,3.30,0,0,,,out out out out out
+Kenan Doganay,MID,Bayer 04 Leverkusen,3.30,0,0,,,out out out out out
+Christopher Trimmel,DEF,1. FC Union Berlin,3.29,148,19,,,out sub sub out started
+Noah Codjo-Evora,FOR,FC Bayern München,3.25,285,57,,,sub started started started sub
+Nyamekye Awortwie-Grant,DEF,SC Paderborn 07,3.25,0,0,,,out out out out out
+Florian Le Joncour,DEF,SV Elversberg,3.24,124,62,,,out out out out out
+Erblin Osmani,MID,FC Bayern München,3.23,0,0,,,out out out out out
+Otto Stange,FOR,Hamburger SV,3.22,368,33,,,sub sub out started sub
+Jannes von Diczelski,FOR,Hamburger SV,3.21,12,12,,,
+Max Grüger,MID,FC Schalke 04,3.20,0,0,,,out out out out out
+Kenny Quetant,FOR,SV Werder Bremen,3.11,0,0,,,out out out out out
+Rouven Tarnutzer,MID,SC Freiburg,3.05,0,0,,,out out out out out
+Florent Muslija,MID,SC Freiburg,3.05,0,0,,,out out out out out
+Dominik Nothnagel,DEF,VfB Stuttgart,3.03,0,0,,,out out out out out
+Klaus Gjasula,MID,TSG Hoffenheim,3.03,0,0,,,out out out out out
+Lion Schweers,DEF,Borussia Mönchengladbach,3.03,0,0,,,out out out out out
+Alexander Groiß,DEF,VfB Stuttgart,3.03,0,0,,,out out out out out
+Karlo Šimić,FOR,SV Werder Bremen,3.00,0,0,,,out out out out out
+Alynho Haidara,FOR,1. FSV Mainz 05,3.00,0,0,,,out out out out out
+Iaia Manco Danfa,FOR,Borussia Mönchengladbach,2.99,-3,-3,,,out out out out out
+Emil Højlund,FOR,FC Schalke 04,2.98,0,0,,,out out out out out
+Anton Donkor,DEF,FC Schalke 04,2.97,0,0,,,out out out out out
+Luca Schnellbacher,FOR,SV Elversberg,2.96,56,14,,,out out out out sub
+Jan Leszczyński,DEF,Borussia Mönchengladbach,2.95,341,85,,,out out out out sub
+Sean Dulic,DEF,TSG Hoffenheim,2.93,0,0,,,out out out out out
+Max Rosenfelder,DEF,SC Freiburg,2.91,130,22,,,out sub out sub sub
+Nicholas Mickelson,DEF,SV Elversberg,2.84,220,44,,,out out out out out
+Yasin Zor,MID,TSG Hoffenheim,2.84,0,0,,,out out out out out
+Dariusz Stalmach,MID,SV Werder Bremen,2.84,254,32,,,sub out sub out out
+Maycon Cardozo,MID,FC Bayern München,2.81,0,0,,,out out out out out
+Enzo dos Santos,MID,Borussia Dortmund,2.81,0,0,,,out out out out out
+Albert Millgramm,FOR,SC Paderborn 07,2.81,0,0,,,out out out out out
+Julian Etse,DEF,Eintracht Frankfurt,2.80,0,0,,,out out out out out
+Marin Ljubičić,FOR,1. FC Union Berlin,2.79,184,37,,,out sub sub out out
+Frederik Schmahl,MID,SV Elversberg,2.74,227,45,,,out sub out out out
+Salim Musah,FOR,SV Werder Bremen,2.73,55,18,,,out out out out out
+Fayssal Harchaoui,MID,1. FC Köln,2.71,0,0,,,out out out out out
+Mahmut Küçükşahin,MID,FC Augsburg,2.69,0,0,,,out out out out out
+Timur Gayret,MID,SC Paderborn 07,2.67,0,0,,,out out out out out
+Finn Porath,MID,FC Schalke 04,2.67,0,0,,,out out out out out
+Sebastian Klaas,MID,SC Paderborn 07,2.67,0,0,,,out out out out out
+Malik Pimpong,FOR,Eintracht Frankfurt,2.64,129,26,,,sub out sub out sub
+Niko Iličević,MID,Eintracht Frankfurt,2.64,71,18,,,out sub sub sub out
+Lion Wagenbach,FOR,TSG Hoffenheim,2.63,0,0,,,out out out out out
+Oskar Hencke,MID,TSG Hoffenheim,2.63,0,0,,,out out out out out
+Bastian Assomo,FOR,FC Bayern München,2.60,0,0,,,out out out out out
+Gil Neves,MID,1. FC Köln,2.60,0,0,,,out out out out out
+Andrija Maksimović,MID,RB Leipzig,2.60,644,92,,,sub out started out out
+Jarzinho Malanga,MID,VfB Stuttgart,2.59,0,0,,,out out out out out
+Niklas Mohr,DEF,SC Paderborn 07,2.59,10,5,,,out out sub out out
+Otto Ruoppi,MID,1. FSV Mainz 05,2.57,96,32,,,out out out out out
+Skelly Alvero,MID,SV Werder Bremen,2.52,0,0,,,out out out out out
+Jonathan Friemel,DEF,1. FC Köln,2.50,0,0,,,out out out out out
+Jykese Fields,FOR,TSG Hoffenheim,2.50,0,0,,,out out out out out
+Andrik Markgraf,DEF,1. FC Union Berlin,2.50,0,0,,,out out out out out
+Natnael Abraha,DEF,TSG Hoffenheim,2.49,195,49,,,out out sub sub sub
+Lasse Eickel,FOR,SC Paderborn 07,2.45,0,0,,,out out out out out
+Miguel Adje,DEF,Borussia Dortmund,2.44,0,0,,,
+Louis Lemke,DEF,Hamburger SV,2.43,316,45,yes,,out started out out out
+Timothy Chandler,MID,Eintracht Frankfurt,2.41,23,12,,,out out out out out
+Luca Höcker,DEF,SV Werder Bremen,2.41,0,0,,,out out out out out
+Rael Nakuzola,DEF,1. FSV Mainz 05,2.41,218,44,,,sub out out out sub
+Jan-Luca Riedl,DEF,Borussia Dortmund,2.33,7,7,,,
+Valentin Lässig,MID,TSG Hoffenheim,2.18,138,138,,,out out out out sub
+Malek El Mala,FOR,1. FC Köln,2.10,238,48,,,out out sub sub sub
+Maximilian Herwerth,DEF,VfB Stuttgart,2.06,0,0,,,out out out out out
+Ben Hawighorst,DEF,Bayer 04 Leverkusen,2.06,0,0,,,out out out out out
+Sota Kawasaki,MID,1. FSV Mainz 05,2.06,0,0,,,out out out out out
+Assad Kotya Fofana,DEF,1. FC Köln,2.06,0,0,,,out out out out out
+Imad Rondić,FOR,1. FC Köln,2.06,37,19,,,out out out out out
+Sven Michel,FOR,SC Paderborn 07,2.05,148,74,,,out sub out out out
+Arian Römers,MID,SV Werder Bremen,2.02,0,0,,,out out out out out
+Fritz Fleck,MID,Borussia Mönchengladbach,2.01,42,21,,,out sub out out out
+Cassiano Kiala,DEF,FC Bayern München,1.98,0,0,,,out out out out out
+Ertugrul Yigit,MID,VfB Stuttgart,1.98,0,0,,,out out out out out
+Filippo Mane,DEF,Borussia Dortmund,1.87,292,73,,,out out started sub out
+Mateo Zelic,FOR,SC Freiburg,1.86,0,0,,,out out out out out
+Josiah Uwakhonye,FOR,Borussia Mönchengladbach,1.86,0,0,,,out out out out out
+Jean Paul Ndiaye,FOR,FC Schalke 04,1.86,0,0,,,out out out out out
+Luis Engelns,MID,TSG Hoffenheim,1.84,0,0,,,out out out out out
+Kelvin Ojo,MID,Hamburger SV,1.84,0,0,,,out out out out out
+Uchenna Ogundu,FOR,FC Augsburg,1.75,231,46,,,sub out sub out out
+Linus Güther,MID,1. FC Union Berlin,1.75,77,26,,,sub out out out out
+Mathis Albert,FOR,Borussia Dortmund,1.70,114,29,,,sub out out sub sub
+Shafiq Nandja,DEF,Hamburger SV,1.69,311,62,,,out out out out out
+Mats Heitmann,DEF,SV Werder Bremen,1.62,0,0,,,out out out out out
+Tristan Spranger,DEF,TSG Hoffenheim,1.62,0,0,,,out out out out out
+Luis Seifert,DEF,SV Elversberg,1.62,0,0,,,out out out out out
+Sima Suso,MID,FC Augsburg,1.62,0,0,,,out out out out out
+Ramiz Hamouda,DEF,SV Werder Bremen,1.62,0,0,,,out out out out out
+Luka Durić,MID,SC Paderborn 07,1.62,17,17,,,out out out out out
+Bryan Lasme,FOR,FC Schalke 04,1.62,3,3,,,out out out out out
+Lennard Maloney,MID,1. FSV Mainz 05,1.60,105,18,,,out out sub out out
+Love Arrhov,MID,Eintracht Frankfurt,1.60,45,11,,,out out out out out
+Takato Yamamoto,MID,Borussia Dortmund,1.53,0,0,,,
+Luca Pfeiffer,FOR,SV Elversberg,1.42,0,0,,,out out out out out
+Mika Khadr,DEF,FC Schalke 04,1.41,0,0,,,
+Janik Bachmann,MID,FC Schalke 04,1.38,198,40,,,out out sub sub sub
+Mekhi Gray,FOR,1. FC Union Berlin,1.26,222,44,,,sub sub out out out
+Paul Erevbenagie,FOR,SV Werder Bremen,1.13,265,33,,,sub started sub out sub
+Luca Vozar,MID,FC Schalke 04,1.01,60,30,,,out out out out sub
+Jason Bissi-Mouelle,DEF,Hamburger SV,1.00,12,12,,,out out out out out
+Fritz Gagzow,GK,1. FC Union Berlin,1.00,0,0,,,out out out out out
+Darwin Soylu,MID,SV Werder Bremen,1.00,0,0,,,out out out out out
+Vigo Wernet,MID,SC Paderborn 07,1.00,0,0,,,out out out out out
+Joel Agyekum,DEF,Hamburger SV,1.00,0,0,,,out out out out out
+Tom Wisbereit,GK,FC Augsburg,1.00,0,0,yes,,out out out out out

@@ -479,6 +479,12 @@ impl App {
         self.screen_t0 = self.now;
     }
     pub fn back(&mut self) {
+        // the player page and the filter of Fantasy close first
+        if self.stack.last() == Some(&Screen::Fantasy) && self.fantasy.close() {
+            self.nav_dir = -1.0;
+            self.screen_t0 = self.now;
+            return;
+        }
         if self.stack.len() > 1 {
             self.nav_dir = -1.0;
             self.stack.pop();

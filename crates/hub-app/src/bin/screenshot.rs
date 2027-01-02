@@ -262,21 +262,40 @@ fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.app.fantasy_set(vec![], Default::default(), 0);
     h.shot(&o("40_fantasy_no_matches.png"), 0.0);
     h.app.fantasy_set(players, strengths, 126);
-    h.shot(&o("41_fantasy_best_buys.png"), 0.0);
-    h.shot(&o("41b_fantasy_table.png"), 1900.0);
-    h.shot(&o("41c_fantasy_top.png"), -1900.0);
-    h.app.fantasy.selected = h.app.fantasy.keep.stars.get(1).copied();
-    h.app.fantasy.show_sources = true;
-    h.shot(&o("42_fantasy_details.png"), 0.0);
-    h.app.fantasy.show_sources = false;
+    h.shot(&o("41_fantasy_team.png"), 0.0);
+    h.shot(&o("41b_fantasy_squad.png"), 800.0);
+    let bench = h.app.fantasy.keep.squad.iter().copied().find(|i| !h.app.fantasy.keep.xi.contains(i) && h.app.fantasy.rated.iter().any(|p| p.id == *i && p.pos == fx::Pos::MID)).unwrap();
+    h.app.fantasy_sub(bench);
+    h.shot(&o("41c_fantasy_substitute.png"), 0.0);
+    h.app.fantasy_sub(bench);
     h.app.fantasy.tab = 1;
-    h.shot(&o("43_fantasy_team.png"), 0.0);
+    h.shot(&o("42_fantasy_transfers.png"), 0.0);
+    h.app.fantasy.market.open = true;
+    h.shot(&o("42b_fantasy_filter.png"), 0.0);
+    h.shot(&o("42c_fantasy_filter_clubs.png"), 700.0);
+    h.app.fantasy.market.open = false;
+    let name = |h: &Harness, n: &str| h.app.fantasy.rated.iter().find(|p| p.name.ends_with(n)).unwrap().id;
+    let (sold, bought) = (name(h, "Eggestein"), name(h, "Kimmich"));
+    h.app.fantasy_trade(sold);
+    h.app.fantasy_trade(bought);
+    h.shot(&o("42d_fantasy_draft.png"), 0.0);
+    h.app.fantasy.draft = None;
+    h.app.fantasy.selected = h.app.fantasy.keep.stars.get(1).copied();
+    h.shot(&o("43_fantasy_player.png"), 0.0);
+    h.shot(&o("43b_fantasy_player_lower.png"), 700.0);
+    h.app.fantasy.selected = None;
     h.app.fantasy.tab = 2;
-    h.shot(&o("44_fantasy_transfers.png"), 0.0);
+    h.app.fantasy.show_sources = true;
+    h.shot(&o("44_fantasy_plan.png"), 0.0);
+    h.shot(&o("44b_fantasy_plan_lower.png"), 1500.0);
+    h.app.fantasy.show_sources = false;
+    h.app.fantasy.tab = 3;
+    h.shot(&o("45_fantasy_best_buys.png"), 0.0);
+    h.shot(&o("45b_fantasy_table.png"), 1900.0);
     // after the deadline the snapshot must look old
     h.app.fantasy.clock = Some("2027-01-09T12:00:00Z".parse().unwrap());
     h.app.fantasy.tab = 0;
-    h.shot(&o("45_fantasy_stale.png"), 0.0);
+    h.shot(&o("47_fantasy_stale.png"), 0.0);
     // no snapshot at all, and no matches either
     h.app.fantasy.sheet = None;
     h.app.fantasy.team_sheet = None;
@@ -741,14 +760,13 @@ if pw.is_none() {
         }
         let top: Vec<u64> = h.app.fantasy.load.lock().unwrap().players.iter().take(3).map(|p| p.id).collect();
         h.app.fantasy.keep.shortlist = top.clone();
-        h.app.fantasy.selected = top.first().copied();
-        h.app.stack = vec![Screen::Home, Screen::Fantasy];
+                h.app.stack = vec![Screen::Home, Screen::Fantasy];
         let _ = std::fs::create_dir_all("/tmp/shots");
         h.shot("/tmp/shots/fantasy_warmup.png", 0.0);
         // the best buy is selected and a squad of shortlisted players fills the drawer
         let mut best: Vec<_> = h.app.fantasy.rated.iter().map(|p| (p.buy_score, p.id, p.pos)).collect();
         best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        h.app.fantasy.selected = best.first().map(|b| b.1);
+        h.app.fantasy.tab = 3;
         h.app.fantasy.keep.shortlist = best.iter().take(4).map(|b| b.1).collect();
         h.app.fantasy.keep.squad = best.iter().take(9).map(|b| b.1).collect();
         h.app.fantasy.keep.stars = best.iter().take(2).map(|b| b.1).collect();
@@ -764,13 +782,14 @@ if pw.is_none() {
         let pos_of = |id: u64| h.app.fantasy.rated.iter().find(|p| p.id == id).map(|p| p.pos);
         let inn = out.and_then(|o| h.app.fantasy.rated.iter().filter(|p| !sq.contains(&p.id) && Some(p.pos) == pos_of(o) && sq.iter().filter(|s| h.app.fantasy.rated.iter().any(|q| q.id == **s && q.team == p.team)).count() < 3).max_by(|a, b| h.app.fantasy.proj.total(a.id).partial_cmp(&h.app.fantasy.proj.total(b.id)).unwrap()).map(|p| p.id));
         if let (Some(o), Some(i)) = (out, inn) {
-            h.app.fantasy.swaps = vec![(o, i)];
+            h.app.fantasy_trade(o);
+            h.app.fantasy_trade(i);
         }
-        h.app.fantasy.tab = 1;
+        h.app.fantasy.tab = 2;
         h.shot(&o("29_fantasy_planner_scorecard.png"), 0.0);
         h.shot(&o("29b_fantasy_planner_scorecard_lower.png"), 1500.0);
         h.app.fantasy.tab = 0;
-        h.app.fantasy.swaps.clear();
+        h.app.fantasy.draft = None;
         h.app.stack = vec![Screen::Home];
     }
     }

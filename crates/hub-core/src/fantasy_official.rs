@@ -1,4 +1,4 @@
-//! The official side of the Fantasy screens: a dated price snapshot read from app screenshots, the person's own team from
+//! The official side of the Fantasy screens: a dated price snapshot read from the official app, the person's own team from
 //! the same session, the next DFL fixtures, and the matching of the snapshot's names to the players of the app.
 //!
 //! A newer extraction is a drop-in: `fantasy-prices-YYYY-MM-DD.csv` with the same columns (and, for the team,
@@ -6,7 +6,7 @@
 //! the label comes from the file name. A snapshot is never a feed: it goes stale at the deadline it was taken for.
 
 use crate::entities::entities;
-use crate::fantasy::{Evidence, Extras, Keep, MAX_PER_CLUB, Next, Official, PlayerSeason, Pos, Src};
+use crate::fantasy::{Appeared, Evidence, Extras, Keep, MAX_PER_CLUB, Next, Official, PlayerSeason, Pos, Src};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,12 +15,12 @@ use std::path::Path;
 /// The bundled snapshot: file name (its date is the label) and content.
 pub const PRICES: (&str, &str) = ("fantasy-prices-2027-01-02.csv", include_str!("../data/fantasy/fantasy-prices-2027-01-02.csv"));
 pub const TEAM: &str = include_str!("../data/fantasy/fantasy-team-2027-01-02.json");
-pub const CORRECTIONS: &str = include_str!("../data/fantasy/fantasy-corrections-2027-01-02.json");
 /// Shown in place of a club nobody could read.
 pub const NO_CLUB: &str = "Club unknown";
+/// The largest real club list of 2026/27 has 36 players (Werder Bremen), five of them goalkeepers at most.
 /// More official players than this, or more goalkeepers, in one club mean that its label was given to others too.
-pub const CLUB_MAX: usize = 35;
-pub const CLUB_MAX_GK: usize = 5;
+pub const CLUB_MAX: usize = 40;
+pub const CLUB_MAX_GK: usize = 6;
 /// Matchdays 15 to 17 as the DFL scheduled them (bundesliga.com, read 2027-01-02), kickoffs in UTC.
 pub const FIXTURES: &str = include_str!("../data/fantasy/bundesliga-fixtures-2026-27.csv");
 
@@ -38,37 +38,18 @@ pub struct PriceRow {
     pub avg: Option<i32>,
     pub owned: bool,
     pub unavailable: bool,
+    /// the last five matches, oldest first; empty where the list does not say
+    pub last5: Vec<Appeared>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PriceSheet {
     pub captured: NaiveDate,
+    /// read row by row from the app itself, not from pictures of it
+    pub direct: bool,
     pub rows: Vec<PriceRow>,
     /// lines that could not be read, with the reason: reported, never dropped in silence
     pub rejected: Vec<String>,
-}
-
-/// What is known to be wrong in a snapshot of the same day. The CSV stays as it was extracted.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Corrections {
-    pub captured: NaiveDate,
-    /// the club the extraction wrote where it could not read the crest: believed for `confirmed` only
-    pub default_club: String,
-    #[serde(default)]
-    pub confirmed: Vec<String>,
-    #[serde(default)]
-    pub clubs: BTreeMap<String, String>,
-    #[serde(default)]
-    pub owned: Vec<String>,
-    /// misread names, as extracted to as they are; every other list here uses the extracted name
-    #[serde(default)]
-    pub names: BTreeMap<String, String>,
-}
-
-impl Corrections {
-    pub fn parse(text: &str) -> Result<Corrections, String> {
-        serde_json::from_str(text).map_err(|e| e.to_string())
-    }
 }
 
 /// One CSV line: commas separate, double quotes protect.
@@ -103,6 +84,7 @@ impl PriceSheet {
         let head = cells(lines.next().ok_or_else(|| format!("{file_name}: empty"))?.1);
         let col = |n: &str| head.iter().position(|h| h.eq_ignore_ascii_case(n)).ok_or_else(|| format!("{file_name}: column {n} is missing"));
         let (name, pos, club, price, overall, avg, owned, un) = (col("name")?, col("pos")?, col("club")?, col("price_m")?, col("overall_pts")?, col("avg_pts")?, col("owned")?, col("unavailable")?);
+        let last5 = col("last5_oldest_first").ok();
         let yes = |s: &str| matches!(s.to_ascii_lowercase().as_str(), "yes" | "true" | "1");
         let (mut rows, mut rejected) = (vec![], vec![]);
         for (i, l) in lines {
@@ -124,6 +106,7 @@ impl PriceSheet {
                     avg: if c[avg].is_empty() { None } else { Some(c[avg].parse().map_err(|_| format!("average {:?}", c[avg]))?) },
                     owned: yes(&c[owned]),
                     unavailable: yes(&c[un]),
+                    last5: last5.map(|k| c[k].split_whitespace().filter_map(Appeared::parse).collect()).unwrap_or_default(),
                 })
             };
             match row() {
@@ -134,37 +117,16 @@ impl PriceSheet {
         if rows.is_empty() {
             return Err(format!("{file_name}: no player in it"));
         }
-        Ok(PriceSheet { captured, rows, rejected })
+        Ok(PriceSheet { captured, direct: last5.is_some(), rows, rejected })
     }
 
     pub fn bundled() -> Option<PriceSheet> {
-        let mut s = PriceSheet::parse(PRICES.0, PRICES.1).ok()?;
-        s.correct(&Corrections::parse(CORRECTIONS).ok()?);
-        Some(s)
-    }
-
-    /// Applies the corrections of the same day; those of another day are for another snapshot.
-    pub fn correct(&mut self, c: &Corrections) {
-        if c.captured != self.captured {
-            return;
-        }
-        let has = |v: &[String], n: &str| v.iter().any(|x| fold(x) == fold(n));
-        for r in &mut self.rows {
-            if let Some((_, club)) = c.clubs.iter().find(|(n, _)| fold(n) == fold(&r.name)) {
-                r.club = club.clone();
-            } else if r.club == c.default_club && !has(&c.confirmed, &r.name) {
-                r.club.clear();
-            }
-            r.owned |= has(&c.owned, &r.name);
-            if let Some((_, n)) = c.names.iter().find(|(n, _)| fold(n) == fold(&r.name)) {
-                r.name = n.clone();
-            }
-        }
+        PriceSheet::parse(PRICES.0, PRICES.1).ok()
     }
 
     /// The source line every official number carries.
     pub fn label(&self) -> String {
-        format!("Official Bundesliga Fantasy prices, captured {} from app screenshots", self.captured)
+        format!("Official Bundesliga Fantasy data, read {} on {}", if self.direct { "in the official app" } else { "from app screenshots" }, self.captured)
     }
 
     /// The moment the snapshot stops describing the coming matchday: the team sheet's deadline, else a week after capture.
@@ -211,6 +173,9 @@ pub struct TeamSheet {
     pub bank_m: f64,
     pub start_budget_m: f64,
     pub unlimited_transfers: bool,
+    /// (matchday, official points of the team) of the last matchdays, oldest first
+    #[serde(default)]
+    pub past: Vec<(u32, i32)>,
     pub xi: Vec<TeamPlayer>,
     pub bench: Vec<TeamPlayer>,
 }
@@ -232,28 +197,22 @@ impl TeamSheet {
     /// The mismatch to show when value and bank together are not the starting budget.
     pub fn discrepancy(&self) -> Option<String> {
         let d = self.spend_m() - self.start_budget_m;
-        (d.abs() > 0.005).then(|| format!("{:.2}M + {:.2}M = {:.2}M, {:.2}M {} the {:.0}M every team started with. The screenshots do not say why, so both stay as the app showed them.", self.market_value_m, self.bank_m, self.spend_m(), d.abs(), if d > 0.0 { "above" } else { "below" }, self.start_budget_m))
+        (d.abs() > 0.005).then(|| format!("{:.2}M + {:.2}M = {:.2}M, {:.2}M {} the {:.0}M every team started with. The app does not say why, so both stay as the app showed them.", self.market_value_m, self.bank_m, self.spend_m(), d.abs(), if d > 0.0 { "above" } else { "below" }, self.start_budget_m))
     }
 }
 
 /// The newest snapshot and team sheet of the import folder, where they are newer than the bundled ones. A file that
 /// cannot be read is reported beside the sheet that is used instead.
 pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String>) {
-    let (mut sheet, mut team, mut errors, mut fixes) = (PriceSheet::bundled(), TeamSheet::bundled(), vec![], vec![]);
+    let (mut sheet, mut team, mut errors) = (PriceSheet::bundled(), TeamSheet::bundled(), vec![]);
     for f in std::fs::read_dir(import).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().to_lowercase();
-        let (csv, fix) = (name.contains("price") && name.ends_with(".csv"), name.contains("corrections") && name.ends_with(".json"));
-        let json = !fix && name.contains("team") && name.ends_with(".json");
-        if !name.contains("fantasy") || !(csv || json || fix) {
+        let (csv, json) = (name.contains("price") && name.ends_with(".csv"), name.contains("team") && name.ends_with(".json"));
+        if !name.contains("fantasy") || !(csv || json) {
             continue;
         }
         let text = std::fs::read_to_string(f.path()).map_err(|e| format!("{name}: {e}"));
-        if fix {
-            match text.and_then(|t| Corrections::parse(&t).map_err(|e| format!("{name}: {e}"))) {
-                Ok(c) => fixes.push(c),
-                Err(e) => errors.push(e),
-            }
-        } else if csv {
+        if csv {
             match text.and_then(|t| PriceSheet::parse(&name, &t)) {
                 Ok(s) if sheet.as_ref().is_none_or(|b| s.captured > b.captured) => sheet = Some(s),
                 Ok(_) => {}
@@ -266,9 +225,6 @@ pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String
                 Err(e) => errors.push(e),
             }
         }
-    }
-    if let Some(s) = &mut sheet {
-        fixes.iter().for_each(|c| s.correct(c));
     }
     (sheet, team, errors)
 }
@@ -295,7 +251,7 @@ pub fn scheduled_next(today: &str) -> BTreeMap<String, Vec<Next>> {
 pub fn code(club: &str) -> Option<&'static str> {
     static CODES: std::sync::OnceLock<HashMap<String, &'static str>> = std::sync::OnceLock::new();
     CODES.get_or_init(|| {
-        [("FC Bayern München", "FCB"), ("Borussia Dortmund", "BVB"), ("Bayer 04 Leverkusen", "B04"), ("RB Leipzig", "RBL"), ("VfB Stuttgart", "VFB"), ("Eintracht Frankfurt", "SGE"), ("TSG Hoffenheim", "TSG"), ("SC Freiburg", "SCF"), ("SV Werder Bremen", "SVW"), ("FC Augsburg", "FCA"), ("1. FSV Mainz 05", "M05"), ("Borussia Mönchengladbach", "BMG"), ("1. FC Union Berlin", "FCU"), ("1. FC Köln", "KOE"), ("Hamburger SV", "HSV"), ("FC Schalke 04", "S04"), ("SC Paderborn 07", "SCP"), ("SV Elversberg", "SVE")].into_iter().map(|(n, c)| (club_key(n), c)).collect()
+        [("FC Bayern München", "FCB"), ("Borussia Dortmund", "BVB"), ("Bayer 04 Leverkusen", "B04"), ("RB Leipzig", "RBL"), ("VfB Stuttgart", "VFB"), ("Eintracht Frankfurt", "SGE"), ("TSG Hoffenheim", "TSG"), ("SC Freiburg", "SCF"), ("SV Werder Bremen", "SVW"), ("FC Augsburg", "FCA"), ("1. FSV Mainz 05", "M05"), ("Borussia Mönchengladbach", "BMG"), ("1. FC Union Berlin", "FCU"), ("1. FC Köln", "KOE"), ("Hamburger SV", "HSV"), ("FC Schalke 04", "S04"), ("SC Paderborn 07", "SCP"), ("SV Elversberg", "ELV")].into_iter().map(|(n, c)| (club_key(n), c)).collect()
     }).get(club).copied()
 }
 
@@ -419,7 +375,7 @@ pub struct MatchReport {
     pub unmatched_dear: Vec<String>,
     /// app players without a row in the snapshot
     pub unmatched_players: Vec<String>,
-    /// club or position read differently in the snapshot: the app's own value stands
+    /// club or position differ from the match data: the official value stands
     pub conflicts: Vec<String>,
     /// point figures that contradict each other: shown as captured, left out of the calibration
     pub doubtful: Vec<String>,
@@ -441,7 +397,7 @@ impl MatchReport {
     /// The log file.
     pub fn text(&self, label: &str) -> String {
         let mut s = format!("{label}\n{}\n", self.summary());
-        for (t, v) in [("ALARM: clubs with too many players, the club column is wrong", &self.alarm), ("Club unknown (not counted in the limit per club)", &self.no_club), ("Official players of 9M or more without match data", &self.unmatched_dear), ("Official players without match data", &self.unmatched_rows), ("Players with match data but no official price", &self.unmatched_players), ("Club or position conflicts (the app's own value is used)", &self.conflicts), ("Points that contradict the average (not used to calibrate)", &self.doubtful), ("Matched on less than the whole name", &self.loose), ("Own squad", &self.squad), ("Lines that could not be read", &self.rejected)] {
+        for (t, v) in [("ALARM: clubs with too many players, the club column is wrong", &self.alarm), ("Club unknown (not counted in the limit per club)", &self.no_club), ("Official players of 9M or more without match data", &self.unmatched_dear), ("Official players without match data", &self.unmatched_rows), ("Players with match data but no official price", &self.unmatched_players), ("Club or position differ from the match data (the official value is used)", &self.conflicts), ("Points that contradict the average (not used to calibrate)", &self.doubtful), ("Matched on less than the whole name", &self.loose), ("Own squad", &self.squad), ("Lines that could not be read", &self.rejected)] {
             s += &format!("\n{t}: {}\n", v.len());
             for l in v {
                 s += &format!("  {l}\n");
@@ -531,8 +487,8 @@ pub struct Merged {
     pub moved: BTreeMap<u64, u64>,
 }
 
-/// Lays the snapshot over the players of the app. Price, points, average and availability are the official ones; club and
-/// position stay the app's own where it has them (a difference is logged). Rows without a player join the list with their
+/// Lays the snapshot over the players of the app. Price, points, club, position and the rest are the official ones
+/// (a difference from the match data is logged). Rows without a player join the list with their
 /// official numbers only. Squad players missing from both stay in the squad without a price or a projection.
 pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&TeamSheet>, played: u32) -> Merged {
     let mut rep = MatchReport { rejected: sheet.rejected.clone(), ..Default::default() };
@@ -546,16 +502,19 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
         if trusted.is_none() {
             rep.doubtful.push(format!("{}: {} points, {} per match", r.name, r.overall, r.avg.map(|a| a.to_string()).unwrap_or_else(|| "no average".into())));
         }
-        let official = Official { price_m: r.price_m, overall: r.overall, avg: r.avg, unavailable: r.unavailable, appearances: trusted };
+        let official = Official { price_m: r.price_m, overall: r.overall, avg: r.avg, unavailable: r.unavailable, appearances: trusted, last5: r.last5.clone() };
         let k = match of_row.get(&i) {
             Some(m) => {
                 let k = at[&m.id];
-                let p = &players[k];
+                let p = &mut players[k];
                 if !r.club.is_empty() && p.club != club_key(&r.club) {
-                    rep.conflicts.push(format!("{}: {} in the snapshot, {} in the app", r.name, r.club, p.team));
+                    rep.conflicts.push(format!("{}: {} officially, {} in the match data", r.name, r.club, p.team));
+                    p.club = club_key(&r.club);
+                    p.team = r.club.clone();
                 }
                 if p.pos != r.pos {
-                    rep.conflicts.push(format!("{}: {} in the snapshot, {} in the app", r.name, r.pos.label(), p.pos.label()));
+                    rep.conflicts.push(format!("{}: {} officially, {} in the match data", r.name, r.pos.label(), p.pos.label()));
+                    p.pos = r.pos;
                 }
                 if m.how != How::Name {
                     rep.loose.push(format!("{} -> {} ({})", r.name, p.name, m.how.label()));

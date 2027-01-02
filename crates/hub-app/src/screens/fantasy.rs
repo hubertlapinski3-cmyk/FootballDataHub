@@ -4,7 +4,7 @@
 use super::*;
 use crate::layout::Class;
 use egui::{CornerRadius, Rect, ScrollArea};
-use matchhub::fantasy::{self as fx, Evidence, Keep, MatchLine, Next, Panel, PlayerSeason, Pos, Predictions, Projections, Scorecard, Src, Strength};
+use matchhub::fantasy::{self as fx, Evidence, Keep, MatchLine, Next, PlayerSeason, Pos, Predictions, Projections, Scorecard, Strength};
 use matchhub::{fantasy_model as fm, fantasy_official as fo};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -49,12 +49,17 @@ pub struct FantasyUi {
     pub predictions: Predictions,
     pub pred_loaded: bool,
     pub cards: Vec<Scorecard>,
-    /// 0 Best Buys, 1 Planner
+    /// 0 Team, 1 Transfers, 2 Plan, 3 Best buys
     pub tab: usize,
-    pub swaps: Vec<(u64, u64)>,
+    /// the matchday whose projection the pitch shows: 1 is the next one
+    pub md: usize,
+    /// the squad with transfers that are not confirmed yet
+    pub draft: Option<Vec<u64>>,
+    /// transfers are unlimited until the deadline
     pub wildcard: bool,
-    pub swap_out: Option<u64>,
-    pub swap_in: Option<u64>,
+    /// the player waiting for somebody to change places with
+    pub sub: Option<u64>,
+    pub market: fantasy_views::Market,
     pub note: Option<String>,
     /// the official price snapshot and team in use, and the files that could not be read
     pub sheet: Option<fo::PriceSheet>,
@@ -80,7 +85,17 @@ pub struct FantasyUi {
 
 impl Default for FantasyUi {
     fn default() -> Self {
-        FantasyUi { pos: 0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), started: false, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, swaps: vec![], wildcard: false, swap_out: None, swap_in: None, note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
+        FantasyUi { pos: 0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), started: false, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, md: 1, draft: None, wildcard: false, sub: None, market: Default::default(), note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
+    }
+}
+
+impl FantasyUi {
+    /// Closes the page on top of the tabs; false when there is none.
+    pub fn close(&mut self) -> bool {
+        if self.selected.take().is_some() {
+            return true;
+        }
+        self.tab == 1 && std::mem::take(&mut self.market.open)
     }
 }
 
@@ -97,7 +112,7 @@ fn sort_value(p: &PlayerSeason, sort: usize) -> Option<f64> {
 }
 
 /// The three-letter tag of a club for the next-opponent badges: `BVB (H)`.
-fn tag(n: &Next) -> String {
+pub(super) fn tag(n: &Next) -> String {
     if let Some(c) = fo::code(&n.opponent_club) {
         return format!("{c} {}", if n.home { "H" } else { "A" });
     }
@@ -106,7 +121,7 @@ fn tag(n: &Next) -> String {
     format!("{t} {}", if n.home { "H" } else { "A" })
 }
 
-fn pos_pill(ui: &mut Ui, pos: Pos) {
+pub(super) fn pos_pill(ui: &mut Ui, pos: Pos) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(38.0, 18.0), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(BUTTON_RADIUS), BG_CONTROL);
     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, pos.label(), semi(11.0), accent());
@@ -371,7 +386,7 @@ impl App {
         }
     }
 
-    fn fantasy_members(&self) -> Vec<fx::Member> {
+    pub(super) fn fantasy_members(&self) -> Vec<fx::Member> {
         self.fantasy.keep.squad.iter().filter_map(|id| self.fantasy.rated.iter().find(|p| p.id == *id)).map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: self.fantasy.proj.expected(p.id, 1) }).collect()
     }
 
@@ -388,7 +403,16 @@ impl App {
         self.fantasy_start(&ctx);
         self.fantasy_refresh(ui.ctx().input(|i| i.pointer.any_down()), &ctx);
         egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
-            if top_bar(ui, "Build your", "Fantasy") {
+            if self.fantasy.selected.is_some_and(|i| self.fantasy_player(i).is_none()) {
+                self.fantasy.selected = None;
+            }
+            let wide = self.class != Class::Compact && ui.available_width() >= 1000.0;
+            let (over, title) = match self.fantasy.selected.and_then(|i| self.fantasy_player(i)) {
+                Some(p) => ("Fantasy".to_string(), p.name.clone()),
+                None if self.fantasy.market.open && self.fantasy.tab == 1 && !wide => ("Transfers".into(), "Filter".into()),
+                None => ("Build your".into(), "Fantasy".into()),
+            };
+            if top_bar(ui, &over, &title) {
                 self.back();
             }
             let (running, err, matches) = {
@@ -405,60 +429,41 @@ impl App {
                 }
                 return;
             }
-            let wide = self.class != Class::Compact && ui.available_width() >= 1000.0;
-            let scope = format!("Official Bundesliga Fantasy Manager 2026/27 · {matches} matches · a Star scores 1.5x");
-            ScrollArea::vertical().id_salt("fantasy").show(ui, |ui| {
+            let page = self.fantasy.selected;
+            let filter = self.fantasy.tab == 1 && self.fantasy.market.open && !wide;
+            if page.is_none() && !filter {
+                ui.add_space(8.0);
+                if let Some(i) = tab_row(ui, &["Team", "Transfers", "Plan", "Best buys"], self.fantasy.tab) {
+                    self.fantasy.tab = i;
+                    self.fantasy.sub = None;
+                }
+            }
+            let bar = self.fantasy_bar_h(wide);
+            let h = (ui.available_height() - bar).max(120.0);
+            // each page keeps its own place, so the market stands where it was after a look at a player
+            ScrollArea::vertical().id_salt(("fantasy", self.fantasy.tab, filter, page)).max_height(h).auto_shrink([true, bar == 0.0]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width());
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    for (i, l) in ["Best Buys", "My team", "Transfers"].iter().enumerate() {
-                        if chip(ui, l, self.fantasy.tab == i, true) {
-                            self.fantasy.tab = i;
-                        }
+                match (page, self.fantasy.tab) {
+                    (Some(id), _) => self.fantasy_player_page(ui, id, wide),
+                    (_, 0) => self.fantasy_team_tab(ui, wide),
+                    (_, 1) => self.fantasy_transfers_tab(ui, wide),
+                    (_, 2) => self.fantasy_plan_tab(ui, wide),
+                    _ => {
+                        self.fantasy_origin(ui);
+                        self.fantasy_filters(ui);
+                        ui.label(RichText::new(format!("{matches} matches on this device · a Star scores 1.5x")).font(body(12.0)).color(sub()));
+                        self.fantasy_stars(ui);
+                        ui.add_space(12.0);
+                        let w = ui.available_width();
+                        self.fantasy_table(ui, w, !wide);
                     }
-                    if wide {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(&scope).font(body(12.0)).color(TEXT_MUTED)));
-                    }
-                });
-                ui.add_space(8.0);
-                self.fantasy_sources(ui);
-                if self.fantasy.tab >= 1 {
-                    ui.add_space(8.0);
-                    self.fantasy_planner(ui, wide);
-                    ui.add_space(24.0);
-                    return;
-                }
-                self.fantasy_filters(ui);
-                if !wide {
-                    ui.label(RichText::new(&scope).font(body(12.0)).color(sub()));
-                }
-                self.fantasy_stars(ui);
-                ui.add_space(12.0);
-                let w = ui.available_width();
-                let gap = 20.0;
-                let side_w = 360.0;
-                if wide {
-                    let table_w = w - side_w - gap;
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        ui.allocate_ui_with_layout(Vec2::new(table_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                            ui.set_width(table_w);
-                            pane_spacing(ui);
-                            self.fantasy_table(ui, table_w, false);
-                        });
-                        ui.allocate_ui_with_layout(Vec2::new(side_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                            ui.set_width(side_w);
-                            pane_spacing(ui);
-                            self.fantasy_side(ui);
-                        });
-                    });
-                } else {
-                    self.fantasy_table(ui, w, true);
-                    ui.add_space(12.0);
-                    self.fantasy_side(ui);
                 }
                 ui.add_space(24.0);
             });
+            if bar > 0.0 {
+                self.fantasy_bar(ui, wide);
+            }
         });
     }
 
@@ -858,7 +863,7 @@ impl App {
     }
 
     /// Keeps a start chance. The usual one (fit, or out for a player the official app marks as unavailable) needs no entry.
-    fn fantasy_set_start(&mut self, id: u64, pct: u8) {
+    pub(super) fn fantasy_set_start(&mut self, id: u64, pct: u8) {
         let usual = if self.fantasy_player(id).is_some_and(|p| p.unavailable()) { 0 } else { 100 };
         if pct == usual {
             self.fantasy.keep.start.remove(&id);
@@ -868,308 +873,43 @@ impl App {
         self.fantasy_save();
     }
 
-    fn fantasy_side(&mut self, ui: &mut Ui) {
-        if let Some(p) = self.fantasy.selected.and_then(|id| self.fantasy.rated.iter().find(|p| p.id == id)).cloned() {
-            self.fantasy_breakdown(ui, &p);
-            ui.add_space(12.0);
-        }
-        self.fantasy_squad(ui);
-    }
-
-    fn fantasy_breakdown(&mut self, ui: &mut Ui, p: &PlayerSeason) {
-        card(lt()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().interact_size.y = 20.0;
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.horizontal(|ui| {
-                match self.face_tex(p.id, &p.name) {
-                    Some(f) => {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
-                        super::avatar_disc(ui.painter(), r.center(), 28.0, &p.name, Some(&f), Stroke::new(1.0, BORDER_SUBTLE), TEXT_SECONDARY);
-                    }
-                    None => self.club_crest_in(ui, &p.team, matchhub::crests::country_of_slug("bundesliga"), 44.0),
-                }
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.add(egui::Label::new(RichText::new(&p.name).font(head(20.0)).color(fg())).truncate());
-                    ui.horizontal(|ui| {
-                        pos_pill(ui, p.pos);
-                        ui.add(egui::Label::new(RichText::new(format!("{} · {} matches · {:.0} min", p.team, p.matches, p.minutes)).font(body(12.0)).color(sub())).truncate());
-                    });
-                });
-            });
-            ui.add_space(6.0);
-            let cur = self.fantasy.keep.start.get(&p.id).copied().unwrap_or(if p.unavailable() { 0 } else { 100 });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Start chance").font(body(12.0)).color(sub()));
-                egui::ComboBox::from_id_salt(("fantasy_start", p.id)).selected_text(fx::START_CHOICES.iter().find(|c| c.0 == cur).map(|c| format!("{}% {}", c.0, c.1)).unwrap_or_default()).width(130.0).show_ui(ui, |ui| {
-                    for (pct, label) in fx::START_CHOICES {
-                        if ui.selectable_label(cur == pct, format!("{pct}% {label}")).clicked() {
-                            self.fantasy_set_start(p.id, pct);
-                        }
-                    }
-                });
-            });
-            ui.add_space(4.0);
-            self.fantasy_model_card(ui, p);
-            if p.evidence != Evidence::Events {
-                return;
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new(format!("{} points counted from match data, {:.1} per 90 (not the official total)", p.total, p.pts_90)).font(body(12.0)).color(sub()));
-            ui.label(RichText::new("Season point sources").font(bold(12.0)).color(TEXT_SECONDARY));
-            let b = fx::breakdown(&p.tally, p.pos);
-            let max = b.iter().map(|x| x.1.abs()).max().unwrap_or(1).max(1) as f32;
-            for (panel, v) in b {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let (lr, _) = ui.allocate_exact_size(Vec2::new(112.0, 20.0), Sense::hover());
-                    ui.painter().text(lr.left_center(), egui::Align2::LEFT_CENTER, panel.label(), body(12.0), sub());
-                    let (tr, _) = ui.allocate_exact_size(Vec2::new((ui.available_width() - 48.0).max(40.0), 20.0), Sense::hover());
-                    let track = Rect::from_center_size(tr.center(), Vec2::new(tr.width(), 6.0));
-                    ui.painter().rect_filled(track, CornerRadius::same(3), BG_SURFACE);
-                    let w = track.width() * v.abs() as f32 / max;
-                    ui.painter().rect_filled(Rect::from_min_size(track.min, Vec2::new(w, 6.0)), CornerRadius::same(3), if panel == Panel::Deductions { RATING_LOW } else { TEXT_SECONDARY });
-                    let (vr, _) = ui.allocate_exact_size(Vec2::new(40.0, 20.0), Sense::hover());
-                    ui.painter().text(vr.right_center(), egui::Align2::RIGHT_CENTER, format!("{v:+}"), semi(12.0), fg());
-                });
-            }
-            // the rules behind the numbers, biggest first
-            let mut lines: Vec<(&str, u32, i32)> = Src::ALL.iter().filter(|s| p.tally[**s as usize] > 0).map(|s| (s.rule().label, p.tally[*s as usize], p.tally[*s as usize] as i32 * s.rule().pts[p.pos.idx()])).collect();
-            lines.sort_by_key(|l| -l.2.abs());
-            ui.add_space(6.0);
-            for (label, n, pts) in lines.into_iter().take(6) {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{label} × {n}")).font(body(12.0)).color(sub()));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(format!("{pts:+}")).font(semi(12.0)).color(if pts < 0 { RATING_LOW } else { fg() }));
-                    });
-                });
-            }
-        });
-    }
-
-    fn fantasy_squad(&mut self, ui: &mut Ui) {
-        let by_id: BTreeMap<u64, PlayerSeason> = self.fantasy.rated.iter().map(|p| (p.id, p.clone())).collect();
-        let squad: Vec<PlayerSeason> = self.fantasy.keep.squad.iter().filter_map(|i| by_id.get(i).cloned()).collect();
-        let proj = self.fantasy.proj.clone();
-        let score = |p: &PlayerSeason| proj.expected(p.id, 1);
-        let members: Vec<fx::Member> = squad.iter().map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: score(p) }).collect();
-        let pairs: Vec<(Pos, &str)> = squad.iter().map(|p| (p.pos, p.club.as_str())).collect();
-        let problems: Vec<String> = fx::squad_problems(&pairs, true).into_iter().map(|t| self.fantasy_problem(t)).collect();
-        let mut remove: Option<u64> = None;
-        let mut star: Option<u64> = None;
-        let mut add: Option<u64> = None;
-        let (mut auto_build, mut opt_xi) = (false, false);
-        let note = self.fantasy.note.clone();
-        card(lt()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().interact_size.y = 22.0;
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new("Squad & Auto-11").font(bold(13.0)).color(accent()));
-            ui.label(RichText::new(format!("{} of {} players · 2 GK, 4 to 6 DEF, 4 to 6 MID, 2 to 4 FOR, at most 3 per club", squad.len(), fx::SQUAD_SIZE)).font(body(12.0)).color(sub()));
-            let no_club: Vec<&str> = squad.iter().filter(|p| p.club.is_empty()).map(|p| p.short.as_str()).collect();
-            if !no_club.is_empty() {
-                ui.label(RichText::new(format!("Club unknown for {}: not counted in the limit of 3 per club", no_club.join(", "))).font(body(12.0)).color(RATING_MID));
-            }
-            ui.horizontal_wrapped(|ui| {
-                if cta(ui, "Auto-Build Optimal Squad", self.fantasy.report.alarm.is_empty()) {
-                    auto_build = true;
-                }
-                if ghost(ui, "Optimize My XI & Stars", lt()) {
-                    opt_xi = true;
-                }
-            });
-            if let Some(n) = &note {
-                ui.label(RichText::new(n).font(body(12.0)).color(sub()));
-            }
-            if let Some(id) = self.fantasy.selected {
-                if !self.fantasy.keep.squad.contains(&id) && by_id.contains_key(&id) && ghost(ui, "Add selected player to squad", lt()) {
-                    add = Some(id);
-                }
-            }
-            for p in &squad {
-                ui.horizontal(|ui| {
-                    pos_pill(ui, p.pos);
-                    ui.add(egui::Label::new(RichText::new(&p.short).font(semi(13.0)).color(fg())).truncate());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Remove").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
-                            remove = Some(p.id);
-                        }
-                        let on = self.fantasy.keep.stars.contains(&p.id);
-                        if ui.add(egui::Button::new(RichText::new("1.5x").font(semi(11.0)).color(if on { ON_PRIMARY } else { fg() })).fill(if on { accent() } else { BG_SURFACE }).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
-                            star = Some(p.id);
-                        }
-                        ui.label(RichText::new(format!("{:.0}", score(p))).font(body(12.0)).color(sub()));
-                    });
-                });
-            }
-            for pr in &problems {
-                ui.label(RichText::new(pr).font(body(12.0)).color(RATING_MID));
-            }
-            if let Some(l) = fx::optimize_xi(&members) {
-                ui.add_space(8.0);
-                let chosen: Vec<u64> = if self.fantasy.keep.stars.len() == 3 && self.fantasy.keep.stars.iter().all(|i| l.eleven.ids.contains(i)) { self.fantasy.keep.stars.clone() } else { l.stars.to_vec() };
-                let total = fx::with_stars(&l.eleven, &members, &chosen);
-                ui.label(RichText::new(format!("Auto-11 · {}-{}-{} · {:.0} projected points", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, total)).font(bold(13.0)).color(fg()));
-                let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| by_id.get(i)).map(|p| (p.pos, p.short.clone(), if p.model.is_some() { score(p) } else { f64::NAN }, chosen.contains(&p.id), self.face_tex(p.id, &p.name))).collect();
-                ui.add_space(6.0);
-                tactics_pitch(ui, &eleven);
-                ui.label(RichText::new("The figures are our projected points, - where there is none; lime marks the three Stars at 1.5x.").font(body(12.0)).color(sub()));
-            }
-            if squad.is_empty() {
-                ui.label(RichText::new("Shortlist players, select one and add it here. Three Stars score 1.5x.").font(body(12.0)).color(sub()));
-            }
-        });
-        if auto_build {
-            self.fantasy_auto_build();
-        }
-        if opt_xi {
-            self.fantasy_optimize_xi();
-        }
-        let mut changed = false;
-        if let Some(id) = add {
-            let mut next: Vec<(Pos, String)> = squad.iter().map(|p| (p.pos, p.club.clone())).collect();
-            if let Some(p) = by_id.get(&id) {
-                next.push((p.pos, p.club.clone()));
-                let pairs: Vec<(Pos, &str)> = next.iter().map(|(a, b)| (*a, b.as_str())).collect();
-                let stop = self.fantasy_block(p).map(|why| format!("{}: {why}", p.short)).or_else(|| fx::squad_problems(&pairs, false).into_iter().next().map(|t| self.fantasy_problem(t)));
-                match stop {
-                    Some(t) => self.toast = Some((t, self.now + 3.0)),
-                    None => {
-                        self.fantasy.keep.squad.push(id);
-                        changed = true;
-                    }
-                }
-            }
-        }
-        if let Some(id) = remove {
-            self.fantasy.keep.squad.retain(|x| *x != id);
-            self.fantasy.keep.stars.retain(|x| *x != id);
-            changed = true;
-        }
-        if let Some(id) = star {
-            let s = &mut self.fantasy.keep.stars;
-            if let Some(i) = s.iter().position(|x| *x == id) {
-                s.remove(i);
-            } else if s.len() < 3 {
-                s.push(id);
-            } else {
-                self.toast = Some(("Three Stars at most".into(), self.now + 3.0));
-            }
-            changed = true;
-        }
-        if changed {
-            self.fantasy_save();
-        }
-    }
-}
-
-/// Position, name, projected points, whether the player is one of the three Stars, and the portrait.
-type PitchPlayer = (Pos, String, f64, bool, Option<(egui::TextureHandle, f32)>);
-
-/// The eleven on a dark pitch, attack at the top: portraits, or shirts for whom there is none.
-fn tactics_pitch(ui: &mut Ui, eleven: &[PitchPlayer]) {
-    let w = ui.available_width();
-    let h = (w * 1.2).min(560.0);
-    let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    let p = ui.painter_at(r);
-    let line = Stroke::new(1.0, BORDER_SUBTLE);
-    p.rect_filled(r, 20.0, BG_BASE);
-    p.rect_stroke(r, 20.0, line, egui::StrokeKind::Inside);
-    p.line_segment([r.left_center(), r.right_center()], line);
-    p.circle_stroke(r.center(), w * 0.13, line);
-    for top in [true, false] {
-        for (bw, bh) in [(0.52, 0.13), (0.24, 0.05)] {
-            let y = if top { r.top() } else { r.bottom() - h * bh };
-            p.rect_stroke(egui::Rect::from_min_size(egui::pos2(r.center().x - w * bw / 2.0, y), Vec2::new(w * bw, h * bh)), 4.0, line, egui::StrokeKind::Inside);
-        }
-    }
-    for (pos, y) in [(Pos::FOR, 0.14), (Pos::MID, 0.38), (Pos::DEF, 0.63), (Pos::GK, 0.86)] {
-        let row: Vec<&PitchPlayer> = eleven.iter().filter(|x| x.0 == pos).collect();
-        let cell = w / row.len().max(1) as f32;
-        for (i, (_, name, pts, star, face)) in row.iter().enumerate() {
-            let pts = if pts.is_nan() { "-".to_string() } else { format!("{pts:.0}") };
-            // the outer players of a line sit a little deeper, so a line reads as a shape and not as a row
-            let off = if row.len() > 2 { ((i as f32 + 0.5) / row.len() as f32 - 0.5).abs() * 0.07 * h } else { 0.0 };
-            let c = egui::pos2(r.left() + cell * (i as f32 + 0.5), r.top() + h * y + off - 6.0);
-            let mut under = c.y + 19.0;
-            if face.is_some() {
-                let ring = if *star { ACCENT } else { BORDER_SUBTLE };
-                super::avatar_disc(&p, c, 21.0, name, face.as_ref(), Stroke::new(if *star { 2.5 } else { 1.0 }, ring), TEXT_SECONDARY);
-                under = c.y + 24.0;
-                let g = p.layout_no_wrap(pts, fig(11.0), if *star { ACCENT } else { TEXT_SECONDARY });
-                p.galley(egui::pos2(c.x - g.size().x / 2.0, under + 13.0), g, TEXT_SECONDARY);
-            } else {
-                shirt(&p, c, 34.0, if *star { ACCENT } else { TEXT_PRIMARY });
-                p.text(egui::pos2(c.x, c.y + 2.0), egui::Align2::CENTER_CENTER, pts, egui::FontId::new(9.5, fig(9.5).family), ON_SILVER);
-            }
-            let g = super::one_line(ui, name, semi(10.5), TEXT_PRIMARY, cell - 4.0);
-            p.galley(egui::pos2(c.x - g.size().x / 2.0, under), g, TEXT_PRIMARY);
-        }
-    }
 }
 
 // ------------------------------------------------------------------ planner and accuracy
 
 impl App {
-    /// My team (the official squad, its best eleven, the next three matchdays) or Transfers (the plan, the sandbox and the
-    /// accuracy of past projections).
-    fn fantasy_planner(&mut self, ui: &mut Ui, wide: bool) {
+    /// The transfer plan, the next three matchdays of the squad, where the numbers come from and how good they were.
+    fn fantasy_plan_tab(&mut self, ui: &mut Ui, wide: bool) {
         let w = ui.available_width();
-        let mine = self.fantasy.tab == 1;
         if wide {
-            let gap = 20.0;
-            let side_w = if mine { 420.0 } else { 400.0 };
+            let side = 440.0;
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for (k, cw) in [w - side_w - gap, side_w].into_iter().enumerate() {
+                ui.spacing_mut().item_spacing.x = 20.0;
+                for (k, cw) in [w - side - 20.0, side].into_iter().enumerate() {
                     ui.allocate_ui_with_layout(Vec2::new(cw, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(cw);
                         pane_spacing(ui);
-                        match (mine, k) {
-                            (true, 0) => {
-                                self.fantasy_matrix(ui, cw);
-                                ui.add_space(12.0);
-                                self.fantasy_eleven(ui);
-                            }
-                            (true, _) => self.fantasy_team(ui),
-                            (false, 0) => self.fantasy_plan(ui),
-                            (false, _) => {
-                                self.fantasy_sandbox(ui);
-                                ui.add_space(12.0);
-                                self.fantasy_accuracy(ui);
-                            }
+                        if k == 0 {
+                            self.fantasy_matrix(ui, cw);
+                            ui.add_space(12.0);
+                            self.fantasy_plan(ui);
+                        } else {
+                            self.fantasy_sources(ui);
+                            ui.add_space(12.0);
+                            self.fantasy_accuracy(ui);
                         }
                     });
                 }
             });
-        } else if mine {
-            self.fantasy_team(ui);
-            ui.add_space(12.0);
-            self.fantasy_eleven(ui);
-            ui.add_space(12.0);
-            self.fantasy_matrix(ui, w);
         } else {
             self.fantasy_plan(ui);
             ui.add_space(12.0);
-            self.fantasy_sandbox(ui);
+            self.fantasy_matrix(ui, w);
+            ui.add_space(12.0);
+            self.fantasy_sources(ui);
             ui.add_space(12.0);
             self.fantasy_accuracy(ui);
         }
-    }
-
-    /// The best eleven of the squad for the next matchday, on the pitch.
-    fn fantasy_eleven(&mut self, ui: &mut Ui) {
-        let Some(l) = fx::optimize_xi(&self.fantasy_members()) else { return };
-        let stars = &self.fantasy.keep.stars;
-        let chosen: Vec<u64> = if stars.len() == 3 && stars.iter().all(|i| l.eleven.ids.contains(i)) { stars.clone() } else { l.stars.to_vec() };
-        let eleven: Vec<PitchPlayer> = l.eleven.ids.iter().filter_map(|i| self.fantasy.rated.iter().find(|p| p.id == *i)).cloned().collect::<Vec<_>>().iter().map(|p| (p.pos, p.short.clone(), if p.model.is_some() { self.fantasy.proj.expected(p.id, 1) } else { f64::NAN }, chosen.contains(&p.id), self.face_tex(p.id, &p.name))).collect();
-        card(lt()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            headline(ui, &format!("Tactics {}-{}-{}", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2), 34.0);
-            tactics_pitch(ui, &eleven);
-        });
     }
 
     fn fantasy_matrix(&mut self, ui: &mut Ui, width: f32) {
@@ -1271,133 +1011,6 @@ impl App {
             }
             ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), fig(if compact { 13.0 } else { 15.0 }), accent());
         });
-    }
-
-    /// Out to In transfers with budget, club and limit checks and the 3-MD gain, before anything is saved.
-    fn fantasy_sandbox(&mut self, ui: &mut Ui) {
-        let rated = self.fantasy.rated.clone();
-        let squad_ids = self.fantasy.keep.squad.clone();
-        let squad: Vec<fx::PoolPlayer> = squad_ids.iter().filter_map(|id| rated.iter().find(|p| p.id == *id)).map(|p| self.fantasy_pool_player(p)).collect();
-        let min = self.fantasy.min_minutes as f64;
-        let mut inn_pool: Vec<&PlayerSeason> = rated.iter().filter(|p| !squad_ids.contains(&p.id) && p.plays(min)).collect();
-        inn_pool.sort_by(|a, b| self.fantasy.proj.total(b.id).partial_cmp(&self.fantasy.proj.total(a.id)).unwrap());
-        // blocked players stay in the list, greyed, with the reason
-        let queued: Vec<u64> = self.fantasy.swaps.iter().map(|s| s.1).collect();
-        let blocked: BTreeMap<u64, String> = inn_pool.iter().filter_map(|p| Some((p.id, self.fantasy_block(p)?))).collect();
-        let mut free = 0;
-        inn_pool.retain(|p| {
-            free += !blocked.contains_key(&p.id) as usize;
-            free <= 120 || queued.contains(&p.id)
-        });
-        let pool: Vec<fx::PoolPlayer> = inn_pool.iter().map(|p| self.fantasy_pool_player(p)).collect();
-        let name = |id: u64| rated.iter().find(|p| p.id == id).map(|p| p.short.clone()).unwrap_or_default();
-        let mode = if self.fantasy.wildcard { fx::TransferMode::Unlimited } else { fx::TransferMode::Normal };
-        let budget = self.fantasy.keep.budget_m as f64;
-        let mut res = fx::evaluate_transfers(&squad, &pool, &self.fantasy.swaps, mode, budget, &self.fantasy.proj);
-        res.problems = res.problems.into_iter().map(|t| self.fantasy_problem(t)).collect();
-        let (mut queue, mut clear, mut commit, mut drop_at) = (false, false, false, None);
-        card(lt()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().interact_size.y = 22.0;
-            ui.spacing_mut().item_spacing.y = 5.0;
-            ui.label(RichText::new("Transfer sandbox").font(bold(13.0)).color(accent()));
-            ui.horizontal(|ui| {
-                if chip(ui, &(if ui.available_width() < 400.0 { format!("Normal ({})", fx::NORMAL_TRANSFER_LIMIT) } else { format!("Normal ({} per matchday)", fx::NORMAL_TRANSFER_LIMIT) }), !self.fantasy.wildcard, true) {
-                    self.fantasy.wildcard = false;
-                }
-                if chip(ui, "Unlimited", self.fantasy.wildcard, true) {
-                    self.fantasy.wildcard = true;
-                }
-            });
-            if squad.is_empty() {
-                ui.label(RichText::new("Build a squad first.").font(body(12.0)).color(sub()));
-                return;
-            }
-            let out_text = self.fantasy.swap_out.map(name).unwrap_or_else(|| "Out".into());
-            let in_text = self.fantasy.swap_in.map(name).unwrap_or_else(|| "In".into());
-            // both lists and the arrow share the card's width
-            let half = ((ui.available_width() - 40.0) / 2.0).min(150.0);
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("sandbox_out").truncate().selected_text(out_text).width(half).show_ui(ui, |ui| {
-                    for p in &squad {
-                        if ui.selectable_label(self.fantasy.swap_out == Some(p.id), format!("{} {}", p.pos.label(), name(p.id))).clicked() {
-                            self.fantasy.swap_out = Some(p.id);
-                        }
-                    }
-                });
-                ui.label(RichText::new(crate::icon::ARROW_RIGHT).font(body(13.0)).color(sub()));
-                egui::ComboBox::from_id_salt("sandbox_in").truncate().selected_text(in_text).width(half).show_ui(ui, |ui| {
-                    for p in &pool {
-                        if let Some(why) = blocked.get(&p.id) {
-                            ui.add_enabled(false, egui::Button::new(format!("{} {}: {why}", p.pos.label(), name(p.id))).truncate());
-                            continue;
-                        }
-                        if ui.selectable_label(self.fantasy.swap_in == Some(p.id), format!("{} {} {:.2}M", p.pos.label(), name(p.id), p.price)).clicked() {
-                            self.fantasy.swap_in = Some(p.id);
-                        }
-                    }
-                });
-            });
-            ui.horizontal(|ui| {
-                if ghost(ui, "Queue transfer", lt()) {
-                    queue = true;
-                }
-                if !self.fantasy.swaps.is_empty() && ghost(ui, "Clear", lt()) {
-                    clear = true;
-                }
-            });
-            for (i, (o, n)) in self.fantasy.swaps.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} for {}", name(*n), name(*o))).font(semi(12.0)).color(fg()));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new("Remove").font(semi(11.0)).color(fg())).fill(BG_SURFACE).corner_radius(CornerRadius::same(BUTTON_RADIUS))).clicked() {
-                            drop_at = Some(i);
-                        }
-                    });
-                });
-            }
-            if !self.fantasy.swaps.is_empty() {
-                ui.add_space(4.0);
-                let c = if res.delta_xp >= 0.0 { RATING_HIGH } else { RATING_LOW };
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{:+.0}", res.delta_xp)).font(fig(26.0)).color(c));
-                    ui.label(RichText::new("points gained over three matchdays").font(body(12.0)).color(sub()));
-                });
-                ui.label(RichText::new(format!("Next {:+.0} · second {:+.0} · third {:+.0} · squad {:.2}M of {:.2}M", res.after[0] - res.before[0], res.after[1] - res.before[1], res.after[2] - res.before[2], res.value, budget)).font(body(12.0)).color(sub()));
-                for pr in &res.problems {
-                    ui.label(RichText::new(pr).font(body(12.0)).color(RATING_MID));
-                }
-                if res.problems.is_empty() && cta(ui, "Commit transfers", true) {
-                    commit = true;
-                }
-            }
-        });
-        if queue {
-            if let (Some(o), Some(n)) = (self.fantasy.swap_out, self.fantasy.swap_in) {
-                if !self.fantasy.swaps.iter().any(|s| s.0 == o || s.1 == n) {
-                    self.fantasy.swaps.push((o, n));
-                }
-                self.fantasy.swap_out = None;
-                self.fantasy.swap_in = None;
-            }
-        }
-        if clear {
-            self.fantasy.swaps.clear();
-        }
-        if let Some(i) = drop_at {
-            self.fantasy.swaps.remove(i);
-        }
-        if commit {
-            self.fantasy.keep.squad = res.squad.clone();
-            self.fantasy.keep.stars.retain(|s| res.squad.contains(s));
-            let swaps = std::mem::take(&mut self.fantasy.swaps);
-            for id in &mut self.fantasy.keep.xi {
-                if let Some(s) = swaps.iter().find(|s| s.0 == *id) {
-                    *id = s.1;
-                }
-            }
-            self.fantasy_save();
-        }
     }
 
     /// The model scorecard: how last matchdays' pre-kickoff predictions did against the played matches.

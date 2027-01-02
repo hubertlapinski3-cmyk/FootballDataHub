@@ -17,6 +17,7 @@ pub use hub::{HubData, HubSlot, HubTab};
 mod scout;
 mod fantasy;
 mod fantasy_plan;
+mod fantasy_views;
 mod tables;
 mod player_stats;
 pub use player_stats::PlayerStatsUi;

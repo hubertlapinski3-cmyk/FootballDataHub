@@ -522,6 +522,25 @@ pub struct PlayerSeason {
     pub model: Option<crate::fantasy_model::Model>,
 }
 
+/// What a player did in a match, as the official app marks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Appeared {
+    Started,
+    Sub,
+    Out,
+}
+
+impl Appeared {
+    pub fn parse(s: &str) -> Option<Appeared> {
+        Some(match s {
+            "started" => Appeared::Started,
+            "sub" => Appeared::Sub,
+            "out" => Appeared::Out,
+            _ => return None,
+        })
+    }
+}
+
 /// What the official app showed for a player when the snapshot was taken.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Official {
@@ -531,6 +550,8 @@ pub struct Official {
     pub unavailable: bool,
     /// matches the two point figures agree on; `None` when they contradict each other
     pub appearances: Option<u32>,
+    /// the last five matches, oldest first
+    pub last5: Vec<Appeared>,
 }
 
 /// What stands behind a player's numbers.
@@ -723,6 +744,11 @@ pub const MAX_PER_CLUB: usize = 3;
 pub const SQUAD_MAX: [usize; 4] = [2, 6, 6, 4];
 /// And at least 4 defenders, 4 midfielders and 2 forwards in a full squad (bundesliga.com, 2026/27 season rules).
 pub const SQUAD_MIN: [usize; 4] = [2, 4, 4, 2];
+/// Whether these eleven positions make a formation the game allows.
+pub fn legal_eleven(pos: &[Pos]) -> bool {
+    let n = |p: Pos| pos.iter().filter(|x| **x == p).count();
+    n(Pos::GK) == 1 && formations().contains(&(n(Pos::DEF), n(Pos::MID), n(Pos::FOR)))
+}
 /// Formations of the starting eleven as (defenders, midfielders, forwards).
 pub fn formations() -> Vec<(usize, usize, usize)> {
     let mut v = vec![];

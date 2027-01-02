@@ -78,7 +78,7 @@ fn figure(ui: &mut Ui, label: &str, value: &str) {
 }
 
 /// A row with text at the left, cut to the room, and a figure at the right.
-fn split(ui: &mut Ui, left: &str, font: egui::FontId, right: &str, right_font: egui::FontId, c: Color32) {
+pub(super) fn split(ui: &mut Ui, left: &str, font: egui::FontId, right: &str, right_font: egui::FontId, c: Color32) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
     let g = ui.painter().layout_no_wrap(right.to_string(), right_font, c);
     let w = g.size().x;
@@ -187,7 +187,7 @@ impl App {
             let rep = &self.fantasy.report;
             ui.add_space(4.0);
             ui.label(RichText::new(rep.summary()).font(semi(13.0)).color(fg()));
-            note(ui, format!("{} official players of 9M or more without match data · {} app players without an official price · {} club or position conflicts, where the app's own value is used", rep.unmatched_dear.len(), rep.unmatched_players.len(), rep.conflicts.len()), sub());
+            note(ui, format!("{} official players of 9M or more without match data · {} app players without an official price · {} club or position conflicts, where the official value is used", rep.unmatched_dear.len(), rep.unmatched_players.len(), rep.conflicts.len()), sub());
             let list = |ui: &mut Ui, title: &str, v: &[String]| {
                 if v.is_empty() {
                     return;
@@ -226,81 +226,6 @@ impl App {
         self.fantasy_path().with_file_name("fantasy_match_report.txt")
     }
 
-    /// The squad as the official app showed it, with what the person changed since.
-    pub(super) fn fantasy_team(&mut self, ui: &mut Ui) {
-        let Some(sheet) = self.fantasy.team_sheet.clone() else { return };
-        let Some(team) = self.fantasy.team.clone() else { return };
-        let keep = self.fantasy.keep.clone();
-        let same = |a: &[u64], b: &[u64]| a.len() == b.len() && a.iter().all(|x| b.contains(x));
-        let official = same(&keep.squad, &team.squad()) && same(&keep.stars, &team.stars) && same(&keep.xi, &team.xi);
-        let stale = self.fantasy_stale();
-        let mut reset = false;
-        card(lt()).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 5.0;
-            headline(ui, "Your team", 30.0);
-            note(ui, format!("Official team tab, captured {}{}", sheet.captured, if official { "" } else { " · changed by you since" }), if stale { RATING_MID } else { sub() });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 24.0;
-                figure(ui, "Market value", &format!("{:.2}M", sheet.market_value_m));
-                figure(ui, "Bank", &format!("{:.2}M", sheet.bank_m));
-            });
-            let transfers = if stale { "Transfers: the window of the screenshot has closed, check the app".to_string() } else if sheet.unlimited_transfers { format!("Unlimited transfers until matchday {} starts", sheet.matchday) } else { format!("{} transfers per matchday", fx::NORMAL_TRANSFER_LIMIT) };
-            note(ui, transfers, fg());
-            if let Some(d) = sheet.discrepancy() {
-                note(ui, d, RATING_MID);
-            }
-            if !official {
-                let value: f64 = keep.squad.iter().filter_map(|id| self.fantasy_player(*id)).map(|p| self.fantasy_price(p)).sum();
-                note(ui, format!("Your changed squad: {value:.2}M, {:.2}M left of value plus bank", sheet.spend_m() - value), fg());
-            }
-            let xi: Vec<u64> = keep.xi.iter().copied().filter(|i| keep.squad.contains(i)).collect();
-            let bench: Vec<u64> = keep.squad.iter().copied().filter(|i| !xi.contains(i)).collect();
-            for (title, ids) in [("Starting eleven", xi), ("Bench", bench)] {
-                ui.add_space(8.0);
-                ui.label(RichText::new(format!("{title} · {}", ids.len()).to_uppercase()).font(semi(11.0)).color(TEXT_SECONDARY));
-                for id in ids {
-                    let Some(p) = self.fantasy_player(id) else { continue };
-                    self.fantasy_team_row(ui, p, keep.stars.contains(&id));
-                }
-            }
-            ui.add_space(6.0);
-            note(ui, "Right: official price, then our projection for the next matchday. The game counts your best eleven by points by itself; a Star who misses it loses the 1.5x.", sub());
-            if !official && ghost(ui, "Back to the official team", lt()) {
-                reset = true;
-            }
-        });
-        if reset {
-            fo::put_team(&mut self.fantasy.keep, &sheet, &team);
-            self.fantasy.swaps.clear();
-            self.fantasy_save();
-        }
-    }
-
-    fn fantasy_team_row(&self, ui: &mut Ui, p: &PlayerSeason, star: bool) {
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
-        let q = ui.painter().clone();
-        let mid = r.center().y;
-        q.text(egui::pos2(r.left(), mid), egui::Align2::LEFT_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
-        let proj = self.fantasy.proj.get(p.id, 1).filter(|_| p.model.is_some()).map(|x| format!("{:.0}", x.expected_pts)).unwrap_or_else(|| "none".into());
-        q.text(egui::pos2(r.right(), mid), egui::Align2::RIGHT_CENTER, proj, fig(15.0), TEXT_PRIMARY);
-        let price = p.price_m.map(|v| format!("{v:.2}M")).unwrap_or_else(|| "no price".into());
-        q.text(egui::pos2(r.right() - 52.0, mid), egui::Align2::RIGHT_CENTER, price, body(13.0), if p.price_m.is_some() { TEXT_PRIMARY } else { RATING_MID });
-        let mut room = r.width() - 52.0 - 64.0 - 34.0;
-        if star {
-            room -= 62.0;
-        }
-        let g = one_line(ui, &p.short, semi(14.0), TEXT_PRIMARY, room.max(40.0));
-        let w = g.size().x;
-        q.galley(egui::pos2(r.left() + 34.0, mid - g.size().y / 2.0), g, TEXT_PRIMARY);
-        if star {
-            let s = Rect::from_min_size(egui::pos2(r.left() + 42.0 + w, mid - 9.0), Vec2::new(54.0, 18.0));
-            q.rect_filled(s, CornerRadius::same(9), ACCENT);
-            q.text(s.center(), egui::Align2::CENTER_CENTER, "Star 1.5x", bold(10.0), ON_PRIMARY);
-        }
-    }
-
     /// The ranked moves from the squad to the best fifteen, with the sums behind them.
     pub(super) fn fantasy_plan(&mut self, ui: &mut Ui) {
         if self.fantasy.sheet.is_none() {
@@ -311,7 +236,7 @@ impl App {
             (s.running, s.done.clone())
         };
         let budget = self.fantasy.keep.budget_m as f64;
-        let mut to_sandbox = None;
+        let mut load = None;
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 5.0;
@@ -388,13 +313,14 @@ impl App {
             if !unknown.is_empty() {
                 note(ui, format!("Club unknown for {}: not counted in the limit of {} per club, so check it in the official app.", unknown.join(", "), fx::MAX_PER_CLUB), RATING_MID);
             }
-            if !plan.moves.is_empty() && cta(ui, "Try it in the sandbox", true) {
-                to_sandbox = Some(plan.moves.iter().map(|m| (m.out, m.inn)).collect::<Vec<_>>());
+            if !plan.moves.is_empty() && cta(ui, "Put it into Transfers", true) {
+                load = Some(sol.squad.clone());
             }
         });
-        if let Some(s) = to_sandbox {
-            self.fantasy.swaps = s;
-            self.fantasy.wildcard = true;
+        if let Some(s) = load {
+            self.fantasy.draft = Some(s);
+            self.fantasy.market.mine = true;
+            self.fantasy.tab = 1;
         }
     }
 
