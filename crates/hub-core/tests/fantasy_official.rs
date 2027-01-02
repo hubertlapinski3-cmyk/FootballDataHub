@@ -44,13 +44,13 @@ fn the_bundled_snapshot_reads_whole() {
         assert_eq!(row(&s, n).price_m, p, "{n}");
     }
     assert_eq!(row(&s, "Otávio").overall, -10, "points can be negative");
-    assert_eq!(s.label(), "Official Bundesliga Fantasy data, read in the official app on 2027-01-02");
+    assert_eq!(s.label(), "Official Bundesliga Fantasy data, read in the official app on 2 Jan 2027");
 }
 
 #[test]
 fn another_extraction_drops_in_and_bad_input_is_reported() {
     let s = PriceSheet::parse("fantasy-prices-2027-02-10.csv", "\u{feff}club,name,pos,price_m,avg_pts,overall_pts,unavailable,owned\n\"X, Y\",A B,GK,4.50,,0,yes,\nZ,C D,DEF,free,1,1,,\nZ,,DEF,0,1,1,,\n").unwrap();
-    assert!(s.label().contains("from app screenshots on 2027-02-10"));
+    assert!(s.label().contains("from app screenshots on 10 Feb 2027"));
     assert_eq!((s.rows.len(), s.rows[0].club.as_str(), s.rows[0].unavailable), (1, "X, Y", true));
     assert_eq!(s.rejected.len(), 2, "a line without a price is not a price of 0");
     assert!(PriceSheet::parse("prices.csv", "name\n").unwrap_err().contains("date"));
@@ -214,13 +214,13 @@ fn the_squad_loads_fifteen_of_fifteen() {
 
     // put in once, kept afterwards, and carried over when match data arrives
     let mut k = Keep::default();
-    assert!(settle(&mut k, &m, &s, Some(&t)));
+    assert!(settle(&mut k, &m, Some(&t)));
     assert_eq!((k.squad.len(), k.budget_m), (15, 183.23));
     let maza = official_id("Ibrahim Maza");
     k.squad.retain(|i| *i != team.xi[0]);
     k.start.insert(maza, 75);
     let m2 = merge(vec![player(77, "Ibrahim Maza", "Leverkusen", Pos::MID, 13, 3), player(78, "Tom Rothe", "Union Berlin", Pos::DEF, 9, 1)], &s, Some(&t), 14);
-    assert!(settle(&mut k, &m2, &s, Some(&t)));
+    assert!(settle(&mut k, &m2, Some(&t)));
     assert_eq!(k.squad.len(), 14, "a later start does not undo what the person changed");
     assert!(k.squad.contains(&77) && k.squad.contains(&78) && k.stars.contains(&77) && k.start[&77] == 75);
     // a squad saved by 0.3.0, when three of them had no price row and stood under their surname, follows to the rows
@@ -229,7 +229,7 @@ fn the_squad_loads_fifteen_of_fifteen() {
         let id = if full == "Tom Rothe" { 78 } else { official_id(full) };
         old.squad.iter_mut().filter(|i| **i == id).for_each(|i| *i = official_id(short));
     }
-    assert!(old.squad != k.squad && settle(&mut old, &m2, &s, Some(&t)));
+    assert!(old.squad != k.squad && settle(&mut old, &m2, Some(&t)));
     assert_eq!(old.squad, k.squad);
 }
 
@@ -412,7 +412,7 @@ fn a_squad_survives_the_loss_of_the_match_data() {
     let (s, t) = (sheet(), TeamSheet::bundled().unwrap());
     let mut keep = Keep::default();
     let m = merge(vec![], &s, Some(&t), 14);
-    settle(&mut keep, &m, &s, Some(&t));
+    settle(&mut keep, &m, Some(&t));
     let good = keep.squad.clone();
     // the same players under the ids of match data that is gone now
     let old = |id: u64| id % 1_000_000 + 7;
@@ -420,7 +420,7 @@ fn a_squad_survives_the_loss_of_the_match_data() {
         v.iter_mut().for_each(|i| *i = old(*i));
     }
     keep.names = good.iter().map(|i| (old(*i), m.players.iter().find(|p| p.id == *i).unwrap().name.clone())).collect();
-    assert!(settle(&mut keep, &m, &s, Some(&t)));
+    assert!(settle(&mut keep, &m, Some(&t)));
     assert_eq!(keep.squad, good);
     assert!(keep.xi.iter().chain(&keep.stars).all(|i| good.contains(i)));
 }

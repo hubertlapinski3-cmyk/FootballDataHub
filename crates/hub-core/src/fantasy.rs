@@ -925,6 +925,8 @@ pub struct Keep {
     pub extra_points: ExtraPoints,
     /// the eleven as the person set it; the rest of the squad is the bench
     pub xi: Vec<u64>,
+    /// the squad with transfers that are not confirmed yet
+    pub draft: Option<Vec<u64>>,
     /// capture date of the official team last put in, so it is put in once per snapshot
     pub team_of: String,
     /// names of everybody above: when a player's id is gone (the match data was removed), the name finds the player again
@@ -933,13 +935,16 @@ pub struct Keep {
 
 impl Default for Keep {
     fn default() -> Self {
-        Keep { prices: BTreeMap::new(), start: BTreeMap::new(), shortlist: vec![], squad: vec![], stars: vec![], budget_m: default_budget(), extra_points: ExtraPoints::default(), xi: vec![], team_of: String::new(), names: BTreeMap::new() }
+        Keep { prices: BTreeMap::new(), start: BTreeMap::new(), shortlist: vec![], squad: vec![], stars: vec![], budget_m: default_budget(), extra_points: ExtraPoints::default(), xi: vec![], draft: None, team_of: String::new(), names: BTreeMap::new() }
     }
 }
 
 impl Keep {
     pub fn load(path: &std::path::Path) -> Keep {
-        let mut k: Keep = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut k: Keep = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).map_err(|_| {
+            // the next save would overwrite a file that cannot be read: a copy stays beside it
+            let _ = std::fs::copy(path, path.with_extension("broken.json"));
+        }).ok()).unwrap_or_default();
         // untouched old defaults give way to the official values; anything the person set stays
         if k.extra_points == OLD_EXTRA_POINTS {
             k.extra_points = EXTRA_POINTS;
@@ -947,11 +952,7 @@ impl Keep {
         k
     }
     pub fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        std::fs::write(path, serde_json::to_vec(self)?)?;
-        Ok(())
+        crate::ingest::write_whole(path, &serde_json::to_vec(self)?)
     }
     pub fn start_prob(&self, id: u64) -> f64 {
         self.start.get(&id).copied().unwrap_or(100).min(100) as f64 / 100.0
@@ -1439,11 +1440,7 @@ impl Predictions {
         std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
     pub fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        std::fs::write(path, serde_json::to_vec(self)?)?;
-        Ok(())
+        crate::ingest::write_whole(path, &serde_json::to_vec(self)?)
     }
     /// Keeps the snapshot, replacing an earlier one of the same matchday until its first kickoff: from the kickoff day on a
     /// snapshot is frozen. `now` is an ISO date or timestamp. True when it was stored.

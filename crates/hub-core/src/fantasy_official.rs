@@ -176,7 +176,7 @@ impl PriceSheet {
 
     /// The source line every official number carries.
     pub fn label(&self) -> String {
-        format!("Official Bundesliga Fantasy data, read {} on {}", if self.direct { "in the official app" } else { "from app screenshots" }, self.captured)
+        format!("Official Bundesliga Fantasy data, read {} on {}", if self.direct { "in the official app" } else { "from app screenshots" }, self.captured.format("%-d %b %Y"))
     }
 
     /// The moment the snapshot stops describing the coming matchday: the team sheet's deadline, else a week after capture.
@@ -689,7 +689,7 @@ pub fn crowded_clubs(players: &[PlayerSeason]) -> Vec<String> {
 
 /// Carries what the person saved over to the ids of today, and puts the official team in once per snapshot. True when
 /// something changed.
-pub fn settle(keep: &mut Keep, m: &Merged, sheet: &PriceSheet, team: Option<&TeamSheet>) -> bool {
+pub fn settle(keep: &mut Keep, m: &Merged, team: Option<&TeamSheet>) -> bool {
     let before = keep.clone();
     let here: BTreeMap<u64, &str> = m.players.iter().map(|p| (p.id, p.name.as_str())).collect();
     let lost = std::mem::take(&mut keep.names);
@@ -701,18 +701,19 @@ pub fn settle(keep: &mut Keep, m: &Merged, sheet: &PriceSheet, team: Option<&Tea
         let Some(name) = lost.get(&id).map(|n| fold(n)) else { return id };
         here.iter().find(|(_, n)| fold(n) == name).map(|(i, _)| *i).unwrap_or(id)
     };
-    for v in [&mut keep.squad, &mut keep.stars, &mut keep.shortlist, &mut keep.xi] {
+    for v in [&mut keep.squad, &mut keep.stars, &mut keep.shortlist, &mut keep.xi].into_iter().chain(&mut keep.draft) {
         v.iter_mut().for_each(|id| *id = now(*id));
     }
     keep.start = std::mem::take(&mut keep.start).into_iter().map(|(k, v)| (now(k), v)).collect();
-    let date = sheet.captured.to_string();
     if let (Some(t), Some(ids)) = (team, &m.team) {
+        // the day of the team, not of the prices: a newer price list alone leaves the squad as the person set it
+        let date = t.captured.to_string();
         if keep.team_of != date {
             put_team(keep, t, ids);
             keep.team_of = date;
         }
     }
-    for id in keep.squad.iter().chain(&keep.shortlist).chain(keep.start.keys()) {
+    for id in keep.squad.iter().chain(&keep.shortlist).chain(keep.draft.iter().flatten()).chain(keep.start.keys()) {
         if let Some(n) = here.get(id).map(|n| n.to_string()).or_else(|| lost.get(id).cloned()) {
             keep.names.insert(*id, n);
         }
@@ -725,6 +726,7 @@ pub fn put_team(keep: &mut Keep, t: &TeamSheet, ids: &Team) {
     keep.squad = ids.squad();
     keep.xi = ids.xi.clone();
     keep.stars = ids.stars.clone();
+    keep.draft = None;
     keep.budget_m = t.spend_m() as f32;
 }
 

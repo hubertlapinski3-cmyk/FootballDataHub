@@ -383,7 +383,7 @@ fn saves_and_claims_score_by_where_the_ball_came_from() {
 
 #[test]
 fn goalkeeper_saves_penalty_saves_cards_and_fouls_score() {
-    let mut card = |id, side, p, c| {
+    let card = |id, side, p, c| {
         let mut e = ev(id, side, p, Kind::Card, true, 30.0, 30.0, None);
         e.card = Some(c);
         e
@@ -861,4 +861,16 @@ fn solver_time_on_a_full_pool() {
     let pruned = prune(&c).len();
     let s = solve_squad(&c, 150.0).unwrap();
     eprintln!("{} candidates, {} after pruning, solved in {:?}, total {:.1}", c.len(), pruned, t.elapsed(), s.total);
+}
+
+#[test]
+fn a_saved_file_that_cannot_be_read_is_kept_beside_the_new_one() {
+    let dir = std::env::temp_dir().join(format!("datahub_keep_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("fantasy.json");
+    std::fs::write(&path, b"{\"squad\":[1,2").unwrap();
+    let k = matchhub::fantasy::Keep::load(&path);
+    k.save(&path).unwrap();
+    assert_eq!(std::fs::read(path.with_extension("broken.json")).unwrap(), b"{\"squad\":[1,2");
+    assert_eq!(matchhub::fantasy::Keep::load(&path), k);
 }

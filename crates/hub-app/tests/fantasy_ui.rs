@@ -72,7 +72,7 @@ fn transfers_stay_a_draft_until_they_are_confirmed() {
     let (out, kimmich, kane, diaz) = (id(&app, "Eggestein"), id(&app, "Kimmich"), id(&app, "Kane"), id(&app, "Díaz"));
     // fifteen already
     app.fantasy_trade(kimmich);
-    assert!(app.fantasy.draft.is_none());
+    assert!(app.fantasy.keep.draft.is_none());
     app.fantasy_trade(out);
     // fourteen cannot be confirmed
     app.fantasy_confirm();
@@ -83,7 +83,7 @@ fn transfers_stay_a_draft_until_they_are_confirmed() {
     app.fantasy_trade(kimmich);
     app.fantasy_confirm();
     let k = &app.fantasy.keep;
-    assert!(app.fantasy.draft.is_none() && k.squad.len() == 15 && k.squad.contains(&kimmich) && !k.squad.contains(&out));
+    assert!(app.fantasy.keep.draft.is_none() && k.squad.len() == 15 && k.squad.contains(&kimmich) && !k.squad.contains(&out));
     assert!(k.xi.len() == 11 && k.xi.contains(&kimmich), "he takes the place of the one who left");
     assert_eq!(k.stars, before.stars);
     // 27.94M are left: a second one for 27.63M fits once a forward has gone
@@ -93,7 +93,7 @@ fn transfers_stay_a_draft_until_they_are_confirmed() {
     // selling and buying back is no transfer
     app.fantasy_trade(diaz);
     app.fantasy_trade(id(&app, "Campbell"));
-    assert!(app.fantasy.draft.is_none());
+    assert!(app.fantasy.keep.draft.is_none());
 }
 
 #[test]
@@ -122,4 +122,71 @@ fn a_squad_that_is_not_full_still_stands_on_the_pitch() {
     }
     app.fantasy.keep.squad.clear();
     run(&mut app, &ctx, 412.0, 2);
+}
+
+#[test]
+fn a_draft_survives_a_restart_and_a_sold_player_who_is_out_can_come_back() {
+    let (mut app, ctx) = app("restart");
+    let before = app.fantasy.keep.squad.clone();
+    let karius = id(&app, "Karius");
+    app.fantasy.rated.iter_mut().find(|p| p.id == karius).unwrap().official.as_mut().unwrap().unavailable = true;
+    app.fantasy_trade(karius);
+    assert_eq!(app.fantasy_draft().len(), 14);
+    let mut again = App::new(&ctx, app.root.clone());
+    again.prefs.onboarded = true;
+    again.data.refresh_started = true;
+    again.fantasy.clock = app.fantasy.clock;
+    again.fantasy_set(vec![], Default::default(), 0);
+    again.stack = vec![Screen::Home, Screen::Fantasy];
+    run(&mut again, &ctx, 412.0, 2);
+    assert!(again.fantasy_draft().len() == 14 && again.fantasy.keep.squad == before);
+    app.fantasy_trade(karius);
+    assert!(app.fantasy.keep.draft.is_none(), "the official mark must not keep him from his own squad");
+}
+
+#[test]
+fn matches_fetched_while_the_app_is_open_reach_fantasy() {
+    let dir = std::env::temp_dir().join(format!("datahub_fantasyui_{}_fetched", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("catalog")).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = App::new(&ctx, dir.clone());
+    app.prefs.onboarded = true;
+    app.data.refresh_started = true;
+    app.stack = vec![Screen::Home, Screen::Fantasy];
+    run(&mut app, &ctx, 412.0, 2);
+    assert_eq!(app.fantasy.load.lock().unwrap().matches, 0);
+    let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
+    std::fs::copy(fx.join("catalog.json"), dir.join("catalog/catalog.json")).unwrap();
+    assert!(app.watch_data_now(&ctx));
+    let url = app.data.catalog.as_ref().unwrap().league("bundesliga").unwrap().matches[0].url.clone();
+    let packet = dir.join("catalog").join(url);
+    std::fs::create_dir_all(packet.parent().unwrap()).unwrap();
+    std::fs::copy(fx.join("sample_packet.json.gz"), packet).unwrap();
+    for _ in 0..200 {
+        run(&mut app, &ctx, 412.0, 1);
+        if app.fantasy.load.lock().unwrap().matches == 1 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    panic!("the new match was not read");
+}
+
+#[test]
+fn a_newer_price_list_is_taken_without_a_restart_and_leaves_the_squad_alone() {
+    let (mut app, ctx) = app("newer");
+    app.fantasy_trade(id(&app, "Eggestein"));
+    app.fantasy_trade(id(&app, "Kimmich"));
+    app.fantasy_confirm();
+    let squad = app.fantasy.keep.squad.clone();
+    std::fs::create_dir_all(app.import_dir()).unwrap();
+    std::fs::write(app.import_dir().join("fantasy-prices-2027-01-05.csv"), matchhub::fantasy_official::PRICES.1).unwrap();
+    app.tab(Screen::Home);
+    run(&mut app, &ctx, 412.0, 1);
+    app.now += 1.0;
+    app.tab(Screen::Fantasy);
+    run(&mut app, &ctx, 412.0, 2);
+    assert_eq!(app.fantasy.sheet.as_ref().unwrap().captured.to_string(), "2027-01-05");
+    assert_eq!(app.fantasy.keep.squad, squad);
 }

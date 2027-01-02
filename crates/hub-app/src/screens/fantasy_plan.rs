@@ -73,13 +73,13 @@ fn figure(ui: &mut Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(RichText::new(label.to_uppercase()).font(semi(11.0)).color(TEXT_SECONDARY));
-        ui.label(RichText::new(value).font(fig(24.0)).color(TEXT_PRIMARY));
+        ui.label(RichText::new(value).font(fig(24.0 * 100.0 / text_scale_pct() as f32)).color(TEXT_PRIMARY));
     });
 }
 
 /// A row with text at the left, cut to the room, and a figure at the right.
 pub(super) fn split(ui: &mut Ui, left: &str, font: egui::FontId, right: &str, right_font: egui::FontId, c: Color32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0 * text_scale_pct() as f32 / 100.0), Sense::hover());
     let g = ui.painter().layout_no_wrap(right.to_string(), right_font, c);
     let w = g.size().x;
     ui.painter().galley(egui::pos2(r.right() - w, r.center().y - g.size().y / 2.0), g, c);
@@ -242,8 +242,8 @@ impl App {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 5.0;
             headline(ui, "Transfer plan", 30.0);
-            let md = self.fantasy.team_sheet.as_ref().map(|t| t.matchday);
-            note(ui, format!("From your 15 to the best 15 for {}, each time the move that adds most at that point.", if self.fantasy_stale() { "the next matchday".into() } else { md.map(|m| format!("matchday {m}")).unwrap_or_else(|| "the next matchday".into()) }), sub());
+            let md = self.fantasy_matchday(1);
+            note(ui, format!("From your 15 to the best 15 for {}, each time the move that adds most at that point.", md.map(|m| format!("matchday {m}")).unwrap_or_else(|| "the next matchday".into())), sub());
             if let Some(t) = self.fantasy.team_sheet.as_ref().filter(|t| (t.spend_m() - budget).abs() < 0.01) {
                 note(ui, format!("Budget {budget:.2}M = official market value {:.2}M + official bank {:.2}M", t.market_value_m, t.bank_m), fg());
             } else {
@@ -270,8 +270,8 @@ impl App {
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
-                figure(ui, "Now", &format!("{:.0}", plan.before));
-                figure(ui, "After", &format!("{:.0}", sol.total));
+                figure(ui, "Now", &fantasy_views::grouped(plan.before.round() as i32));
+                figure(ui, "After", &fantasy_views::grouped(sol.total.round() as i32));
                 figure(ui, "Gain", &format!("{:+.0}", sol.total - plan.before));
             });
             note(ui, format!("Projected points of the best eleven, three Stars at 1.5x included. The best 15 costs at most {:.2}M, at least {:.2}M stays in the bank.", sol.cost, budget - sol.cost), sub());
@@ -319,7 +319,8 @@ impl App {
             }
         });
         if let Some(s) = load {
-            self.fantasy.draft = Some(s);
+            self.fantasy.keep.draft = Some(s);
+            self.fantasy_save();
             self.fantasy.market.mine = true;
             self.fantasy.tab = 1;
         }

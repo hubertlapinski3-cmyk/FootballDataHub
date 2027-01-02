@@ -54,7 +54,7 @@ fn kick_short(iso: &str) -> String {
 }
 
 /// `1,366`
-fn grouped(v: i32) -> String {
+pub(super) fn grouped(v: i32) -> String {
     let d = v.abs().to_string();
     let mut s = String::new();
     for (i, c) in d.chars().enumerate() {
@@ -119,9 +119,15 @@ fn caps(ui: &mut Ui, t: &str) {
     ui.label(RichText::new(t.to_uppercase()).font(semi(12.0)).color(TEXT_SECONDARY));
 }
 
+/// The text size of Settings as a factor: what is painted at fixed places grows with it.
+fn text_k() -> f32 {
+    text_scale_pct() as f32 / 100.0
+}
+
 /// Figures in one row, each over its label, sharing the width.
 fn figures(ui: &mut Ui, v: &[(&str, String, Color32)]) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 62.0), Sense::hover());
+    let k = text_k();
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 62.0 * k), Sense::hover());
     let p = ui.painter().clone();
     p.rect_filled(r, CornerRadius::same(CONTROL_RADIUS), BG_SURFACE);
     let w = r.width() / v.len() as f32;
@@ -131,9 +137,9 @@ fn figures(ui: &mut Ui, v: &[(&str, String, Color32)]) {
             p.line_segment([pos2(r.left() + w * i as f32, r.top() + 14.0), pos2(r.left() + w * i as f32, r.bottom() - 14.0)], Stroke::new(1.0, BORDER_SUBTLE));
         }
         let g = one_line(ui, value, fig(20.0), *col, w - 10.0);
-        p.galley(pos2(c - g.size().x / 2.0, r.top() + 10.0), g, *col);
+        p.galley(pos2(c - g.size().x / 2.0, r.top() + 10.0 * k), g, *col);
         let g = one_line(ui, label, body(12.0), TEXT_SECONDARY, w - 10.0);
-        p.galley(pos2(c - g.size().x / 2.0, r.top() + 37.0), g, TEXT_SECONDARY);
+        p.galley(pos2(c - g.size().x / 2.0, r.top() + 37.0 * k), g, TEXT_SECONDARY);
     }
 }
 
@@ -143,8 +149,9 @@ impl App {
         self.club_crest_in(&mut u, team, matchhub::crests::country_of_slug("bundesliga"), size);
     }
 
-    fn fantasy_matchday(&self, k: usize) -> Option<u32> {
-        self.fantasy.team_sheet.as_ref().filter(|_| !self.fantasy_stale()).map(|t| t.matchday + k as u32 - 1)
+    /// The number of a coming matchday, as long as the deadline of the team sheet has not passed.
+    pub(super) fn fantasy_matchday(&self, k: usize) -> Option<u32> {
+        self.fantasy.team_sheet.as_ref().filter(|t| self.fantasy.clock.unwrap_or_else(chrono::Utc::now) < t.deadline).map(|t| t.matchday + k as u32 - 1)
     }
 
     /// Time left to the deadline of the official team, `6d 9h`.
@@ -213,7 +220,10 @@ impl App {
     /// Portrait, name, club, points, the last five matches and the next one, with the price and one action at the right.
     /// Says whether the row was opened and whether the action was pressed.
     fn fantasy_row(&mut self, ui: &mut Ui, id: u64, w: f32, block: impl FnOnce(&App, &PlayerSeason) -> Block) -> (bool, bool) {
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, ROW_H), Sense::click());
+        let tk = text_k();
+        // large text on a narrow screen: the action goes below the text instead of beside it
+        let below = w / tk < 300.0;
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, if below { 104.0 * tk + 56.0 } else { ROW_H * tk }), Sense::click());
         if !ui.is_rect_visible(r) {
             return (false, false);
         }
@@ -225,21 +235,36 @@ impl App {
         let q = ui.painter().clone();
         q.rect_filled(r, CornerRadius::same(CONTROL_RADIUS), mix(BG_LIFT, BG_SURFACE, (hv * 60.0) as u32));
         // the action block
-        let br = Rect::from_min_max(pos2(r.right() - BLOCK_W - 6.0, r.top() + 6.0), pos2(r.right() - 6.0, r.bottom() - 6.0));
+        let br = Rect::from_min_max(if below { pos2(r.left() + 6.0, r.bottom() - 54.0) } else { pos2(r.right() - BLOCK_W * tk - 6.0, r.top() + 6.0) }, r.max - Vec2::splat(6.0));
+        // where the text ends
+        let (edge, foot) = if below { (r.right() - 4.0, br.top()) } else { (br.left(), r.bottom()) };
         let act = ui.interact(br, ui.scope_id().with(("fblock", id)), if b.on { Sense::click() } else { Sense::hover() });
         act.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, b.on, format!("{} {}", b.label, p.short)));
         let bh = if b.on { hover(ui, &act) } else { 0.0 };
         q.rect_filled(br, CornerRadius::same(TAG_RADIUS), mix(BG_LIFT, BG_BASE, (bh * 100.0) as u32));
         let old = if self.fantasy_stale() { RATING_MID } else { TEXT_PRIMARY };
-        q.text(pos2(br.center().x, br.top() + 22.0), Align2::CENTER_CENTER, p.price_m.map(|v| format!("{v:.2}M")).unwrap_or_else(|| "no price".into()), fig(16.0), if p.price_m.is_some() { old } else { RATING_MID });
+        let price = p.price_m.map(|v| format!("{v:.2}M")).unwrap_or_else(|| "no price".into());
+        let price_col = if p.price_m.is_some() { old } else { RATING_MID };
         let col = if b.on { b.col } else { TEXT_MUTED };
-        if !b.icon.is_empty() {
-            crate::icon::paint(&q, pos2(br.center().x, br.center().y + 2.0), b.icon, 20.0, false, col);
+        let ink = if b.on { TEXT_PRIMARY } else { TEXT_SECONDARY };
+        if below {
+            q.text(pos2(br.left() + 14.0, br.center().y), Align2::LEFT_CENTER, price, fig(16.0), price_col);
+            let g = one_line(ui, &b.label, body(12.0), ink, br.width() * 0.5);
+            let x = br.right() - 14.0 - g.size().x;
+            if !b.icon.is_empty() {
+                crate::icon::paint(&q, pos2(x - 18.0, br.center().y), b.icon, 20.0, false, col);
+            }
+            q.galley(pos2(x, br.center().y - g.size().y / 2.0), g, ink);
+        } else {
+            q.text(pos2(br.center().x, br.top() + 22.0 * tk), Align2::CENTER_CENTER, price, fig(16.0), price_col);
+            if !b.icon.is_empty() {
+                crate::icon::paint(&q, pos2(br.center().x, br.center().y + 2.0), b.icon, 20.0, false, col);
+            }
+            let g = one_line(ui, &b.label, body(12.0), ink, br.width() - 8.0);
+            q.galley(pos2(br.center().x - g.size().x / 2.0, br.bottom() - 24.0 * tk), g, ink);
         }
-        let g = one_line(ui, &b.label, body(12.0), if b.on { TEXT_PRIMARY } else { TEXT_SECONDARY }, BLOCK_W - 8.0);
-        q.galley(pos2(br.center().x - g.size().x / 2.0, br.bottom() - 24.0), g, TEXT_PRIMARY);
         // the portrait
-        let small = w < 400.0;
+        let small = w / tk < 400.0;
         let rad = if small { 24.0 } else { 30.0 };
         let c = pos2(r.left() + 12.0 + rad, r.top() + 14.0 + rad);
         let face = self.face_tex(p.id, &p.name);
@@ -251,63 +276,65 @@ impl App {
         }
         // the text
         let x = c.x + rad + 12.0;
-        let room = br.left() - 10.0 - x;
-        let whole = q.layout_no_wrap(p.name.clone(), semi(15.0), TEXT_PRIMARY).size().x <= room - 42.0;
-        let g = one_line(ui, if whole { &p.name } else { &p.short }, semi(15.0), TEXT_PRIMARY, room - 42.0);
+        let room = edge - 10.0 - x;
+        let whole = q.layout_no_wrap(p.name.clone(), semi(15.0), TEXT_PRIMARY).size().x <= room - 7.0 - 33.0 * tk;
+        let g = one_line(ui, if whole { &p.name } else { &p.short }, semi(15.0), TEXT_PRIMARY, room - 7.0 - 33.0 * tk);
         let nx = x + g.size().x;
-        q.galley(pos2(x, r.top() + 10.0), g, TEXT_PRIMARY);
-        let pr = Rect::from_min_size(pos2(nx + 7.0, r.top() + 11.5), Vec2::new(33.0, 16.0));
-        q.rect_filled(pr, 8.0, BG_CONTROL);
+        q.galley(pos2(x, r.top() + 10.0 * tk), g, TEXT_PRIMARY);
+        let pr = Rect::from_min_size(pos2(nx + 7.0, r.top() + 11.5 * tk), Vec2::new(33.0 * tk, 16.0 * tk));
+        q.rect_filled(pr, 8.0 * tk, BG_CONTROL);
         q.text(pr.center(), Align2::CENTER_CENTER, p.pos.label(), semi(10.5), TEXT_PRIMARY);
         if p.club.is_empty() {
-            fantasy_plan::small_tag(&q, pos2(x, r.top() + 41.0), "CLUB ?", RATING_MID);
+            fantasy_plan::small_tag(&q, pos2(x, r.top() + 41.0 * tk), "CLUB ?", RATING_MID);
         } else {
-            self.crest_at(ui, &p.team, pos2(x + 8.0, r.top() + 41.0), 16.0);
+            self.crest_at(ui, &p.team, pos2(x + 8.0, r.top() + 41.0 * tk), 16.0);
             let g = one_line(ui, &p.team, body(12.5), TEXT_SECONDARY, room - 22.0);
-            q.galley(pos2(x + 22.0, r.top() + 41.0 - g.size().y / 2.0), g, TEXT_SECONDARY);
+            q.galley(pos2(x + 22.0, r.top() + 41.0 * tk - g.size().y / 2.0), g, TEXT_SECONDARY);
         }
         // points, average and the last five share what is left
         let o = p.official.as_ref();
         let marks = o.map(|o| o.last5.clone()).unwrap_or_default();
         let mr = if small { 6.0 } else { 7.0 };
         let mw = if marks.is_empty() { 0.0 } else { marks.len() as f32 * (2.0 * mr + 3.0) };
-        let half = ((room - mw) / 2.0).min(96.0);
+        let half = ((room - mw) / 2.0).min(96.0 * tk);
         for (i, (v, l)) in [(o.map(|o| grouped(o.overall)), "total"), (o.and_then(|o| o.avg).map(|a| a.to_string()), "Ø match")].into_iter().enumerate() {
             let lx = x + half * i as f32;
-            q.text(pos2(lx, r.top() + 64.0), Align2::LEFT_CENTER, v.as_deref().unwrap_or("-"), fig(15.0), if v.is_some() { old } else { TEXT_MUTED });
-            q.text(pos2(lx, r.top() + 79.0), Align2::LEFT_CENTER, l, body(11.0), TEXT_SECONDARY);
+            q.text(pos2(lx, r.top() + 64.0 * tk), Align2::LEFT_CENTER, v.as_deref().unwrap_or("-"), fig(15.0), if v.is_some() { old } else { TEXT_MUTED });
+            q.text(pos2(lx, r.top() + 79.0 * tk), Align2::LEFT_CENTER, l, body(11.0), TEXT_SECONDARY);
         }
         if !marks.is_empty() {
-            last_marks(&q, pos2(br.left() - 7.0 - mw, r.top() + 64.0), mr, &marks);
-            q.text(pos2(br.left() - 10.0, r.top() + 79.0), Align2::RIGHT_CENTER, "last 5", body(11.0), TEXT_SECONDARY);
+            last_marks(&q, pos2(edge - 7.0 - mw, r.top() + 64.0 * tk), mr, &marks);
+            q.text(pos2(edge - 10.0, r.top() + 79.0 * tk), Align2::RIGHT_CENTER, "last 5", body(11.0), TEXT_SECONDARY);
         }
         // the next match: home and away code, then day and time
-        let y = r.bottom() - 17.0;
+        let y = foot - if below { 9.0 } else { 17.0 } * tk;
         let mut nx = x;
         if let Some(n) = self.fantasy.next.get(&p.club).and_then(|v| v.first()) {
             let own = fo::code(&p.club).map(str::to_string).unwrap_or_else(|| p.team.chars().take(3).collect::<String>().to_uppercase());
             let opp = tag(n).split(' ').next().unwrap_or("").to_string();
             for t in if n.home { [own, opp] } else { [opp, own] } {
                 let g = q.layout_no_wrap(t, semi(11.0), TEXT_PRIMARY);
-                let b = Rect::from_min_size(pos2(nx, y - 9.0), Vec2::new(g.size().x + 10.0, 18.0));
+                let b = Rect::from_min_size(pos2(nx, y - 9.0 * tk), Vec2::new(g.size().x + 10.0, 18.0 * tk));
                 q.rect_filled(b, 6.0, BG_BASE);
                 q.galley(b.center() - g.size() / 2.0, g, TEXT_PRIMARY);
                 nx = b.right() + 3.0;
             }
             let when = if n.estimated { "~ date open".to_string() } else { kick_short(&n.date) };
-            nx = q.text(pos2(nx + 5.0, y), Align2::LEFT_CENTER, when, body(12.0), TEXT_SECONDARY).right() + 7.0;
+            let g = one_line(ui, &when, body(12.0), TEXT_SECONDARY, edge - nx - 12.0);
+            q.galley(pos2(nx + 5.0, y - g.size().y / 2.0), g.clone(), TEXT_SECONDARY);
+            nx += g.size().x + 12.0;
         }
         if p.unavailable() {
             fantasy_plan::out_tag(&q, pos2(nx, y));
-        } else if nx + 62.0 < br.left() {
+        } else if nx + 20.0 + 42.0 * tk < edge {
             if let Some(e) = p.proj_next {
                 let mult = self.fantasy.proj.get(id, 1).map(|x| x.fixture_multiplier).unwrap_or(1.0);
-                let t = if nx + 112.0 < br.left() { format!("proj {e:.0}") } else { format!("{e:.0}") };
+                let t = if nx + 20.0 + 92.0 * tk < edge { format!("proj {e:.0}") } else { format!("{e:.0}") };
                 // the arrow says what the next opponent does to it
                 let arrow = if mult >= 1.03 { crate::icon::CARET_UP } else if mult <= 0.97 { crate::icon::CARET_DOWN } else { "" };
-                let right = br.left() - if arrow.is_empty() { 10.0 } else { 24.0 };
+                let right = edge - if arrow.is_empty() { 10.0 } else { 24.0 };
                 if !arrow.is_empty() {
-                    crate::icon::paint(&q, pos2(br.left() - 15.0, y), arrow, 12.0, false, ease_col(mult));
+                    crate::icon::paint(&q, pos2(edge - 15.0, y), arrow, 12.0, false, ease_col(mult));
                 }
                 q.text(pos2(right, y), Align2::RIGHT_CENTER, t, semi(12.0), ACCENT);
             }
@@ -404,7 +431,6 @@ impl App {
             if !official && self.fantasy.team.is_some() && ghost(ui, "Official team", lt()) {
                 if let (Some(s), Some(t)) = (self.fantasy.team_sheet.clone(), self.fantasy.team.clone()) {
                     fo::put_team(&mut self.fantasy.keep, &s, &t);
-                    self.fantasy.draft = None;
                     self.fantasy.sub = None;
                     self.fantasy_save();
                 }
@@ -430,13 +456,14 @@ impl App {
     /// Past matchdays with the official points of the team, then the next three with our projection: one of those is chosen.
     fn fantasy_strip(&mut self, ui: &mut Ui, xi: &[u64]) {
         let past = self.fantasy.team_sheet.as_ref().map(|t| t.past.clone()).unwrap_or_default();
+        let tk = text_k();
         let n = past.len() + 3;
         let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
-        ui.painter().rect_filled(r, 27.0, BG_SURFACE);
+        let (r, _) = ui.allocate_exact_size(Vec2::new(w, 46.0 * tk + 8.0), Sense::hover());
+        ui.painter().rect_filled(r, 23.0 * tk + 4.0, BG_SURFACE);
         let cw = (w - 8.0) / n as f32;
         for i in 0..n {
-            let c = Rect::from_min_size(pos2(r.left() + 4.0 + cw * i as f32, r.top() + 4.0), Vec2::new(cw, 46.0));
+            let c = Rect::from_min_size(pos2(r.left() + 4.0 + cw * i as f32, r.top() + 4.0), Vec2::new(cw, 46.0 * tk));
             let (top, low, on) = if let Some((md, pts)) = past.get(i) {
                 let resp = ui.interact(c, ui.scope_id().with(("fpast", *md)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.fantasy.past == Some(*md), format!("Matchday {md}")));
@@ -455,13 +482,15 @@ impl App {
                 }
                 (name, format!("~{}", grouped(self.fantasy_points(xi, k as u8).round() as i32)), self.fantasy.past.is_none() && self.fantasy.md == k)
             };
-            let p = ui.painter();
+            let p = ui.painter().clone();
             if on {
-                p.rect_filled(c, 23.0, ACCENT);
+                p.rect_filled(c, c.height().min(c.width()) / 2.0, ACCENT);
             }
             let past = i < past.len();
-            p.text(pos2(c.center().x, c.top() + 15.0), Align2::CENTER_CENTER, top, fig(15.0), if on { ON_PRIMARY } else if past { TEXT_SECONDARY } else { TEXT_PRIMARY });
-            p.text(pos2(c.center().x, c.top() + 32.0), Align2::CENTER_CENTER, low, body(11.5), if on { ON_PRIMARY } else { TEXT_SECONDARY });
+            p.text(pos2(c.center().x, c.top() + 15.0 * tk), Align2::CENTER_CENTER, top, fig(15.0), if on { ON_PRIMARY } else if past { TEXT_SECONDARY } else { TEXT_PRIMARY });
+            let ink = if on { ON_PRIMARY } else { TEXT_SECONDARY };
+            let g = one_line(ui, &low, body(if cw < 46.0 { 10.0 } else { 11.5 }), ink, cw - 2.0);
+            p.galley(pos2(c.center().x - g.size().x / 2.0, c.top() + 32.0 * tk - g.size().y / 2.0), g, ink);
         }
         if !past.is_empty() {
             let t = match self.fantasy.past {
@@ -474,14 +503,16 @@ impl App {
 
     /// The three Stars and the formation, side by side.
     fn fantasy_cards(&mut self, ui: &mut Ui, xi: &[u64]) {
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 112.0), Sense::hover());
+        let tk = text_k();
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0 + 60.0 * tk), Sense::hover());
         let w = (r.width() - 8.0) / 2.0;
         let a = Rect::from_min_size(r.min, Vec2::new(w, r.height()));
         let b = a.translate(Vec2::new(w + 8.0, 0.0));
         let q = ui.painter().clone();
         for (c, t) in [(a, "Star players 1.5x"), (b, "Formation")] {
             q.rect_filled(c, CornerRadius::same(CONTROL_RADIUS), BG_SURFACE);
-            q.text(pos2(c.center().x, c.top() + 17.0), Align2::CENTER_CENTER, t, semi(12.5), TEXT_PRIMARY);
+            let g = one_line(ui, t, semi(12.5), TEXT_PRIMARY, w - 12.0);
+            q.galley(pos2(c.center().x - g.size().x / 2.0, c.top() + 17.0 * tk - g.size().y / 2.0), g, TEXT_PRIMARY);
         }
         let mut stars: Vec<PlayerSeason> = self.fantasy.keep.stars.iter().filter_map(|i| self.fantasy_player(*i).cloned()).collect();
         stars.sort_by_key(|p| p.pos);
@@ -490,26 +521,27 @@ impl App {
         }
         let cw = (w - 8.0) / stars.len().max(1) as f32;
         for (i, p) in stars.iter().enumerate() {
-            let c = pos2(a.left() + 4.0 + cw * (i as f32 + 0.5), a.top() + 54.0);
+            let c = pos2(a.left() + 4.0 + cw * (i as f32 + 0.5), a.top() + 22.0 + 32.0 * tk);
             let face = self.face_tex(p.id, &p.name);
             super::avatar_disc(&q, c, 20.0, &p.name, face.as_ref(), Stroke::new(2.0, ACCENT), TEXT_SECONDARY);
             let g = one_line(ui, &p.short, body(11.5), TEXT_PRIMARY, cw - 2.0);
-            q.galley(pos2(c.x - g.size().x / 2.0, a.bottom() - 28.0), g, TEXT_PRIMARY);
+            q.galley(pos2(c.x - g.size().x / 2.0, a.bottom() - 28.0 * tk), g, TEXT_PRIMARY);
         }
         let n = |pos: Pos| xi.iter().filter(|i| self.fantasy_player(**i).is_some_and(|p| p.pos == pos)).count();
         let lines = [n(Pos::FOR), n(Pos::MID), n(Pos::DEF), n(Pos::GK)];
         for (k, c) in lines.iter().enumerate() {
             for i in 0..*c {
-                q.circle_filled(pos2(b.center().x + (i as f32 - (*c as f32 - 1.0) / 2.0) * 15.0, b.top() + 36.0 + k as f32 * 13.0), 3.6, TEXT_SECONDARY);
+                q.circle_filled(pos2(b.center().x + (i as f32 - (*c as f32 - 1.0) / 2.0) * 15.0, b.top() + 4.0 + 32.0 * tk + k as f32 * 13.0), 3.6, TEXT_SECONDARY);
             }
         }
-        q.text(pos2(b.center().x, b.bottom() - 18.0), Align2::CENTER_CENTER, format!("{} - {} - {}", lines[2], lines[1], lines[0]), fig(15.0), TEXT_PRIMARY);
+        q.text(pos2(b.center().x, b.bottom() - 18.0 * tk), Align2::CENTER_CENTER, format!("{} - {} - {}", lines[2], lines[1], lines[0]), fig(15.0), TEXT_PRIMARY);
     }
 
     /// The eleven on the pitch, attack at the top, and the bench below it.
     fn fantasy_pitch(&mut self, ui: &mut Ui, xi: &[u64], bench: &[u64]) {
         let w = ui.available_width();
         let sw = ((w - 20.0) / 5.0 - 5.0).clamp(54.0, 92.0);
+        let tk = text_k();
         let sh = sw * 1.42;
         let dip = sh * 0.12;
         let h = 4.0 * sh + 2.0 * dip + 5.0 * 12.0;
@@ -545,15 +577,15 @@ impl App {
             return;
         }
         ui.add_space(8.0);
-        let (r, _) = ui.allocate_exact_size(Vec2::new(w, sh + 62.0), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(Vec2::new(w, sh + 62.0 * tk), Sense::hover());
         ui.painter().rect_filled(r, CornerRadius::same(CARD_RADIUS), BG_CONTROL);
-        ui.painter().text(pos2(r.left() + 16.0, r.top() + 17.0), Align2::LEFT_CENTER, "Bench", semi(14.0), TEXT_PRIMARY);
+        ui.painter().text(pos2(r.left() + 16.0, r.top() + 17.0 * tk), Align2::LEFT_CENTER, "Bench", semi(14.0), TEXT_PRIMARY);
         let cell = ((w - 16.0) / bench.len() as f32).min(sw * 1.35);
         for (i, id) in bench.iter().enumerate() {
             let x = r.left() + 12.0 + cell * i as f32;
-            self.fantasy_shield(ui, *id, Rect::from_min_size(pos2(x, r.top() + 32.0), Vec2::new(sw.min(cell - 4.0), sh)));
+            self.fantasy_shield(ui, *id, Rect::from_min_size(pos2(x, r.top() + 32.0 * tk), Vec2::new(sw.min(cell - 4.0), sh)));
             if let Some(p) = self.fantasy_player(*id) {
-                ui.painter().text(pos2(x + sw.min(cell - 4.0) / 2.0, r.bottom() - 15.0), Align2::CENTER_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
+                ui.painter().text(pos2(x + sw.min(cell - 4.0) / 2.0, r.bottom() - 15.0 * tk), Align2::CENTER_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
             }
         }
     }
@@ -576,6 +608,8 @@ impl App {
         let edge = if pending { Stroke::new(2.5, RATING_MID) } else if star { Stroke::new(1.5, ACCENT) } else { Stroke::new(1.0, BORDER_SUBTLE) };
         q.add(egui::Shape::convex_polygon(vec![r.left_top(), r.right_top(), pos2(r.right(), r.top() + r.height() * 0.8), r.center_bottom(), pos2(r.left(), r.top() + r.height() * 0.8)], fill, edge));
         let u = r.width() / 66.0;
+        // drawn to the width of the pitch like a board, so the type does not follow the text size; the rows below do
+        let t = u / text_k();
         let top = r.top() + 13.0 * u;
         if star {
             star_mark(&q, pos2(r.left() + 11.0 * u, top), 6.0 * u, ACCENT);
@@ -590,16 +624,16 @@ impl App {
             None => row.as_ref().filter(|_| p.model.is_some()).map(|x| format!("{:.0}", x.expected_pts)),
         };
         let pts = pts.unwrap_or_else(|| "-".into());
-        q.text(pos2(r.right() - 12.0 * u, top), Align2::CENTER_CENTER, pts, fig(11.5 * u), if star { ACCENT } else { TEXT_PRIMARY });
+        q.text(pos2(r.right() - 12.0 * u, top), Align2::CENTER_CENTER, pts, fig(11.5 * t), if star { ACCENT } else { TEXT_PRIMARY });
         q.line_segment([pos2(r.left(), r.top() + 26.0 * u), pos2(r.right(), r.top() + 26.0 * u)], Stroke::new(1.0, BORDER_SUBTLE));
-        let g = one_line(ui, &p.short, semi(11.0 * u), TEXT_PRIMARY, r.width() - 4.0);
+        let g = one_line(ui, &p.short, semi(11.0 * t), TEXT_PRIMARY, r.width() - 4.0);
         q.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 28.0 * u), g, TEXT_PRIMARY);
         let when = match day {
             Some(Some(d)) => format!("{} min", d.minutes),
             Some(None) => "not listed".into(),
             None => row.map(|x| if x.estimated { format!("~{}", fo::code(&x.opponent_club).unwrap_or("?")) } else { kick_short(&x.date) }).or_else(|| self.fantasy.next.get(&p.club).and_then(|v| v.get(md as usize - 1)).filter(|n| !n.estimated).map(|n| kick_short(&n.date))).unwrap_or_else(|| "no match".into()),
         };
-        q.text(pos2(r.center().x, r.top() + 47.5 * u), Align2::CENTER_CENTER, when, body(10.0 * u), TEXT_SECONDARY);
+        q.text(pos2(r.center().x, r.top() + 47.5 * u), Align2::CENTER_CENTER, when, body(10.0 * t), TEXT_SECONDARY);
         let face = self.face_tex(id, &p.name);
         super::avatar_disc(&q, pos2(r.center().x, r.top() + 70.0 * u), 14.5 * u, &p.name, face.as_ref(), Stroke::NONE, TEXT_SECONDARY);
         if let Some(a) = day.flatten().and_then(|d| d.status) {
@@ -679,12 +713,13 @@ impl App {
 
     /// The squad with the transfers that are not confirmed yet.
     pub fn fantasy_draft(&self) -> Vec<u64> {
-        self.fantasy.draft.clone().unwrap_or_else(|| self.fantasy.keep.squad.clone())
+        self.fantasy.keep.draft.clone().unwrap_or_else(|| self.fantasy.keep.squad.clone())
     }
 
     /// Why this player cannot be bought into the draft now. The short text fits the action block.
     fn fantasy_no_buy(&self, draft: &[u64], bank: f64, p: &PlayerSeason) -> Option<(&'static str, String)> {
-        if let Some(why) = self.fantasy_block(p) {
+        // somebody of the squad who was sold in the draft can always be kept
+        if let Some(why) = self.fantasy_block(p).filter(|_| !self.fantasy.keep.squad.contains(&p.id)) {
             return Some((if p.unavailable() { "out" } else { "no price" }, why));
         }
         let of = |i: &u64| self.fantasy_player(*i);
@@ -693,6 +728,9 @@ impl App {
         }
         if draft.iter().filter_map(of).filter(|q| q.pos == p.pos).count() >= fx::SQUAD_MAX[p.pos.idx()] {
             return Some(("position full", format!("{} {} at most, sell one first", fx::SQUAD_MAX[p.pos.idx()], p.pos.label())));
+        }
+        if draft.len() >= fx::SQUAD_SIZE {
+            return Some(("sell first", format!("{} players already: sell one first", fx::SQUAD_SIZE)));
         }
         if self.fantasy_price(p) > bank + 1e-6 {
             return Some(("over budget", format!("costs {:.2}M, the bank holds {bank:.2}M", self.fantasy_price(p))));
@@ -708,15 +746,15 @@ impl App {
         } else {
             let Some(p) = self.fantasy_player(id).cloned() else { return };
             let bank = self.fantasy_bank(&d);
-            let why = if d.len() >= fx::SQUAD_SIZE { Some(format!("{} players already: sell one first", fx::SQUAD_SIZE)) } else { self.fantasy_no_buy(&d, bank, &p).map(|w| w.1) };
-            if let Some(w) = why {
+            if let Some((_, w)) = self.fantasy_no_buy(&d, bank, &p) {
                 self.toast = Some((format!("{}: {w}", p.short), self.now + 3.0));
                 return;
             }
             d.push(id);
         }
         let same = d.len() == self.fantasy.keep.squad.len() && d.iter().all(|i| self.fantasy.keep.squad.contains(i));
-        self.fantasy.draft = (!same).then_some(d);
+        self.fantasy.keep.draft = (!same).then_some(d);
+        self.fantasy_save();
     }
 
     /// What stands against confirming the draft.
@@ -742,7 +780,7 @@ impl App {
 
     /// Makes the draft the squad; whoever comes in takes the place of somebody who left.
     pub fn fantasy_confirm(&mut self) {
-        let Some(d) = self.fantasy.draft.clone() else { return };
+        let Some(d) = self.fantasy.keep.draft.clone() else { return };
         if !self.fantasy_draft_problems(&d).is_empty() {
             return;
         }
@@ -762,7 +800,7 @@ impl App {
         if !self.fantasy_legal(&self.fantasy.keep.xi.clone()) {
             self.fantasy.keep.xi = self.fantasy_line().0;
         }
-        self.fantasy.draft = None;
+        self.fantasy.keep.draft = None;
         self.fantasy.sub = None;
         self.fantasy.note = None;
         self.fantasy_save();
@@ -873,7 +911,7 @@ impl App {
             if d.contains(&p.id) {
                 return Block { icon: crate::icon::X, label: if squad.contains(&p.id) { "sell" } else { "take back" }.into(), col: RATING_LOW, on: true };
             }
-            match s.fantasy_no_buy(d, bank, p).filter(|_| !squad.contains(&p.id)) {
+            match s.fantasy_no_buy(d, bank, p) {
                 Some((t, _)) => Block { icon: "", label: t.into(), col: TEXT_MUTED, on: false },
                 None => Block { icon: crate::icon::PLUS, label: if squad.contains(&p.id) { "keep" } else { "buy" }.into(), col: ACCENT, on: true },
             }
@@ -894,7 +932,7 @@ impl App {
         caps(ui, "Sort by");
         for (i, l) in MARKET_SORTS.iter().enumerate() {
             let on = self.fantasy.market.sort == i;
-            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0 * text_k()), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, *l));
             let c = pos2(r.left() + 12.0, r.center().y);
             ui.painter().circle_stroke(c, 10.0, Stroke::new(1.5, if on { ACCENT } else { TEXT_MUTED }));
@@ -925,7 +963,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for (key, team) in chunk {
                     let on = self.fantasy.market.clubs.contains(key);
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(cw, 78.0), Sense::click());
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(cw, 62.0 + 16.0 * text_k()), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, team));
                     let t = hover(ui, &resp);
                     ui.painter().rect_filled(r, CornerRadius::same(CONTROL_RADIUS), if on { selected() } else { mix(BG_LIFT, BG_SURFACE, (t * 100.0) as u32) });
@@ -935,7 +973,7 @@ impl App {
                     self.crest_at(ui, team, pos2(r.center().x, r.top() + 31.0), 38.0);
                     let code = fo::code(key).map(str::to_string).unwrap_or_else(|| team.clone());
                     let g = one_line(ui, &code, semi(12.0), TEXT_PRIMARY, cw - 6.0);
-                    ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 23.0), g, TEXT_PRIMARY);
+                    ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 5.0 - 18.0 * text_k()), g, TEXT_PRIMARY);
                     if resp.on_hover_text(team).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !self.fantasy.market.clubs.remove(key) {
                         self.fantasy.market.clubs.insert(key.clone());
                     }
@@ -947,47 +985,57 @@ impl App {
 
     // -------------------------------------------------------------- what stays at the bottom edge
 
+    /// A turned phone: too low for the title, the tabs and a tall bar.
+    pub(super) fn fantasy_low(ui: &Ui) -> bool {
+        ui.ctx().content_rect().height() < 480.0 && ui.available_width() >= 560.0
+    }
+
     /// Height of the bar under the scrolled part of the page.
-    pub(super) fn fantasy_bar_h(&self, wide: bool) -> f32 {
+    pub(super) fn fantasy_bar_h(&self, wide: bool, low: bool) -> f32 {
         match (self.fantasy.selected.is_some(), self.fantasy.tab) {
             (true, _) => 72.0,
             (_, 1) if self.fantasy.market.open && !wide => 72.0,
-            (_, 1) => 132.0,
+            (_, 1) if low => 72.0,
+            (_, 1) => 82.0 + 50.0 * text_k(),
             _ => 0.0,
         }
     }
 
-    pub(super) fn fantasy_bar(&mut self, ui: &mut Ui, wide: bool) {
+    pub(super) fn fantasy_bar(&mut self, ui: &mut Ui, wide: bool, low: bool) {
         if let Some(id) = self.fantasy.selected {
             return self.fantasy_player_bar(ui, id);
         }
+        let d = self.fantasy_draft();
+        let bank = self.fantasy_bank(&d);
         if self.fantasy.market.open && !wide {
-            let d = self.fantasy_draft();
-            let n = self.fantasy_market_ids(&d, self.fantasy_bank(&d)).len();
+            let n = self.fantasy_market_ids(&d, bank).len();
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if ghost(ui, "Reset", lt()) {
                     self.fantasy.market.reset();
                 }
-                if cta(ui, &format!("Show {n} players"), true) {
+                if cta(ui, &format!("Show {n} player{}", if n == 1 { "" } else { "s" }), true) {
                     self.fantasy.market.open = false;
                 }
             });
             return;
         }
-        let d = self.fantasy_draft();
-        let bank = self.fantasy_bank(&d);
-        let changed = self.fantasy.draft.is_some();
+        let tk = text_k();
+        let changed = self.fantasy.keep.draft.is_some();
         let problems = if changed { self.fantasy_draft_problems(&d) } else { vec![] };
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 126.0), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), self.fantasy_bar_h(wide, low) - 6.0), Sense::hover());
         let r = Rect::from_min_max(pos2(r.left(), r.top() + 6.0), r.max);
         let q = ui.painter().clone();
         q.rect_filled(r, CornerRadius::same(CARD_RADIUS), BG_CONTROL);
-        let y = r.top() + 20.0;
+        // the words: above the controls, or beside them on a turned phone
+        let words = if low { r.width() * 0.44 } else { r.width() };
+        let y = r.top() + 20.0 * tk;
         let b = q.text(pos2(r.left() + 16.0, y), Align2::LEFT_CENTER, format!("{bank:.2}M"), fig(20.0), if bank < 0.0 { RATING_LOW } else { ACCENT });
-        q.text(pos2(b.right() + 6.0, y + 1.0), Align2::LEFT_CENTER, "bank", body(12.0), TEXT_SECONDARY);
+        let b = q.text(pos2(b.right() + 6.0, y + 1.0), Align2::LEFT_CENTER, "bank", body(12.0), TEXT_SECONDARY);
         let limit = if self.fantasy.wildcard { "unlimited".to_string() } else { format!("of {}", fx::NORMAL_TRANSFER_LIMIT) };
-        q.text(pos2(r.right() - 16.0, y), Align2::RIGHT_CENTER, format!("{} transfer{}, {limit}", self.fantasy_moved(&d), if self.fantasy_moved(&d) == 1 { "" } else { "s" }), semi(13.0), TEXT_PRIMARY);
+        let moved = self.fantasy_moved(&d);
+        let g = one_line(ui, &format!("{moved} transfer{}, {limit}", if moved == 1 { "" } else { "s" }), semi(13.0), TEXT_PRIMARY, r.left() + words - 16.0 - b.right() - 10.0);
+        q.galley(pos2(r.left() + words - 16.0 - g.size().x, y - g.size().y / 2.0), g, TEXT_PRIMARY);
         // one line: what is wrong, or what the change brings
         let points = |ids: &[u64]| {
             let m: Vec<fx::Member> = ids.iter().filter_map(|i| self.fantasy_player(*i)).map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: self.fantasy.proj.expected(p.id, 1) }).collect();
@@ -995,19 +1043,23 @@ impl App {
         };
         let (text, col) = match (problems.first(), changed) {
             (Some(p), _) => (p.clone(), RATING_MID),
-            (None, false) => (if self.fantasy_stale() { "The transfer window of this data has closed".into() } else { format!("Deadline in {}", self.fantasy_countdown()) }, TEXT_SECONDARY),
+            (None, false) => (if self.fantasy_matchday(1).is_none() { "The transfer window of this data has closed".into() } else { format!("Deadline in {}", self.fantasy_countdown()) }, TEXT_SECONDARY),
             _ => match (points(&self.fantasy.keep.squad), points(&d)) {
-                (Some(a), Some(b)) => (format!("Best eleven {} to {} projected points", grouped(a.round() as i32), grouped(b.round() as i32)), TEXT_PRIMARY),
+                (Some(a), Some(b)) => (format!("Best eleven ~{} to ~{} points", grouped(a.round() as i32), grouped(b.round() as i32)), TEXT_PRIMARY),
                 _ => (format!("{} of {} players", d.len(), fx::SQUAD_SIZE), TEXT_SECONDARY),
             },
         };
-        let g = one_line(ui, &text, body(12.5), col, r.width() - 32.0);
-        q.galley(pos2(r.left() + 16.0, r.top() + 37.0), g, col);
-        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left() + 8.0, r.bottom() - 60.0), pos2(r.right() - 8.0, r.bottom() - 4.0))).layout(Layout::left_to_right(Align::Center)));
+        let g = one_line(ui, &text, body(12.5), col, words - 32.0);
+        q.galley(pos2(r.left() + 16.0, r.top() + 37.0 * tk), g, col);
+        let left = if low { r.left() + words } else { r.left() + 8.0 };
+        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(left, r.bottom() - 60.0), pos2(r.right() - 8.0, r.bottom() - 4.0))).layout(Layout::left_to_right(Align::Center)));
         let ui = &mut u;
         ui.spacing_mut().item_spacing.x = 8.0;
-        let tw = (r.width() * 0.46).min(300.0);
-        ui.allocate_ui_with_layout(Vec2::new(tw, 56.0), Layout::top_down(Align::Min), |ui| {
+        // the two buttons keep their room, the switch takes what is left
+        let confirm = ui.painter().layout_no_wrap("Confirm".into(), semi(scale::LEAD), TEXT_PRIMARY).size().x + 2.0 * ui.spacing().button_padding.x;
+        let tw = (ui.available_width() - confirm - 48.0 - 16.0).clamp(90.0, 300.0);
+        let th = control_h(ui) + 8.0;
+        ui.allocate_ui_with_layout(Vec2::new(tw, th), Layout::top_down(Align::Min), |ui| {
             ui.set_width(tw);
             if let Some(i) = tab_row(ui, &["Squad", "All"], !self.fantasy.market.mine as usize) {
                 self.fantasy.market.mine = i == 0;
@@ -1017,7 +1069,8 @@ impl App {
             self.fantasy_confirm();
         }
         if changed && icon_button(ui, crate::icon::TRASH, "Drop these transfers") {
-            self.fantasy.draft = None;
+            self.fantasy.keep.draft = None;
+            self.fantasy_save();
         }
     }
 
@@ -1085,7 +1138,8 @@ impl App {
     }
 
     fn fantasy_player_head(&mut self, ui: &mut Ui, p: &PlayerSeason) {
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), Sense::hover());
+        let tk = text_k();
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0 + 80.0 * tk), Sense::hover());
         let q = ui.painter().clone();
         q.rect_filled(r, CornerRadius::same(CARD_RADIUS), BG_SURFACE);
         let c = pos2(r.left() + 66.0, r.center().y);
@@ -1094,16 +1148,16 @@ impl App {
         super::avatar_disc(&q, c, 48.0, &p.name, face.as_ref(), if star { Stroke::new(2.5, ACCENT) } else { Stroke::new(1.0, BORDER_SUBTLE) }, TEXT_SECONDARY);
         let x = c.x + 62.0;
         let pos = match p.pos { Pos::GK => "Goalkeeper", Pos::DEF => "Defender", Pos::MID => "Midfielder", Pos::FOR => "Forward" };
-        q.text(pos2(x, r.top() + 26.0), Align2::LEFT_CENTER, pos, semi(16.0), TEXT_PRIMARY);
+        q.text(pos2(x, r.top() + 26.0 * tk), Align2::LEFT_CENTER, pos, semi(16.0), TEXT_PRIMARY);
         if p.club.is_empty() {
-            fantasy_plan::small_tag(&q, pos2(x, r.top() + 52.0), "CLUB ?", RATING_MID);
+            fantasy_plan::small_tag(&q, pos2(x, r.top() + 52.0 * tk), "CLUB ?", RATING_MID);
         } else {
-            self.crest_at(ui, &p.team, pos2(x + 10.0, r.top() + 52.0), 20.0);
+            self.crest_at(ui, &p.team, pos2(x + 10.0, r.top() + 52.0 * tk), 20.0);
             let g = one_line(ui, &p.team, body(14.0), TEXT_SECONDARY, r.right() - x - 42.0);
-            q.galley(pos2(x + 28.0, r.top() + 52.0 - g.size().y / 2.0), g, TEXT_SECONDARY);
+            q.galley(pos2(x + 28.0, r.top() + 52.0 * tk - g.size().y / 2.0), g, TEXT_SECONDARY);
         }
         let on = self.fantasy.keep.shortlist.contains(&p.id);
-        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, r.top() + 72.0), Vec2::new(r.right() - x - 10.0, 44.0))).layout(Layout::left_to_right(Align::Center)));
+        let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, r.top() + 72.0 * tk), Vec2::new(r.right() - x - 10.0, 44.0))).layout(Layout::left_to_right(Align::Center)));
         if chip(&mut u, if on { "On your watchlist" } else { "Add to watchlist" }, on, true) {
             if on {
                 self.fantasy.keep.shortlist.retain(|i| *i != p.id);
@@ -1113,7 +1167,7 @@ impl App {
             self.fantasy_save();
         }
         if p.unavailable() {
-            fantasy_plan::out_tag(&q, pos2(r.right() - 50.0, r.top() + 26.0));
+            fantasy_plan::out_tag(&q, pos2(r.right() - 50.0, r.top() + 26.0 * tk));
         }
     }
 
@@ -1134,26 +1188,27 @@ impl App {
             (t(more.map(|d| format!("{}%", d.owned_pct))), "Ownership", old),
             (t(more.map(|d| grouped(d.last_season))), "Last season", old),
             (t(more.map(|d| d.starts.to_string())), "Starting eleven", old),
-            (t(p.proj_next.map(|v| format!("{v:.0}"))), "Our projection, next match", ACCENT),
+            (t(p.proj_next.map(|v| format!("{v:.0}"))), "Projection, next match", ACCENT),
             (t(p.value_per_m.map(|v| format!("{v:.1}"))), "Projection per €M", TEXT_PRIMARY),
         ];
         let marks = o.map(|o| o.last5.clone()).unwrap_or_default();
+        let tk = text_k();
         let cw = (ui.available_width() - 8.0) / 2.0;
         for pair in tiles.chunks(2) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for (v, l, col) in pair {
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(cw, 64.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(cw, 64.0 * tk), Sense::hover());
                     let q = ui.painter().clone();
                     q.rect_filled(r, CornerRadius::same(CONTROL_RADIUS), BG_SURFACE);
                     if *l == "Last 5 matches" && !marks.is_empty() {
-                        last_marks(&q, pos2(r.center().x - (marks.len() as f32 * 19.0 - 3.0) / 2.0, r.top() + 23.0), 8.0, &marks);
+                        last_marks(&q, pos2(r.center().x - (marks.len() as f32 * 19.0 - 3.0) / 2.0, r.top() + 23.0 * tk), 8.0, &marks);
                     } else {
                         let none = v.is_empty() || v == "-";
-                        q.text(pos2(r.center().x, r.top() + 23.0), Align2::CENTER_CENTER, if none { "-" } else { v }, fig(20.0), if none { TEXT_MUTED } else { *col });
+                        q.text(pos2(r.center().x, r.top() + 23.0 * tk), Align2::CENTER_CENTER, if none { "-" } else { v }, fig(20.0), if none { TEXT_MUTED } else { *col });
                     }
                     let g = one_line(ui, l, body(12.0), TEXT_SECONDARY, cw - 12.0);
-                    q.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 39.0), g, TEXT_SECONDARY);
+                    q.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 39.0 * tk), g, TEXT_SECONDARY);
                 }
             });
             ui.add_space(8.0);
@@ -1164,26 +1219,31 @@ impl App {
             ui.label(RichText::new("No fixture known.").font(body(13.0)).color(sub()));
         }
         for (k, n) in next.iter().take(3).enumerate() {
-            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0 * tk), Sense::hover());
             let q = ui.painter().clone();
             q.rect_filled(r, CornerRadius::same(CONTROL_RADIUS), BG_SURFACE);
             let y = r.center().y;
             let when = if n.estimated { "order open".to_string() } else { kickoff_text(&n.date).replace(" · ", "\n") };
             let g = q.layout_no_wrap(when, body(12.5), TEXT_SECONDARY);
+            // the two clubs stand in the middle, or closer together where the date and the points leave less
+            let (from, to) = (r.left() + 20.0 + g.size().x, r.right() - 20.0 - 36.0 * tk);
             q.galley(pos2(r.left() + 14.0, y - g.size().y / 2.0), g, TEXT_SECONDARY);
-            let c = r.center().x + 6.0;
+            let half = ((to - from) / 2.0).min(76.0);
+            let c = (r.center().x + 6.0).clamp(from + half, to - half);
             let (h, a) = if n.home { ((&p.team, &p.club), (&n.opponent, &n.opponent_club)) } else { ((&n.opponent, &n.opponent_club), (&p.team, &p.club)) };
-            self.crest_at(ui, h.0, pos2(c - 62.0, y), 28.0);
-            self.crest_at(ui, a.0, pos2(c + 62.0, y), 28.0);
-            for (x, key, name) in [(c - 23.0, h.1, h.0), (c + 23.0, a.1, a.0)] {
+            self.crest_at(ui, h.0, pos2(c - half + 14.0, y), 28.0);
+            self.crest_at(ui, a.0, pos2(c + half - 14.0, y), 28.0);
+            for (x, key, name) in [(c - (half - 30.0) / 2.0, h.1, h.0), (c + (half - 30.0) / 2.0, a.1, a.0)] {
                 let own = key == &p.club;
-                q.text(pos2(x, y), Align2::CENTER_CENTER, fo::code(key).map(str::to_string).unwrap_or_else(|| name.chars().take(3).collect::<String>().to_uppercase()), semi(13.0), if own { TEXT_PRIMARY } else { TEXT_SECONDARY });
+                let ink = if own { TEXT_PRIMARY } else { TEXT_SECONDARY };
+                let g = one_line(ui, &fo::code(key).map(str::to_string).unwrap_or_else(|| name.chars().take(3).collect::<String>().to_uppercase()), semi(13.0), ink, half - 32.0);
+                q.galley(pos2(x, y) - g.size() / 2.0, g, ink);
             }
             if let Some(x) = self.fantasy.proj.get(p.id, k as u8 + 1).filter(|_| p.model.is_some()) {
                 let pct = ((x.fixture_multiplier - 1.0) * 100.0).round() as i32;
-                q.text(pos2(r.right() - 14.0, y - 8.0), Align2::RIGHT_CENTER, format!("{:.0}", x.expected_pts), fig(18.0), ACCENT);
+                q.text(pos2(r.right() - 14.0, y - 8.0 * tk), Align2::RIGHT_CENTER, format!("{:.0}", x.expected_pts), fig(18.0), ACCENT);
                 let t = if x.estimated { "no effect".into() } else { format!("{pct:+}%") };
-                q.text(pos2(r.right() - 14.0, y + 12.0), Align2::RIGHT_CENTER, t, semi(12.0), ease_col(x.fixture_multiplier));
+                q.text(pos2(r.right() - 14.0, y + 12.0 * tk), Align2::RIGHT_CENTER, t, semi(12.0), ease_col(x.fixture_multiplier));
             }
             ui.add_space(6.0);
         }
@@ -1236,11 +1296,11 @@ impl App {
             let b = fx::breakdown(&p.tally, p.pos);
             let max = b.iter().map(|x| x.1.abs()).max().unwrap_or(1).max(1) as f32;
             for (panel, v) in b {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0 * text_k()), Sense::hover());
                 let q = ui.painter();
                 q.text(r.left_center(), Align2::LEFT_CENTER, panel.label(), body(13.0), TEXT_SECONDARY);
                 q.text(r.right_center(), Align2::RIGHT_CENTER, format!("{v:+}"), semi(13.0), TEXT_PRIMARY);
-                let track = Rect::from_min_max(pos2(r.left() + 120.0, r.center().y - 3.0), pos2(r.right() - 52.0, r.center().y + 3.0));
+                let track = Rect::from_min_max(pos2(r.left() + 120.0 * text_k(), r.center().y - 3.0), pos2(r.right() - 52.0 * text_k(), r.center().y + 3.0));
                 q.rect_filled(track, 3.0, BG_CONTROL);
                 q.rect_filled(Rect::from_min_size(track.min, Vec2::new(track.width() * v.abs() as f32 / max, 6.0)), 3.0, if panel == Panel::Deductions { RATING_LOW } else { TEXT_SECONDARY });
             }
@@ -1258,28 +1318,29 @@ impl App {
     /// fit scrolls sideways, the newest match in view first.
     fn fantasy_performance(&mut self, ui: &mut Ui, v: &[(String, i32, Option<u32>, Option<Appeared>)]) {
         let w = ui.available_width();
+        let tk = text_k();
         egui::Frame::new().fill(BG_SURFACE).corner_radius(CornerRadius::same(CARD_RADIUS)).inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
             ui.set_width(w - 24.0);
             ScrollArea::horizontal().id_salt("fantasy_perf").stick_to_right(true).auto_shrink([false, true]).show(ui, |ui| {
-                let cw = ((w - 24.0) / v.len() as f32).max(46.0);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(cw * v.len() as f32, 236.0), Sense::hover());
+                let cw = ((w - 24.0) / v.len() as f32).max(46.0 * tk);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(cw * v.len() as f32, 106.0 + 130.0 * tk), Sense::hover());
                 let q = ui.painter().clone();
                 let (lo, hi) = v.iter().fold((0, 1), |a, x| (a.0.min(x.1), a.1.max(x.1)));
-                let (top, low) = (r.top() + 56.0, r.bottom() - 74.0);
+                let (top, low) = (r.top() + 28.0 + 28.0 * tk, r.bottom() - 30.0 - 44.0 * tk);
                 for (i, (name, pts, minutes, status)) in v.iter().enumerate() {
                     let x = r.left() + cw * (i as f32 + 0.5);
-                    q.text(pos2(x, r.top() + 20.0), Align2::CENTER_CENTER, name, semi(13.0), TEXT_PRIMARY);
-                    q.line_segment([pos2(x, r.top() + 34.0), pos2(x, low + 20.0)], Stroke::new(1.0, BORDER_SUBTLE));
+                    q.text(pos2(x, r.top() + 20.0 * tk), Align2::CENTER_CENTER, name, semi(13.0), TEXT_PRIMARY);
+                    q.line_segment([pos2(x, r.top() + 34.0 * tk), pos2(x, low + 20.0)], Stroke::new(1.0, BORDER_SUBTLE));
                     let c = pos2(x, low - (low - top) * (pts - lo) as f32 / (hi - lo) as f32);
                     let played = minutes.is_none_or(|m| m > 0);
                     let best = *pts == hi && played;
-                    q.circle_filled(c, 18.0, if best { ACCENT } else { BG_CONTROL });
+                    q.circle_filled(c, 18.0 * tk, if best { ACCENT } else { BG_CONTROL });
                     q.text(c, Align2::CENTER_CENTER, pts.to_string(), fig(13.0), if best { ON_PRIMARY } else if played { TEXT_PRIMARY } else { TEXT_MUTED });
                     if let Some(m) = minutes {
-                        q.text(pos2(x, low + 34.0), Align2::CENTER_CENTER, format!("{m}'"), body(12.0), TEXT_SECONDARY);
+                        q.text(pos2(x, low + 34.0 * tk), Align2::CENTER_CENTER, format!("{m}'"), body(12.0), TEXT_SECONDARY);
                     }
                     if let Some(a) = status {
-                        last_mark(&q, pos2(x, low + 54.0), 7.0, *a);
+                        last_mark(&q, pos2(x, low + 14.0 + 40.0 * tk), 7.0, *a);
                     }
                 }
             });

@@ -37,7 +37,8 @@ pub struct FantasyUi {
     pub keep: Keep,
     pub keep_loaded: bool,
     pub load: Arc<Mutex<Loaded>>,
-    started: bool,
+    /// the data folder and catalog the season was read from; a new one is read again
+    from: Option<(std::path::PathBuf, Option<Arc<matchhub::catalog::Catalog>>)>,
     /// players rated against the feeds and filters: rebuilt when the stamp changes
     pub rated: Vec<PlayerSeason>,
     stamp: (u32, String, i32, String),
@@ -55,8 +56,6 @@ pub struct FantasyUi {
     pub md: usize,
     /// a past matchday in place of `md`: the pitch then shows what today's squad scored on it
     pub past: Option<u32>,
-    /// the squad with transfers that are not confirmed yet
-    pub draft: Option<Vec<u64>>,
     /// transfers are unlimited until the deadline
     pub wildcard: bool,
     /// the player waiting for somebody to change places with
@@ -67,12 +66,17 @@ pub struct FantasyUi {
     pub sheet: Option<fo::PriceSheet>,
     pub team_sheet: Option<fo::TeamSheet>,
     pub sheet_loaded: bool,
+    /// the files of the import folder the snapshot was looked for in, and when the screen was last opened
+    sheet_files: Vec<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+    opened: f64,
     pub sheet_errors: Vec<String>,
     pub report: fo::MatchReport,
     pub team: Option<fo::Team>,
     pub cal: [fm::Calibration; 4],
     pub fixture_source: String,
     pub plan: Arc<Mutex<fantasy_plan::PlanSlot>>,
+    /// Height of the bar at the bottom edge, so that a toast stands above it.
+    pub bar: f32,
     /// work the plan out on the calling thread (the harness and tests)
     pub plan_wait: bool,
     /// the time to take for now (the harness and tests)
@@ -87,7 +91,7 @@ pub struct FantasyUi {
 
 impl Default for FantasyUi {
     fn default() -> Self {
-        FantasyUi { pos: 0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), started: false, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, md: 1, past: None, draft: None, wildcard: false, sub: None, market: Default::default(), note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
+        FantasyUi { pos: 0, bar: 0.0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), from: None, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, md: 1, past: None, wildcard: false, sub: None, market: Default::default(), note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_files: vec![], opened: -1.0, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
     }
 }
 
@@ -146,7 +150,7 @@ impl App {
         l.matches = matches;
         l.version += 1;
         l.running = false;
-        self.fantasy.started = true;
+        self.fantasy.from = Some(self.fantasy_from());
     }
 
     /// Hands the played lines and pairings to the screen (the harness and tests set them directly).
@@ -161,12 +165,31 @@ impl App {
         crate::data::store_dir(&self.root, &self.data.mode).join("fantasy_predictions.json")
     }
 
+    fn fantasy_from(&self) -> (std::path::PathBuf, Option<Arc<matchhub::catalog::Catalog>>) {
+        (self.data.store.dir.clone(), self.data.catalog.clone())
+    }
+
     /// Reads the stored Bundesliga packets of the season in the background.
     fn fantasy_start(&mut self, ctx: &egui::Context) {
-        if self.fantasy.started {
+        let now = self.fantasy_from();
+        let old = self.fantasy.from.as_ref();
+        // a fetch rewrites the catalog match by match: read again once, when it is done
+        if old.is_some_and(|o| o.0 == now.0 && (self.data.task.lock().unwrap().running || match (&o.1, &now.1) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        })) {
             return;
         }
-        self.fantasy.started = true;
+        if old.is_some_and(|o| o.0 != now.0) {
+            // the other data source keeps its own squad and predictions
+            (self.fantasy.keep, self.fantasy.predictions) = (Keep::load(&self.fantasy_path()), Predictions::load(&self.fantasy_predictions_path()));
+            (self.fantasy.sub, self.fantasy.note) = (None, None);
+            self.fantasy.snap_stamp.clear();
+        }
+        self.fantasy.from = Some(now);
+        // a worker still busy with the old data writes into a slot nobody reads any more
+        let version = self.fantasy.load.lock().unwrap().version + 1;
+        self.fantasy.load = Arc::new(Mutex::new(Loaded { version, ..Default::default() }));
         let Some(cat) = self.data.catalog.clone() else {
             self.fantasy.load.lock().unwrap().error = Some("No league data yet. Pull the weekend matches first.".into());
             return;
@@ -238,10 +261,20 @@ impl App {
             self.fantasy.predictions = Predictions::load(&self.fantasy_predictions_path());
             self.fantasy.pred_loaded = true;
         }
+        if self.fantasy.opened != self.screen_t0 {
+            self.fantasy.opened = self.screen_t0;
+            let mut files: Vec<_> = std::fs::read_dir(self.import_dir()).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().to_lowercase().contains("fantasy")).map(|f| (f.path(), f.metadata().and_then(|m| m.modified()).ok())).collect();
+            files.sort();
+            if files != self.fantasy.sheet_files {
+                self.fantasy.sheet_files = files;
+                self.fantasy.sheet_loaded = false;
+            }
+        }
         if !self.fantasy.sheet_loaded {
             (self.fantasy.sheet, self.fantasy.team_sheet, self.fantasy.sheet_errors) = fo::load(&self.import_dir());
             self.fantasy.sheet_loaded = true;
-            self.fantasy.wildcard = self.fantasy.team_sheet.as_ref().is_some_and(|t| t.unlimited_transfers) && !self.fantasy_stale();
+            self.fantasy.wildcard = self.fantasy.team_sheet.as_ref().is_some_and(|t| t.unlimited_transfers) && self.fantasy_matchday(1).is_some();
+            self.fantasy.stamp.0 = u32::MAX;
         }
         let (version, reading) = {
             let l = self.fantasy.load.lock().unwrap();
@@ -260,11 +293,11 @@ impl App {
                 let played = team.as_ref().map(|t| t.matchday.saturating_sub(1)).unwrap_or(34);
                 let m = fo::merge(ps, &sheet, team.as_ref(), played);
                 // the squad a person had before the official one goes in stays beside it
-                let first = self.fantasy.keep.team_of != sheet.captured.to_string() && m.team.is_some();
+                let first = team.as_ref().is_some_and(|t| self.fantasy.keep.team_of != t.captured.to_string());
                 if first && !self.fantasy.keep.squad.is_empty() {
                     let _ = self.fantasy.keep.save(&self.fantasy_path().with_file_name(format!("fantasy_before_{}.json", sheet.captured)));
                 }
-                if fo::settle(&mut self.fantasy.keep, &m, &sheet, team.as_ref()) {
+                if fo::settle(&mut self.fantasy.keep, &m, team.as_ref()) {
                     self.fantasy_save();
                 }
                 let _ = std::fs::write(self.fantasy_log_path(), m.report.text(&sheet.label()));
@@ -415,7 +448,25 @@ impl App {
                 None if self.fantasy.market.open && self.fantasy.tab == 1 && !wide => ("Transfers".into(), "Filter".into()),
                 None => ("Build your".into(), "Fantasy".into()),
             };
-            if top_bar(ui, &over, &title) {
+            let low = Self::fantasy_low(ui);
+            let plain = self.fantasy.selected.is_none() && !(self.fantasy.tab == 1 && self.fantasy.market.open && !wide);
+            let tabs = |s: &mut App, ui: &mut Ui| {
+                if let Some(i) = tab_row(ui, &["Team", "Transfers", "Plan", "Best buys"], s.fantasy.tab) {
+                    s.fantasy.tab = i;
+                    s.fantasy.sub = None;
+                }
+            };
+            // a turned phone has no height for a title: the tabs take its place
+            if low && plain && !self.fantasy.rated.is_empty() {
+                let back = ui.horizontal(|ui| {
+                    let back = back_button(ui, TEXT_PRIMARY).clicked();
+                    tabs(self, ui);
+                    back
+                });
+                if back.inner {
+                    self.back();
+                }
+            } else if top_bar(ui, &over, &title) {
                 self.back();
             }
             let (running, err, matches) = {
@@ -434,14 +485,12 @@ impl App {
             }
             let page = self.fantasy.selected;
             let filter = self.fantasy.tab == 1 && self.fantasy.market.open && !wide;
-            if page.is_none() && !filter {
+            if page.is_none() && !filter && !low {
                 ui.add_space(8.0);
-                if let Some(i) = tab_row(ui, &["Team", "Transfers", "Plan", "Best buys"], self.fantasy.tab) {
-                    self.fantasy.tab = i;
-                    self.fantasy.sub = None;
-                }
+                tabs(self, ui);
             }
-            let bar = self.fantasy_bar_h(wide);
+            let bar = self.fantasy_bar_h(wide, low);
+            self.fantasy.bar = bar;
             let h = (ui.available_height() - bar).max(120.0);
             // each page keeps its own place, so the market stands where it was after a look at a player
             ScrollArea::vertical().id_salt(("fantasy", self.fantasy.tab, filter, page)).max_height(h).auto_shrink([true, bar == 0.0]).show(ui, |ui| {
@@ -465,7 +514,7 @@ impl App {
                 ui.add_space(24.0);
             });
             if bar > 0.0 {
-                self.fantasy_bar(ui, wide);
+                self.fantasy_bar(ui, wide, low);
             }
         });
     }
@@ -482,7 +531,8 @@ impl App {
             v.sort_by(|a, b| a.1.cmp(&b.1));
             v
         };
-        let compact = self.class == Class::Compact;
+        // one row needs about 900: below that egui would widen the screen instead of wrapping it
+        let compact = ui.available_width() < 900.0;
         let club_combo = |s: &mut App, ui: &mut Ui, w: f32| {
             let cur = s.fantasy.club.as_ref().and_then(|k| clubs.iter().find(|c| &c.0 == k)).map(|c| c.1.clone()).unwrap_or_else(|| "All clubs".into());
             egui::ComboBox::from_id_salt("fantasy_club").truncate().selected_text(cur).width(w).show_ui(ui, |ui| {
@@ -556,13 +606,14 @@ impl App {
         let cols = crate::layout::columns(w, 300.0, 16.0).min(3);
         let cw = crate::layout::column_w(w, cols, 16.0);
         let mut rank = 0usize;
+        let tk = text_scale_pct() as f32 / 100.0;
         for chunk in picks.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 for p in chunk {
                     let lead = rank == 0;
                     let next = self.fantasy_next_of(&p.club);
-                    let (r, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 132.0), Sense::click());
+                    let (r, card_resp) = ui.allocate_exact_size(Vec2::new(cw, 132.0 * tk), Sense::click());
                     let card_resp = card_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     card_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &p.name));
                     let hv = hover(ui, &card_resp);
@@ -582,23 +633,23 @@ impl App {
                         self.club_crest_in(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), &p.team, matchhub::crests::country_of_slug("bundesliga"), 60.0);
                     }
                     // the points at the right, the name in what is left
-                    let pts = q.layout_no_wrap(format!("{:.0}", p.star_pts().unwrap_or(0.0)), fig(38.0), ink);
+                    let pts = q.layout_no_wrap(format!("{:.0}", p.star_pts().unwrap_or(0.0)), fig(38.0 / tk), ink);
                     let unit = q.layout_no_wrap("projected, 1.5x".into(), body(11.5), quiet);
                     let right = r.right() - 20.0;
                     let pw = pts.size().x.max(unit.size().x);
-                    q.galley(egui::pos2(right - unit.size().x, r.top() + 64.0), unit, quiet);
-                    q.galley(egui::pos2(right - pts.size().x, r.top() + 18.0), pts, ink);
+                    q.galley(egui::pos2(right - unit.size().x, r.top() + 64.0 * tk), unit, quiet);
+                    q.galley(egui::pos2(right - pts.size().x, r.top() + 18.0 * tk), pts, ink);
                     let x = r.left() + 100.0;
                     let nw = right - pw - 12.0 - x;
-                    let tag = format!("Star pick {} · {}", rank + 1, p.pos.label());
-                    q.galley(egui::pos2(x, r.top() + 20.0), one_line(ui, &tag, semi(12.0), quiet, nw), quiet);
+                    let pick = format!("{} {} · {}", if cw < 340.0 * tk { "Pick" } else { "Star pick" }, rank + 1, p.pos.label());
+                    q.galley(egui::pos2(x, r.top() + 20.0 * tk), one_line(ui, &pick, semi(12.0), quiet, nw), quiet);
                     let whole = q.layout_no_wrap(p.name.clone(), head(20.0), ink).size().x <= nw;
-                    q.galley(egui::pos2(x, r.top() + 36.0), one_line(ui, if whole { &p.name } else { &p.short }, head(20.0), ink, nw), ink);
-                    q.galley(egui::pos2(x, r.top() + 66.0), one_line(ui, &p.team, body(12.5), quiet, nw), quiet);
+                    q.galley(egui::pos2(x, r.top() + 36.0 * tk), one_line(ui, if whole { &p.name } else { &p.short }, head(20.0), ink, nw), ink);
+                    q.galley(egui::pos2(x, r.top() + 66.0 * tk), one_line(ui, &p.team, body(12.5), quiet, nw), quiet);
                     let mut nx = r.left() + 20.0;
                     for n in next.iter().take(3) {
-                        let g = one_line(ui, &format!("{}{} ({})", if n.estimated { "~" } else { "" }, n.opponent, if n.home { "H" } else { "A" }), semi(11.0), ink, 130.0);
-                        let pill = Rect::from_min_size(egui::pos2(nx, r.bottom() - 34.0), Vec2::new(g.size().x + 16.0, 22.0));
+                        let g = one_line(ui, &format!("{}{}", if n.estimated { "~" } else { "" }, tag(n)), semi(11.0), ink, 130.0);
+                        let pill = Rect::from_min_size(egui::pos2(nx, r.bottom() - 12.0 - 22.0 * tk), Vec2::new(g.size().x + 16.0, 22.0 * tk));
                         if pill.right() > right {
                             break;
                         }
@@ -647,15 +698,17 @@ impl App {
             List,
         }
         let list_w = if compact { 52.0 } else { 96.0 };
-        let cols: [(Col, &str, f32, Option<usize>); 9] = [(Col::Proj, "Proj", 56.0, Some(0)), (Col::Price, "€M", 72.0, Some(1)), (Col::Value, "Value", 58.0, Some(2)), (Col::Pts, "Pts", 62.0, Some(3)), (Col::Avg, "Avg", 54.0, Some(4)), (Col::Next, "Next 3", 150.0, None), (Col::Buy, "Buy", 54.0, Some(5)), (Col::Start, "Start", 72.0, None), (Col::List, "", list_w, None)];
+        let mut cols: [(Col, &str, f32, Option<usize>); 9] = [(Col::Proj, "Proj", 56.0, Some(0)), (Col::Price, "€M", 72.0, Some(1)), (Col::Value, "Value", 58.0, Some(2)), (Col::Pts, "Pts", 62.0, Some(3)), (Col::Avg, "Avg", 54.0, Some(4)), (Col::Next, "Next 3", 150.0, None), (Col::Buy, "Buy", 54.0, Some(5)), (Col::Start, "Start", 72.0, None), (Col::List, "", list_w, None)];
+        cols.iter_mut().for_each(|c| c.2 *= text_scale_pct() as f32 / 100.0);
         let total: f32 = cols.iter().map(|c| c.2).sum();
-        let left_w = if compact { (width * 0.44).clamp(140.0, 190.0) } else { (width - total).clamp(220.0, 360.0) };
+        let left_w = if compact { (width * 0.44).clamp(140.0, 190.0) } else { (width - total).clamp(220.0, 520.0) };
         if left_w + total > width + 0.5 {
             ui.label(RichText::new("Swipe the figures sideways for more").font(body(11.0)).color(TEXT_MUTED));
         }
         // a finger needs taller buttons than a pointer, and the padding of a pill would push them out of the cell
-        let (row, btn) = if compact { (52.0, 40.0) } else { (46.0, 28.0) };
-        let head_h = 34.0;
+        let tk = text_scale_pct() as f32 / 100.0;
+        let (row, btn) = if compact { (52.0 * tk, 40.0 * tk) } else { (46.0 * tk, 28.0 * tk) };
+        let head_h = 34.0 * tk;
         let shown = rows.len().min(self.fantasy.shown);
         let mut sort_to: Option<usize> = None;
         let mut open: Option<u64> = None;
@@ -702,14 +755,14 @@ impl App {
                 }
                 let x = r.left() + text_x;
                 let g = one_line(ui, if compact { &p.short } else { &p.name }, semi(13.5), TEXT_PRIMARY, left_w - text_x - 6.0);
-                pt.galley(egui::pos2(x, r.center().y - 17.0), g, TEXT_PRIMARY);
-                let pos = pt.text(egui::pos2(x, r.center().y + 10.0), egui::Align2::LEFT_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
+                pt.galley(egui::pos2(x, r.center().y - 17.0 * tk), g, TEXT_PRIMARY);
+                let pos = pt.text(egui::pos2(x, r.center().y + 10.0 * tk), egui::Align2::LEFT_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
                 let mut tag_x = pos.right() + 6.0;
                 if p.unavailable() {
-                    tag_x += fantasy_plan::out_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0)) + 4.0;
+                    tag_x += fantasy_plan::out_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0 * tk)) + 4.0;
                 }
                 if p.club.is_empty() {
-                    fantasy_plan::small_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0), "CLUB ?", RATING_MID);
+                    fantasy_plan::small_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0 * tk), "CLUB ?", RATING_MID);
                 }
                 pt.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             }
@@ -778,7 +831,7 @@ impl App {
                             num(p.value_per_m.map(|v| format!("{v:.1}")), TEXT_PRIMARY);
                         }
                         Col::Pts => {
-                            num(o.map(|o| o.overall.to_string()), old);
+                            num(o.map(|o| fantasy_views::grouped(o.overall)), old);
                         }
                         Col::Avg => {
                             num(o.and_then(|o| o.avg).map(|a| a.to_string()), old);
@@ -788,14 +841,14 @@ impl App {
                             for n in self.fantasy.next.get(&p.club).into_iter().flatten().take(3) {
                                 let g = pt.layout_no_wrap(format!("{}{}", if n.estimated { "~" } else { "" }, tag(n)), semi(11.0), TEXT_SECONDARY);
                                 let w = g.size().x + 8.0;
-                                let br = Rect::from_min_size(egui::pos2(nx, mid - 9.0), Vec2::new(w, 18.0));
+                                let br = Rect::from_min_size(egui::pos2(nx, mid - 9.0 * tk), Vec2::new(w, 18.0 * tk));
                                 pt.rect_filled(br, CornerRadius::same(9), BG_CONTROL);
                                 pt.galley(egui::pos2(br.left() + 4.0, mid - g.size().y / 2.0), g, TEXT_SECONDARY);
                                 nx += w + 3.0;
                             }
                         }
                         Col::Buy if p.evidence == Evidence::Events => {
-                            let br = Rect::from_min_size(egui::pos2(right - 36.0, mid - 10.0), Vec2::new(36.0, 20.0));
+                            let br = Rect::from_min_size(egui::pos2(right - 36.0 * tk, mid - 10.0 * tk), Vec2::new(36.0 * tk, 20.0 * tk));
                             let c = rating_col(p.buy_score as f64);
                             pt.rect_filled(br, CornerRadius::same(BUTTON_RADIUS), alpha(c, 38));
                             pt.text(br.center(), egui::Align2::CENTER_CENTER, p.buy_score.to_string(), bold(12.0), c);
@@ -936,11 +989,13 @@ impl App {
         let mut rows: Vec<&PlayerSeason> = squad.iter().collect();
         rows.sort_by(|a, b| a.pos.cmp(&b.pos).then(self.fantasy.proj.total(b.id).partial_cmp(&self.fantasy.proj.total(a.id)).unwrap()));
         // a phone gets narrow columns: the opponent code over the points, no crest
-        let compact = width < 560.0;
+        let tk = text_scale_pct() as f32 / 100.0;
+        let compact = width < 560.0 * tk;
+        let (num, sum_w) = if compact { (((width - 90.0 * tk - 50.0 * tk.min(1.2)) / 3.0).clamp(46.0, 62.0) * tk.min(1.1), 50.0 * tk.min(1.2)) } else { (112.0 * tk, 74.0 * tk) };
         let cols = if compact {
-            [("Player", (width - 3.0 * 62.0 - 50.0).max(90.0)), ("Next", 62.0), ("2nd", 62.0), ("3rd", 62.0), ("Sum", 50.0)]
+            [("Player", (width - 3.0 * num - sum_w).max(90.0)), ("Next", num), ("2nd", num), ("3rd", num), ("Sum", sum_w)]
         } else {
-            [("Player", (width - 3.0 * 112.0 - 74.0).max(160.0)), ("Next", 112.0), ("Second", 112.0), ("Third", 112.0), ("Sum", 74.0)]
+            [("Player", (width - 3.0 * num - sum_w).max(160.0)), ("Next", num), ("Second", num), ("Third", num), ("Sum", sum_w)]
         };
         let total: f32 = cols.iter().map(|c| c.1).sum();
         ScrollArea::horizontal().id_salt("fantasy_plan_x").auto_shrink([false, true]).show(ui, |ui| {
@@ -954,11 +1009,11 @@ impl App {
             }
             ui.painter().line_segment([hr.left_bottom(), hr.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             for (i, p) in rows.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(total, if compact { 48.0 } else { 42.0 }), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(Vec2::new(total, if compact { 48.0 } else { 42.0 } * tk), Sense::hover());
                 zebra(ui, r, i);
                 let pt = ui.painter().clone();
                 if compact {
-                    pt.text(egui::pos2(r.left() + 8.0, r.center().y - 8.0), egui::Align2::LEFT_CENTER, p.pos.label(), semi(10.0), accent());
+                    pt.text(egui::pos2(r.left() + 8.0, r.center().y - 8.0 * tk), egui::Align2::LEFT_CENTER, p.pos.label(), semi(10.0), accent());
                     let g = one_line(ui, &p.short, semi(13.0), TEXT_PRIMARY, cols[0].1 - 12.0);
                     pt.galley(egui::pos2(r.left() + 8.0, r.center().y + 1.0), g, TEXT_PRIMARY);
                 } else {
@@ -980,8 +1035,8 @@ impl App {
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
                             let code = if pr.opponent_club.is_empty() { "?".into() } else { format!("{}{code}", if pr.estimated { "~" } else { "" }) };
                             if compact {
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(13.0), TEXT_PRIMARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0 * tk), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
+                                pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0 * tk), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(13.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
                                 if !pr.opponent_club.is_empty() {
@@ -992,7 +1047,7 @@ impl App {
                             }
                         }
                         None => {
-                            pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, "—", body(13.0), TEXT_SECONDARY);
+                            pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, "-", body(13.0), TEXT_SECONDARY);
                         }
                     }
                     x += cw;
@@ -1038,7 +1093,7 @@ impl App {
             for c in self.fantasy.cards.iter().take(3) {
                 ui.add_space(4.0);
                 ui.label(RichText::new(format!("Matchday {}", c.key)).font(semi(12.0)).color(fg()));
-                ui.label(RichText::new(format!("MAE {:.1} · r {} · Stars {}/{} · best XI predicted {:.0}, actual {:.0}", c.mae, c.pearson.map(|r| format!("{r:.2}")).unwrap_or_else(|| "—".into()), c.star_hits, c.star_picks, c.xi_predicted, c.xi_actual)).font(body(12.0)).color(sub()));
+                ui.label(RichText::new(format!("MAE {:.1} · r {} · Stars {}/{} · best XI predicted {:.0}, actual {:.0}", c.mae, c.pearson.map(|r| format!("{r:.2}")).unwrap_or_else(|| "-".into()), c.star_hits, c.star_picks, c.xi_predicted, c.xi_actual)).font(body(12.0)).color(sub()));
                 let list = |v: &[(u64, f64)]| v.iter().map(|(id, d)| format!("{} {d:.0}", name(*id))).collect::<Vec<_>>().join(", ");
                 ui.add(egui::Label::new(RichText::new(format!("Over: {}", list(&c.over))).font(body(12.0)).color(sub())).truncate());
                 ui.add(egui::Label::new(RichText::new(format!("Under: {}", list(&c.under))).font(body(12.0)).color(sub())).truncate());

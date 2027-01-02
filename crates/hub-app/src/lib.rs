@@ -858,7 +858,8 @@ impl App {
         // toast
         if let Some((msg, until)) = self.toast.clone() {
             if ctx.input(|i| i.time) < until {
-                egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, if self.class == layout::Class::Compact { safe.bottom() - ctx.content_rect().bottom() - 96.0 } else { -32.0 }]).show(&ctx, |ui| {
+                let bar = if self.screen() == Screen::Fantasy { self.fantasy.bar } else { 0.0 };
+                egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -bar + if self.class == layout::Class::Compact { safe.bottom() - ctx.content_rect().bottom() - 96.0 } else { -32.0 }]).show(&ctx, |ui| {
                     egui::Frame::new().fill(style::BG_CONTROL).stroke(egui::Stroke::new(1.0, style::ACCENT)).corner_radius(style::PILL_RADIUS).inner_margin(egui::Margin::symmetric(18, 12)).show(ui, |ui| {
                         ui.set_max_width(360.0);
                         ui.label(egui::RichText::new(msg).color(style::TEXT_PRIMARY));
