@@ -333,7 +333,7 @@ impl App {
                 let labels: Vec<(String, &str)> = all.iter().filter_map(|l| League::from_slug(&l.slug).map(|x| (l.slug.clone(), x.pill()))).collect();
                 let names: Vec<&str> = labels.iter().map(|l| l.1).collect();
                 // the last one stays: a run needs a league
-                if let Some(i) = chip_row_on(ui, "phone_leagues", &names, &|i| picked.contains(&labels[i].0), BG_SURFACE) {
+                if let Some(i) = chip_row(ui, "phone_leagues", &names, &|i| picked.contains(&labels[i].0)) {
                     let slug = &labels[i].0;
                     if !picked.contains(slug) {
                         picked.push(slug.clone());

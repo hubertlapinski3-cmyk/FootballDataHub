@@ -563,6 +563,8 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         // a finger drags the page itself: a bar would only lie over the figures at the right edge
         s.spacing.scroll = egui::style::ScrollStyle::floating();
+        // text stays flat to the edge it is cut at
+        s.spacing.scroll.fade.strength = 0.0;
         if !dense {
             let b = &mut s.spacing.scroll;
             (b.bar_width, b.floating_width, b.floating_allocated_width) = (0.0, 0.0, 0.0);
@@ -668,20 +670,14 @@ pub fn sideways(ui: &Ui, salt: impl egui::AsIdSalt) -> egui::ScrollArea {
     egui::ScrollArea::horizontal().id_salt(salt)
 }
 
-/// One row of chips that scrolls sideways, for a phone. The chosen chip is brought into view, and an edge with
-/// more behind it fades out, so a cut chip reads as "there is more". Returns the index tapped.
+/// One row of chips that scrolls sideways, for a phone. The chosen chip is brought into view. Returns the index tapped.
 pub fn chip_row(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) -> bool) -> Option<usize> {
-    chip_row_on(ui, id, labels, on, BG_BASE)
-}
-
-/// `chip_row` on a card: `ground` is the fill the edges fade into.
-pub fn chip_row_on(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) -> bool, ground: Color32) -> Option<usize> {
     use egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
     let mut hit = None;
     let first_on = (0..labels.len()).find(|i| on(*i));
     let key = ui.scope_id().with(("chip_row", id));
     let seen = ui.data(|d| d.get_temp::<Option<usize>>(key));
-    let out = sideways(ui, ("chip_row", id)).auto_shrink([false, true]).scroll_bar_visibility(AlwaysHidden).show(ui, |ui| {
+    sideways(ui, ("chip_row", id)).auto_shrink([false, true]).scroll_bar_visibility(AlwaysHidden).show(ui, |ui| {
         ui.horizontal(|ui| {
             for (i, l) in labels.iter().enumerate() {
                 let x = ui.cursor().left();
@@ -696,20 +692,6 @@ pub fn chip_row_on(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) ->
         });
     });
     ui.data_mut(|d| d.insert_temp(key, first_on));
-    let mut r = out.inner_rect;
-    r.max.y = r.max.y.min(r.top() + out.content_size.y);
-    let more = [(out.state.clamped_offset().x > 1.0, r.left(), 1.0), (out.state.clamped_offset().x + r.width() < out.content_size.x - 1.0, r.right(), -1.0)];
-    for (_, edge, dir) in more.into_iter().filter(|m| m.0) {
-        let mut m = egui::Mesh::default();
-        let far = edge + dir * 28.0;
-        for (x, c) in [(edge, ground), (far, alpha(ground, 0))] {
-            m.colored_vertex(egui::pos2(x, r.top()), c);
-            m.colored_vertex(egui::pos2(x, r.bottom()), c);
-        }
-        m.add_triangle(0, 1, 2);
-        m.add_triangle(1, 2, 3);
-        ui.painter().add(egui::Shape::mesh(m));
-    }
     hit
 }
 
@@ -748,24 +730,12 @@ pub fn eyebrow(ui: &mut Ui, t: &str) {
     ui.label(RichText::new(t).font(body(scale::SMALL)).color(TEXT_SECONDARY));
 }
 
-/// A line whose letters fade from `from` to `to`, left to right, after holding `from` for the first part.
-/// Used for the screen headlines.
-pub fn faded(text: &str, font: FontId, from: Color32, to: Color32) -> egui::text::LayoutJob {
-    let n = text.chars().count();
-    let mut job = egui::text::LayoutJob::default();
-    for (i, c) in text.chars().enumerate() {
-        let t = if n < 2 { 0.0 } else { ((i as f32 / (n - 1) as f32 - 0.4) / 0.6).clamp(0.0, 1.0) };
-        job.append(&c.to_string(), 0.0, egui::TextFormat::simple(font.clone(), mix(to, from, (t * 100.0) as u32)));
-    }
-    job
-}
-
-/// Screen headline: huge serif fading into silver, truncating instead of widening the layout.
+/// Screen headline: huge serif in one flat colour, truncating instead of widening the layout.
 pub fn headline(ui: &mut Ui, t: &str, size: f32) {
     let w = ui.available_width();
     ui.allocate_ui_with_layout(Vec2::new(w, size * 1.15), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_max_width(w);
-        ui.add(egui::Label::new(faded(t, head(size), TEXT_PRIMARY, TEXT_MUTED)).truncate());
+        ui.add(egui::Label::new(RichText::new(t).font(head(size)).color(TEXT_PRIMARY)).truncate());
     });
 }
 
@@ -788,7 +758,7 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
         // painted, so a long title is cut instead of widening the screen
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h - 4.0), Sense::hover());
-        let mut job = faded(title, fit_font(ui, title, head(size), w), TEXT_PRIMARY, TEXT_MUTED);
+        let mut job = egui::text::LayoutJob::simple_singleline(title.to_string(), fit_font(ui, title, head(size), w), TEXT_PRIMARY);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
         let title_g = ui.painter().layout_job(job);
         let mut job = egui::text::LayoutJob::simple_singleline(eyebrow.to_string(), body(over), TEXT_SECONDARY);

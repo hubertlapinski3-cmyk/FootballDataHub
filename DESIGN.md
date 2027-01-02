@@ -100,7 +100,7 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
   black text. Tabs (`style::tab_row`) are a dark track with one charcoal pill per tab, the active one lime.
 - Cards: BG_SURFACE, 1px BORDER_SUBTLE, 24px radius, flat, 20 of padding. Panels 28.
 - Top bar: circular charcoal back button, a light eyebrow word ("Explore") and under it the large serif
-  title (52px, 32px on a phone) whose letters fade from white into silver (`style::faded`).
+  title (52px, 32px on a phone) in flat white. Text never carries a gradient, and scroll edges do not fade it.
   Section titles: lime tick plus serif 24px.
 - A line that does not fit gives up size first, down to 85 % of the plain size, and is cut only then (`style::one_line`).
 - Anything that scrolls sideways is made with `style::sideways`: a finger that sets off up or down moves the page instead.
