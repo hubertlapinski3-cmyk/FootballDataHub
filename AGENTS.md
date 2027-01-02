@@ -90,6 +90,7 @@ request through `net`, and never retry a 403 or 429.
 | `crates/hub-core/tests/{football_data,feeds,metric_reference,guardrails}.rs` | Offline tests: importer, feeds, metric definitions (PPDA variants, field tilt, xT, progressive), no-odds and 2000 floor scans |
 
 | `crates/hub-core/src/fantasy.rs`, `crates/hub-app/src/screens/fantasy.rs`, `tests/fantasy.rs` | Bundesliga Fantasy Manager 2026/27: point matrix, scorer, buy score, Stars, squad rules, Auto-11, and the Fantasy screen |
+| `crates/hub-core/data/fantasy/`, `src/fantasy_official.rs`, `src/fantasy_model.rs`, `crates/hub-app/src/screens/fantasy_plan.rs`, `tests/fantasy_official.rs` | The dated official price snapshot (CSV read from app screenshots), the person's team sheet (JSON) and the DFL fixtures; parser, name matching with a report (`fantasy_match_report.txt` beside `fantasy.json`), merge over the WhoScored players; the forecast per match and its calibration. A new snapshot: add `fantasy-prices-YYYY-MM-DD.csv` (and `fantasy-team-YYYY-MM-DD.json`), point `PRICES` and `TEAM` at them, or drop both into the import folder. It is never a feed and goes stale at the team sheet's deadline. Look at it with `SHOT_FANTASY=1` |
 
 Invariants: nothing before 2000-01-01, no betting or odds data anywhere. No live network access to these hosts from the cloud sandbox: every feed is tested with fixtures.
 

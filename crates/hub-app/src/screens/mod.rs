@@ -16,6 +16,7 @@ pub use goals::GoalPlay;
 pub use hub::{HubData, HubSlot, HubTab};
 mod scout;
 mod fantasy;
+mod fantasy_plan;
 mod tables;
 mod upcoming;
 pub use bvb::BvbData;

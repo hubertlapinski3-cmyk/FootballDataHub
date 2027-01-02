@@ -1,0 +1,311 @@
+//! The official price snapshot, the team sheet, the name matching, the forecast and the transfer path.
+
+use matchhub::fantasy::*;
+use matchhub::fantasy_model::{self as model, PARTS};
+use matchhub::fantasy_official::*;
+use std::collections::BTreeMap;
+
+fn sheet() -> PriceSheet {
+    PriceSheet::parse(PRICES.0, PRICES.1).unwrap()
+}
+fn row<'a>(s: &'a PriceSheet, name: &str) -> &'a PriceRow {
+    s.rows.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("{name}"))
+}
+
+/// A player with match data: `k` scales his figures.
+fn player(id: u64, name: &str, team: &str, pos: Pos, matches: u32, k: u32) -> PlayerSeason {
+    let mut t: Tally = [0; Src::COUNT];
+    t[Src::PlayingTime as usize] = matches;
+    t[Src::Recovery as usize] = matches * (2 + k);
+    t[Src::FinalThirdPass as usize] = matches * (10 + 3 * k);
+    t[Src::ShotOnTarget as usize] = matches * k / 2;
+    t[Src::MisplacedPass as usize] = matches * 3;
+    t[Src::Goal as usize] = k;
+    let mut p = PlayerSeason { id, name: name.into(), short: name.into(), team: team.into(), club: club_key(team), pos, matches, minutes: matches as f64 * 90.0, tally: t, extras: Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: Evidence::Events, model: None };
+    finish(&mut p, &EXTRA_POINTS);
+    p.recent5 = p.total as f64 / matches.max(1) as f64;
+    p
+}
+
+#[test]
+fn the_bundled_snapshot_reads_whole() {
+    let s = sheet();
+    assert_eq!((s.rows.len(), s.rejected.len()), (474, 0));
+    let prices: Vec<f32> = s.rows.iter().map(|r| r.price_m).collect();
+    assert_eq!(prices.iter().copied().fold(0.0, f32::max), 38.66);
+    assert_eq!(prices.iter().copied().fold(99.0, f32::min), 3.03);
+    assert_eq!(s.rows.iter().filter(|r| r.owned).count(), 11);
+    assert!(row(&s, "Harry Kane").unavailable && row(&s, "Jamal Musiala").unavailable);
+    assert_eq!(s.rows.iter().filter(|r| r.unavailable).count(), 16);
+    for (n, p) in [("Michael Olise", 38.66), ("Ibrahim Maza", 19.15), ("Lukas Petkov", 12.57), ("Harry Kane", 36.02)] {
+        assert_eq!(row(&s, n).price_m, p, "{n}");
+    }
+    assert!(s.rows.iter().any(|r| r.name.ends_with("Chuki") && r.price_m == 7.42 && r.overall == 2435));
+    assert_eq!(row(&s, "Nicolas Seiwald").avg, None);
+    assert_eq!(row(&s, "Otávio").overall, -10, "points can be negative");
+    assert_eq!(s.label(), "Official Bundesliga Fantasy prices, captured 2027-01-02 from app screenshots");
+}
+
+#[test]
+fn another_extraction_drops_in_and_bad_input_is_reported() {
+    let s = PriceSheet::parse("fantasy-prices-2027-02-10.csv", "\u{feff}club,name,pos,price_m,avg_pts,overall_pts,unavailable,owned\n\"X, Y\",A B,GK,4.50,,0,yes,\nZ,C D,DEF,free,1,1,,\nZ,,DEF,0,1,1,,\n").unwrap();
+    assert!(s.label().contains("2027-02-10"));
+    assert_eq!((s.rows.len(), s.rows[0].club.as_str(), s.rows[0].unavailable), (1, "X, Y", true));
+    assert_eq!(s.rejected.len(), 2, "a line without a price is not a price of 0");
+    assert!(PriceSheet::parse("prices.csv", "name\n").unwrap_err().contains("date"));
+    assert!(PriceSheet::parse("fantasy-prices-2027-02-10.csv", "name,pos\nA,GK\n").unwrap_err().contains("club"));
+    // the import folder: a newer file wins, an older one does not, a broken one is named
+    let dir = std::env::temp_dir().join(format!("fantasy-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let head = "name,pos,club,price_m,overall_pts,avg_pts,owned,unavailable\n";
+    for (n, t) in [("fantasy-prices-2026-01-02.csv", format!("{head}Old,GK,Z,1,1,1,,\n")), ("fantasy-prices-2027-03-01.csv", format!("{head}New,GK,Z,1,1,1,,\n")), ("fantasy-prices-2027-04-01.csv", "nothing".into())] {
+        std::fs::write(dir.join(n), t).unwrap();
+    }
+    let (s, t, err) = load(&dir);
+    assert_eq!(s.as_ref().unwrap().rows[0].name, "New");
+    assert!(err.len() == 1 && err[0].contains("2027-04-01"));
+    // a team sheet of another day does not set the deadline
+    assert_eq!(s.unwrap().valid_until(t.as_ref()).to_rfc3339(), "2027-03-08T00:00:00+00:00");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn contradicting_points_are_found() {
+    let s = sheet();
+    let odd: Vec<&str> = s.rows.iter().filter(|r| r.appearances(14).is_none()).map(|r| r.name.as_str()).collect();
+    assert!(odd.contains(&"Philipp Mwene") && odd.contains(&"Nicolas Seiwald"), "{odd:?}");
+    assert_eq!(odd.len(), 12, "{odd:?}");
+    assert_eq!(row(&s, "Ibrahim Maza").appearances(14), Some(13));
+}
+
+#[test]
+fn clubs_and_fixtures_of_the_snapshot_are_known() {
+    let s = sheet();
+    let clubs: std::collections::BTreeSet<String> = s.rows.iter().map(|r| club_key(&r.club)).collect();
+    assert_eq!(clubs.len(), 18);
+    assert!(clubs.iter().all(|c| !c.starts_with("name:")), "{clubs:?}");
+    assert_eq!(clubs.iter().filter_map(|c| code(c)).collect::<std::collections::BTreeSet<_>>().len(), 18);
+    let next = scheduled_next("2027-01-02");
+    assert_eq!(next.keys().cloned().collect::<std::collections::BTreeSet<_>>(), clubs);
+    for (c, v) in &next {
+        assert_eq!(v.len(), 3, "{c}");
+        assert!(v.windows(2).all(|w| w[0].date < w[1].date));
+    }
+    let bvb = &next[&club_key("Borussia Dortmund")];
+    assert_eq!((bvb[0].opponent.as_str(), bvb[0].home, bvb[1].home), ("1. FSV Mainz 05", true, false));
+    assert_eq!(scheduled_next("2027-01-11")[&club_key("Borussia Dortmund")].len(), 2);
+    // the spellings of WhoScored lead to the same clubs
+    for (a, b) in [("Bayern Munich", "FC Bayern München"), ("Hamburg", "Hamburger SV"), ("Borussia M.Gladbach", "Borussia Mönchengladbach"), ("FC Koln", "1. FC Köln"), ("Mainz 05", "1. FSV Mainz 05"), ("Paderborn", "SC Paderborn 07"), ("Elversberg", "SV Elversberg"), ("RBL", "RB Leipzig"), ("Leverkusen", "Bayer 04 Leverkusen"), ("Schalke 04", "FC Schalke 04"), ("Werder Bremen", "SV Werder Bremen"), ("Union Berlin", "1. FC Union Berlin"), ("Hoffenheim", "TSG Hoffenheim"), ("Augsburg", "FC Augsburg"), ("Freiburg", "SC Freiburg"), ("Stuttgart", "VfB Stuttgart"), ("Eintracht Frankfurt", "Eintracht Frankfurt")] {
+        assert_eq!(club_key(a), club_key(b), "{a}");
+    }
+}
+
+#[test]
+fn names_match_across_spellings_and_doubt_stays_open() {
+    assert_eq!(fold("Großkreutz-Müller"), fold("Grosskreutz Mueller"));
+    assert_eq!(fold("Keisuke Gotō"), fold("Keisuke Goto"));
+    let r = |name: &str, club: &str| PriceRow { name: name.into(), pos: Pos::MID, club: club.into(), price_m: 5.0, overall: 0, avg: Some(0), owned: false, unavailable: false };
+    let rows = vec![r("Berkay Yılmaz", "SC Freiburg"), r("Marktian Ryhan", "SC Freiburg"), r("Otávio", "Eintracht Frankfurt"), r("Jan Schmidt", "1. FC Köln"), r("Max Meier", "FC Augsburg"), r("Nobody Here", "FC Augsburg"), r("Yakhyam Kone", "SC Freiburg")];
+    let ps = vec![
+        player(1, "Berkay Yilmaz", "Freiburg", Pos::DEF, 3, 1),
+        player(2, "Martian Ryhan", "Freiburg", Pos::MID, 3, 1),
+        player(3, "Otavio Ataide", "Eintracht Frankfurt", Pos::DEF, 3, 1),
+        // two namesakes: the club decides
+        player(4, "Jan Schmidt", "FC Koln", Pos::MID, 3, 1),
+        player(5, "Jan Schmidt", "Mainz 05", Pos::MID, 3, 1),
+        // two players fit "Max Meier" equally well: nobody is picked
+        player(6, "Max Alexander Meier", "Augsburg", Pos::MID, 3, 1),
+        player(7, "Max Bernd Meier", "Augsburg", Pos::MID, 3, 1),
+        // the club of the snapshot is misread: the whole name still counts
+        player(8, "Yakhyam Kone", "Mainz 05", Pos::DEF, 3, 1),
+    ];
+    let m: BTreeMap<usize, u64> = match_rows(&rows, &ps).into_iter().map(|m| (m.row, m.id)).collect();
+    assert_eq!(m, BTreeMap::from([(0, 1), (1, 2), (2, 3), (3, 4), (6, 8)]));
+}
+
+#[test]
+fn the_snapshot_wins_on_price_and_points_and_the_app_on_club_and_position() {
+    let s = sheet();
+    let ps = vec![player(11, "Ibrahim Maza", "Leverkusen", Pos::FOR, 13, 3), player(12, "Yannik Engelhardt", "Borussia M.Gladbach", Pos::DEF, 10, 1), player(13, "Not In The List", "Mainz 05", Pos::DEF, 4, 1)];
+    let m = merge(ps, &s, TeamSheet::bundled().as_ref(), 14);
+    assert_eq!(m.report.matched.len(), 2);
+    assert_eq!(m.report.matched.len() + m.report.unmatched_rows.len(), 474, "every row is accounted for");
+    assert_eq!(m.report.unmatched_players.iter().filter(|l| l.starts_with("Not In The List")).count(), 1);
+    let eng = m.players.iter().find(|p| p.id == 12).unwrap();
+    assert_eq!((eng.price_m, eng.pos, eng.club.clone()), (Some(10.68), Pos::DEF, club_key("Borussia M.Gladbach")));
+    assert_eq!(m.report.conflicts.iter().filter(|c| c.starts_with("Yannik Engelhardt")).count(), 2);
+    // for a player of his own the team tab settles the position
+    let maza = m.players.iter().find(|p| p.id == 11).unwrap();
+    assert_eq!((maza.pos, maza.official.as_ref().unwrap().overall), (Pos::MID, 2835));
+    assert!(m.report.text(&s.label()).contains("Not In The List"));
+}
+
+#[test]
+fn the_squad_loads_fifteen_of_fifteen() {
+    let (s, t) = (sheet(), TeamSheet::bundled().unwrap());
+    let m = merge(vec![], &s, Some(&t), 14);
+    let team = m.team.clone().unwrap();
+    assert_eq!((team.xi.len(), team.bench.len(), team.squad().len()), (11, 4, 15));
+    let of = |id: &u64| m.players.iter().find(|p| p.id == *id).unwrap();
+    assert!(team.squad().iter().all(|id| m.players.iter().filter(|p| p.id == *id).count() == 1));
+    let mut stars: Vec<&str> = team.stars.iter().map(|i| of(i).name.as_str()).collect();
+    stars.sort();
+    assert_eq!(stars, ["Fabio Silva", "Ibrahim Maza", "Jordy Makengo"]);
+    assert_eq!((t.bank_m, t.market_value_m), (39.18, 144.05));
+    assert!(t.discrepancy().unwrap().contains("183.23M"));
+    // three have no price: none is 0, and the official value tells what they cost together
+    let un: Vec<&str> = team.unpriced.iter().map(|i| of(i).name.as_str()).collect();
+    assert_eq!(un, ["Rothe", "Lemke", "Wisbereit"]);
+    assert!(team.unpriced.iter().all(|i| of(i).price_m.is_none()));
+    assert!((team.open_m - 10.15).abs() < 0.01 && (team.share_m - 3.383).abs() < 0.01);
+    let pairs: Vec<(Pos, &str)> = team.squad().iter().map(|i| (of(i).pos, of(i).club.as_str())).collect();
+    assert_eq!(squad_problems(&pairs, true), Vec::<String>::new());
+
+    // put in once, kept afterwards, and carried over when match data arrives
+    let mut k = Keep::default();
+    assert!(settle(&mut k, &m, &s, Some(&t)));
+    assert_eq!((k.squad.len(), k.budget_m), (15, 183.23));
+    let maza = official_id("Ibrahim Maza");
+    k.squad.retain(|i| *i != team.xi[0]);
+    k.start.insert(maza, 75);
+    let m2 = merge(vec![player(77, "Ibrahim Maza", "Leverkusen", Pos::MID, 13, 3), player(78, "Tom Rothe", "Union Berlin", Pos::DEF, 9, 1)], &s, Some(&t), 14);
+    assert!(settle(&mut k, &m2, &s, Some(&t)));
+    assert_eq!(k.squad.len(), 14, "a later start does not undo what the person changed");
+    assert!(k.squad.contains(&77) && k.squad.contains(&78) && k.stars.contains(&77) && k.start[&77] == 75);
+    assert!(m2.report.squad.iter().any(|l| l.contains("Tom Rothe")));
+}
+
+fn season() -> Vec<PlayerSeason> {
+    let s = sheet();
+    // match data for four of five players: our scale is off by a known factor
+    s.rows.iter().enumerate().filter(|(i, r)| i % 5 != 0 && r.appearances(14).is_some_and(|n| n > 0)).map(|(i, r)| player(1000 + i as u64, &r.name, &r.club, r.pos, r.appearances(14).unwrap(), (r.avg.unwrap() / 60).max(0) as u32)).collect()
+}
+
+#[test]
+fn the_forecast_is_calibrated_per_position_and_adds_up() {
+    let s = sheet();
+    let mut ps = merge(season(), &s, None, 14).players;
+    let cal = model::fit(&mut ps, &EXTRA_POINTS);
+    for pos in Pos::ALL {
+        let c = cal[pos.idx()];
+        assert!(c.players >= model::MIN_CALIBRATION && c.after <= c.before, "{pos:?} {c:?}");
+        // weighted by matches, ours and the official average now agree (form is 1 here)
+        let (mut a, mut b) = (0.0, 0.0);
+        for p in ps.iter().filter(|p| p.pos == pos && p.evidence == Evidence::Events) {
+            let o = p.official.as_ref().unwrap();
+            if let Some(n) = o.appearances.filter(|n| *n >= 3) {
+                a += o.avg.unwrap() as f64 * n as f64;
+                b += p.model.as_ref().unwrap().per_match * n as f64;
+            }
+        }
+        assert!((a / b - 1.0).abs() < 1e-9, "{pos:?} {a} {b}");
+    }
+    assert_eq!(PARTS.len(), 7);
+    for p in &ps {
+        match (&p.model, p.evidence) {
+            (Some(m), Evidence::Events) => assert!(!m.fallback && (m.parts.iter().sum::<f64>() - m.per_match).abs() < 1e-9),
+            (Some(m), _) => assert!(m.fallback, "{} is labelled", p.name),
+            (None, e) => assert!(e != Evidence::Events),
+        }
+    }
+    // never played: no forecast rather than a number out of thin air
+    let idle = ps.iter().find(|p| p.evidence == Evidence::OfficialOnly && p.official.as_ref().unwrap().overall == 0).unwrap();
+    assert!(idle.model.is_none());
+}
+
+#[test]
+fn a_few_good_minutes_do_not_beat_a_season_and_expected_goals_count_half() {
+    let mut ps: Vec<PlayerSeason> = (0..10).map(|i| player(i, &format!("P{i}"), "Mainz 05", Pos::FOR, 12, 2)).collect();
+    ps.push(player(50, "One Match Wonder", "Mainz 05", Pos::FOR, 1, 12));
+    let mut lucky = player(51, "Lucky", "Mainz 05", Pos::FOR, 12, 6);
+    lucky.xg = 2.0;
+    let mut sound = lucky.clone();
+    sound.id = 52;
+    sound.xg = 6.0;
+    ps.extend([lucky, sound]);
+    model::fit(&mut ps, &EXTRA_POINTS);
+    let m = |id: u64| ps.iter().find(|p| p.id == id).unwrap().model.clone().unwrap();
+    assert!(m(50).per_match < 0.5 * ps.iter().find(|p| p.id == 50).unwrap().pts_90);
+    assert!(m(52).parts[0] > m(51).parts[0] && m(52).parts[2] == m(51).parts[2]);
+}
+
+#[test]
+fn blocked_players_say_why() {
+    let s = sheet();
+    let ps = merge(vec![player(5, "Without Price", "Mainz 05", Pos::DEF, 4, 1)], &s, None, 14).players;
+    let p = |n: &str| ps.iter().find(|p| p.name == n).unwrap();
+    assert!(transfer_block(p("Harry Kane"), &[]).unwrap().contains("unavailable"));
+    assert!(transfer_block(p("Without Price"), &[]).unwrap().contains("no official price"));
+    let fcb = p("Michael Olise").club.clone();
+    assert_eq!(transfer_block(p("Michael Olise"), &[&fcb, &fcb]), None);
+    assert!(transfer_block(p("Michael Olise"), &[&fcb, &fcb, &fcb]).unwrap().contains("already 3"));
+}
+
+/// A tiny pool: four clubs, a cheap weak squad and a few better players.
+#[test]
+fn the_path_leads_to_the_optimum_legally_and_its_gains_add_up() {
+    let mut c: Vec<Candidate> = vec![];
+    for (pos, k) in [(Pos::GK, 3), (Pos::DEF, 7), (Pos::MID, 7), (Pos::FOR, 5)] {
+        for j in 0..k {
+            let id = c.len() as u64 + 1;
+            c.push(Candidate { id, pos, club: format!("c{}", id % 6), price: 4.0 + (id * 7 % 11) as f64, e: 40.0 + (id * 13 % 37) as f64 * 3.0 + j as f64 });
+        }
+    }
+    let pool: Vec<PoolPlayer> = c.iter().map(|x| PoolPlayer { id: x.id, pos: x.pos, club: x.club.clone(), price: x.price }).collect();
+    let e = |id: u64| c[id as usize - 1].e;
+    // the worst squad there is: solved with the points turned round
+    let budget = 130.0;
+    let worst = solve_squad(&c.iter().map(|x| Candidate { e: 200.0 - x.e, ..x.clone() }).collect::<Vec<_>>(), budget).unwrap();
+    let best = solve_squad(&c, budget).unwrap();
+    let of = |ids: &[u64]| ids.iter().map(|i| pool[*i as usize - 1].clone()).collect::<Vec<_>>();
+    for s in [&worst, &best] {
+        let v = of(&s.squad);
+        let pairs: Vec<(Pos, &str)> = v.iter().map(|p| (p.pos, p.club.as_str())).collect();
+        assert!(squad_problems(&pairs, true).is_empty() && v.iter().map(|p| p.price).sum::<f64>() <= budget);
+    }
+    let path = transfer_path(&of(&worst.squad), &of(&best.squad), &e, budget);
+    assert!(!path.is_empty());
+    let start = optimize_xi(&of(&worst.squad).iter().map(|p| Member { id: p.id, pos: p.pos, club: 0, score: e(p.id) }).collect::<Vec<_>>()).unwrap().total;
+    assert!((start + path.iter().map(|m| m.gain).sum::<f64>() - best.total).abs() < 1e-6);
+    let mut now = of(&worst.squad);
+    for m in &path {
+        let k = now.iter().position(|p| p.id == m.out).unwrap();
+        now[k] = pool[m.inn as usize - 1].clone();
+        let pairs: Vec<(Pos, &str)> = now.iter().map(|p| (p.pos, p.club.as_str())).collect();
+        let cost: f64 = now.iter().map(|p| p.price).sum();
+        assert!((budget - cost - m.left).abs() < 1e-9);
+        assert_eq!(m.legal, cost <= budget + 1e-6 && squad_problems(&pairs, true).is_empty());
+    }
+    assert!(path.last().unwrap().legal);
+}
+
+/// How long the real pool takes, and how many dear names the entity map knows; run with `-- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_pool() {
+    let (s, t) = (sheet(), TeamSheet::bundled().unwrap());
+    let known = |r: &&PriceRow| matchhub::entities::entities().players_named(&r.name).iter().any(|p| !p.whoscored.is_empty());
+    let dear: Vec<&PriceRow> = s.rows.iter().filter(|r| r.price_m >= 9.0).collect();
+    eprintln!("9M or more: {}, with a WhoScored id in the map: {}; unknown: {:?}", dear.len(), dear.iter().copied().filter(|r| known(r)).count(), dear.iter().copied().filter(|r| !known(r)).map(|r| r.name.as_str()).collect::<Vec<_>>());
+    eprintln!("all: {} of {}", s.rows.iter().filter(known).count(), s.rows.len());
+    let mut m = merge(vec![], &s, Some(&t), 14);
+    model::fit(&mut m.players, &EXTRA_POINTS);
+    let team = m.team.unwrap();
+    let next = scheduled_next("2027-01-02");
+    let pr = project(&m.players, &BTreeMap::new(), &next, &BTreeMap::new());
+    let price = |p: &PlayerSeason| p.price_m.map(|v| v as f64).unwrap_or(team.share_m);
+    let squad = team.squad();
+    let c: Vec<Candidate> = m.players.iter().filter(|p| squad.contains(&p.id) || (transfer_block(p, &[]).is_none() && p.plays(450.0))).map(|p| Candidate { id: p.id, pos: p.pos, club: p.club.clone(), price: price(p), e: pr.expected(p.id, 1) }).collect();
+    let now = std::time::Instant::now();
+    let sol = solve_squad(&c, t.spend_m()).unwrap();
+    eprintln!("{} candidates, {} pruned, {:?}, total {:.0}, cost {:.2}", c.len(), prune(&c).len(), now.elapsed(), sol.total, sol.cost);
+    let pool: Vec<PoolPlayer> = c.iter().map(|x| PoolPlayer { id: x.id, pos: x.pos, club: x.club.clone(), price: x.price }).collect();
+    let of = |ids: &[u64]| ids.iter().map(|i| pool.iter().find(|p| p.id == *i).unwrap().clone()).collect::<Vec<_>>();
+    let now = std::time::Instant::now();
+    let path = transfer_path(&of(&squad), &of(&sol.squad), &|id| pr.expected(id, 1), t.spend_m());
+    let n = |id: u64| m.players.iter().find(|p| p.id == id).unwrap().name.clone();
+    for x in &path {
+        eprintln!("{} -> {} {:+.0} {:+.2}M left {:.2} {}", n(x.out), n(x.inn), x.gain, x.cost, x.left, x.legal);
+    }
+    eprintln!("path {:?}", now.elapsed());
+}

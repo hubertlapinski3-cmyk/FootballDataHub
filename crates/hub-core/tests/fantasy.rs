@@ -240,7 +240,7 @@ fn squad_rules() {
 #[test]
 fn the_buy_score_rewards_points_form_and_fixtures() {
     let mk = |id: u64, club: &str, pts: f64, recent: f64| {
-        let mut p = PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos: Pos::FOR, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), total: 0, pts_90: pts, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: recent, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
+        let mut p = PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos: Pos::FOR, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: pts, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: recent, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: Evidence::Events, model: None };
         p.price_m = Some(5.0);
         finish_value(&mut p);
         p
@@ -302,7 +302,7 @@ fn keep_round_trips() {
 // ------------------------------------------------------------------ extras, projections, solver, planner, scorecard
 
 fn nplayer(id: u64, pos: Pos, club: &str, floor: f64, ceil: f64) -> PlayerSeason {
-    PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), total: 0, pts_90: floor + ceil, floor_pts_90: floor, ceiling_pts_90: ceil, recent5: floor + ceil, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None }
+    PlayerSeason { id, name: format!("P{id}"), short: format!("P{id}"), team: club.into(), club: club.into(), pos, matches: 10, minutes: 900.0, tally: [0; Src::COUNT], extras: Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: floor + ceil, floor_pts_90: floor, ceiling_pts_90: ceil, recent5: floor + ceil, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: Evidence::Events, model: None }
 }
 
 fn next_of(club: &str, date: &str, home: bool) -> Next {
@@ -637,9 +637,9 @@ fn transfers_are_checked_for_budget_clubs_positions_and_limits() {
     assert_eq!(NORMAL_TRANSFER_LIMIT, 5);
     assert_eq!(DEFAULT_PRICE_M, 10.0);
     let normal = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Normal, 150.0, &pr);
-    assert!(normal.problems.iter().any(|p| p.contains("Wildcard")));
+    assert!(normal.problems.iter().any(|p| p.contains("unless they are unlimited")));
     let wild = evaluate_transfers(&squad, &pool, &swaps, TransferMode::Unlimited, 150.0, &pr);
-    assert!(!wild.problems.iter().any(|p| p.contains("Wildcard")));
+    assert!(!wild.problems.iter().any(|p| p.contains("unless they are unlimited")));
     // unknown players are reported
     let r = evaluate_transfers(&squad, &pool, &[(999_999, pid("c9"))], TransferMode::Normal, 150.0, &pr);
     assert!(r.problems.iter().any(|p| p.contains("not in the squad")));
@@ -666,7 +666,7 @@ fn pred(player: u64, pos: Pos, expected: f64) -> Pred {
 }
 
 fn actual(id: u64, points: i32, date: &str) -> MatchLine {
-    MatchLine { id, name: format!("P{id}"), short: format!("P{id}"), team: "a".into(), side: Side::Home, pos: Pos::MID, minutes: 90.0, date: date.into(), opponent: "b".into(), tally: [0; Src::COUNT], extras: Extras::default(), points }
+    MatchLine { id, name: format!("P{id}"), short: format!("P{id}"), team: "a".into(), side: Side::Home, pos: Pos::MID, minutes: 90.0, date: date.into(), opponent: "b".into(), tally: [0; Src::COUNT], extras: Extras::default(), xg: 0.0, xa: 0.0, points }
 }
 
 #[test]

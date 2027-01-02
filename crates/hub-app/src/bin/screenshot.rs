@@ -225,6 +225,63 @@ fn creator_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.shot(&o("33_creator_video.png"), 0.0);
 }
 
+/// SHOT_FANTASY=1: Fantasy with the bundled official snapshot. The match data behind it is invented (the event counts follow
+/// the official average of each player), so the projections in these pictures are for the layout only.
+fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
+    use matchhub::fantasy::{self as fx, Src};
+    use matchhub::fantasy_official as fo;
+    let sheet = fo::PriceSheet::bundled().unwrap();
+    let none = fx::PlayerSeason { id: 0, name: String::new(), short: String::new(), team: String::new(), club: String::new(), pos: fx::Pos::MID, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], extras: fx::Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: fx::Evidence::Events, model: None };
+    let mut players = vec![];
+    for (i, r) in sheet.rows.iter().enumerate().filter(|(i, r)| i % 9 != 4 && r.appearances(14).is_some_and(|n| n > 0)) {
+        let n = r.appearances(14).unwrap();
+        let k = (r.avg.unwrap() / 25).max(0) as u32;
+        let mut t: fx::Tally = [0; Src::COUNT];
+        for (s, v) in [(Src::PlayingTime, 1), (Src::Recovery, 2 + k / 2), (Src::GroundDuel, 2 + k / 3), (Src::FinalThirdPass, 6 + 2 * k), (Src::MiddleThirdPass, 12 + k), (Src::MisplacedPass, 5), (Src::AerialWon, 1 + k / 4), (Src::AerialLost, 1), (Src::GoalConceded, 1)] {
+            t[s as usize] = n * v;
+        }
+        let att = matches!(r.pos, fx::Pos::MID | fx::Pos::FOR) as u32;
+        t[Src::ShotOnTarget as usize] = att * n * k / 8;
+        t[Src::Goal as usize] = att * n * k / 30;
+        t[Src::DirectAssist as usize] = att * n * k / 40;
+        t[Src::CleanSheet as usize] = (1 - att) * n / 4;
+        let short = r.name.split_whitespace().last().unwrap().to_string();
+        let mut p = fx::PlayerSeason { id: 500_000 + i as u64, name: r.name.clone(), short, team: r.club.clone(), club: fo::club_key(&r.club), pos: r.pos, matches: n, minutes: n as f64 * (55.0 + (i % 5) as f64 * 8.0), tally: t, xg: t[Src::Goal as usize] as f64 * 0.9, xa: t[Src::DirectAssist as usize] as f64 * 1.1, ..none.clone() };
+        let per = fx::points_of(&p.tally, p.pos) as f64 / n as f64;
+        p.log = (0..n.min(5)).map(|j| (format!("2026-12-{:02}", j + 1), (per * (0.8 + 0.1 * ((j as usize + i) % 5) as f64)) as i32)).collect();
+        players.push(p);
+    }
+    let clubs: std::collections::BTreeSet<String> = players.iter().map(|p| p.club.clone()).collect();
+    let strengths = clubs.iter().enumerate().map(|(i, c)| (c.clone(), fx::Strength { matches: 14, xg_90: 1.0 + 0.07 * i as f64, xga_90: 2.1 - 0.06 * i as f64 })).collect();
+    h.app.data.feeds = None;
+    h.app.fantasy.plan_wait = true;
+    h.app.fantasy.clock = Some("2027-01-02T12:00:00Z".parse().unwrap());
+    h.app.stack = vec![Screen::Home, Screen::Fantasy];
+    // nothing but the snapshot: no match on the device yet
+    h.app.fantasy_set(vec![], Default::default(), 0);
+    h.shot(&o("40_fantasy_no_matches.png"), 0.0);
+    h.app.fantasy_set(players, strengths, 126);
+    h.shot(&o("41_fantasy_best_buys.png"), 0.0);
+    h.app.fantasy.selected = h.app.fantasy.keep.stars.get(1).copied();
+    h.app.fantasy.show_sources = true;
+    h.shot(&o("42_fantasy_details.png"), 0.0);
+    h.app.fantasy.show_sources = false;
+    h.app.fantasy.tab = 1;
+    h.shot(&o("43_fantasy_team.png"), 0.0);
+    h.app.fantasy.tab = 2;
+    h.shot(&o("44_fantasy_transfers.png"), 0.0);
+    // after the deadline the snapshot must look old
+    h.app.fantasy.clock = Some("2027-01-09T12:00:00Z".parse().unwrap());
+    h.app.fantasy.tab = 0;
+    h.shot(&o("45_fantasy_stale.png"), 0.0);
+    // no snapshot at all, and no matches either
+    h.app.fantasy.sheet = None;
+    h.app.fantasy.team_sheet = None;
+    h.app.fantasy_set(vec![], Default::default(), 0);
+    h.app.fantasy.min_minutes = 451.0;
+    h.shot(&o("46_fantasy_empty.png"), 0.0);
+}
+
 fn rename_dortmund(app: &mut App) {
     if let Some(cat) = app.data.catalog.as_mut() {
         let cat = std::sync::Arc::make_mut(cat);
@@ -398,6 +455,10 @@ if pw.is_none() {
         return;
     }
     // SHOT_CREATOR=1: just the action creator
+    if std::env::var("SHOT_FANTASY").is_ok() {
+        fantasy_pages(&mut h, &o);
+        return;
+    }
     if std::env::var("SHOT_CREATOR").is_ok() {
         creator_pages(&mut h, &o);
         return;
@@ -564,7 +625,7 @@ if pw.is_none() {
             t[Src::ShotAssist as usize] = att * apps * (k(18) / 4) / 2;
             t[Src::BigChanceMissed as usize] = att * (k(19) / 3);
             t[Src::Cross as usize] = apps * (k(20) / 3);
-            let mut ps = fx::PlayerSeason { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), club: club(&p.team), pos, matches: apps / 3, minutes: p.minutes as f64 * 3.0, tally: t, extras: fx::Extras::default(), total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None };
+            let mut ps = fx::PlayerSeason { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), club: club(&p.team), pos, matches: apps / 3, minutes: p.minutes as f64 * 3.0, tally: t, extras: fx::Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: fx::Evidence::Events, model: None };
             ps.total = fx::points_of(&ps.tally, pos);
             let per = ps.total as f64 / ps.matches.max(1) as f64;
             ps.log = (0..5).map(|i| (format!("2026-1{}-0{}", i / 5, i + 1), (per * (0.7 + 0.15 * ((i as u64 + n as u64) % 5) as f64)) as i32)).collect();
@@ -581,7 +642,7 @@ if pw.is_none() {
                 let e = p.pts_90 * 0.35 * (0.7 + ((p.id + n as u64 + wi as u64 * 2) % 6) as f64 * 0.12);
                 let a = (e * (0.4 + ((p.id * 7 + n as u64 * 3 + wi as u64 * 5) % 9) as f64 * 0.17)).round() as i32;
                 preds.push(fx::Pred { player: p.id, pos: p.pos, club: p.club.clone(), opponent_club: String::new(), date: date.into(), expected: e, start_prob: 1.0 });
-                lines.push(fx::MatchLine { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), side: matchhub::model::Side::Home, pos: p.pos, minutes: 90.0, date: date.into(), opponent: String::new(), tally: [0; Src::COUNT], extras: fx::Extras::default(), points: a });
+                lines.push(fx::MatchLine { id: p.id, name: p.name.clone(), short: p.short.clone(), team: p.team.clone(), side: matchhub::model::Side::Home, pos: p.pos, minutes: 90.0, date: date.into(), opponent: String::new(), tally: [0; Src::COUNT], extras: fx::Extras::default(), xg: 0.0, xa: 0.0, points: a });
             }
             let mut top: Vec<&fx::Pred> = preds.iter().collect();
             top.sort_by(|a, b| b.expected.partial_cmp(&a.expected).unwrap());
@@ -596,6 +657,10 @@ if pw.is_none() {
         h.app.fantasy.pred_loaded = true;
         h.app.fantasy.min_minutes = 270.0;
         h.app.fantasy.keep_loaded = true;
+        // these clubs and players are invented: no official snapshot, and the day their fixtures lie ahead of
+        h.app.fantasy.sheet_loaded = true;
+        h.app.fantasy.plan_wait = true;
+        h.app.fantasy.clock = Some("2026-12-01T12:00:00Z".parse().unwrap());
         let ids: Vec<u64> = h.app.fantasy.load.lock().unwrap().players.iter().map(|p| p.id).collect();
         for id in ids {
             h.app.fantasy.keep.prices.insert(id, 4.0 + (id % 9) as f32 * 0.6);

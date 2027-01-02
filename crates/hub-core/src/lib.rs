@@ -8,6 +8,8 @@ pub mod creator;
 pub mod crests;
 pub mod entities;
 pub mod fantasy;
+pub mod fantasy_model;
+pub mod fantasy_official;
 pub mod feeds;
 pub mod definitions;
 pub mod catalog;
