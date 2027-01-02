@@ -102,8 +102,10 @@ The central panel frame (`App::frame`, `lib.rs`) is BG_BASE with the flat near-b
 - Top bar: circular charcoal back button, a light eyebrow word ("Explore") and under it the large serif
   title (52px, 32px on a phone) whose letters fade from white into silver (`style::faded`).
   Section titles: lime tick plus serif 24px.
+- A line that does not fit gives up size first, down to 85 % of the plain size, and is cut only then (`style::one_line`).
+- Anything that scrolls sideways is made with `style::sideways`: a finger that sets off up or down moves the page instead.
 - Navigation: Compact gets a floating charcoal pill bottom bar (Home, Matches, BVB, Fantasy, Tables,
-  Compare, Settings) with the active destination an elongated lime pill with black icon and label;
+  Compare) with the active destination an elongated lime pill with black icon and label;
   Regular/Wide get the sidebar with the active row a lime pill. Scout stays a sidebar destination.
 - Icons: Phosphor only (`hub_app::icon`, MIT, two cut-down fonts in `assets/fonts`): bold outline at rest, fill when
   chosen or for a solid control such as play. No icon is drawn by hand; a new one is added to both fonts and the list.
@@ -247,7 +249,7 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
 ## Fantasy
 
 - Screen `screens/fantasy.rs` (sidebar and bottom-nav item, Cmd or Ctrl + Shift + F), four tabs in a `tab_row`: Team, Transfers, Plan, Best buys. Order and flow follow the official manager; colours, type and components are ours, no official artwork. Leagues are left out: there is no data for them.
-- Team (`screens/fantasy_views.rs`): figures (market value, bank, deadline), matchday strip (official points of past matchdays, then three projected ones with `~`; the chosen one is lime and drives the pitch; a past one shows what each player of today's squad scored on it), Star and formation cards, the eleven as charcoal shields on a dark green pitch (`STAGE_GRASS` sunk into `BG_BASE`; Star: lime edge and star; out: red ground), bench strip, full squad by position with sub out and sub in. First press marks a player in amber, the second on somebody who can take the place swaps them.
+- Team (`screens/fantasy_views.rs`): figures (market value, bank, deadline), matchday strip (official points of past matchdays, then three projected ones with `~`; the chosen one is lime and drives the pitch; a past one shows what each player of today's squad scored on it, a Star 1.5 times that, half a point rounded up as in the official app), Star and formation cards, the eleven as charcoal shields on a dark green pitch (`STAGE_GRASS` sunk into `BG_BASE`; Star: lime edge and star; out: red ground), bench strip, full squad by position with sub out and sub in. First press marks a player in amber, the second on somebody who can take the place swaps them.
 - Player row, the same in squad and market: portrait, name with position chip, crest and club, total, average, last five matches (green tick started, amber arrow substitute, red bar did not play), next match as two club codes with day and time, our projection in lime with a green or red arrow for the next opponent; at the right a `BG_BASE` block with price and one action. A blocked action says why instead.
 - Transfers: search, filter (a page on a phone, a side column from 1000 up), rows by price, and a drawer at the bottom with bank, number of transfers, Squad or All, Confirm. Transfers are a draft until confirmed; nothing is sent to the official game.
 - Player page (from any row, shield or card; back closes it first): head, ten tiles (the official eight, then our two), next matches, chance to start, official points and minutes of every matchday, projection, season points; Buy or Sell and Star at the bottom.

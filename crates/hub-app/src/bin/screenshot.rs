@@ -282,6 +282,12 @@ fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.app.fantasy_trade(sold);
     h.app.fantasy_trade(bought);
     h.shot(&o("42d_fantasy_draft.png"), 0.0);
+    h.app.fantasy.tab = 0;
+    for n in ["Banzuzi", "Maza"] {
+        let id = name(h, n);
+        h.app.fantasy_sub(id);
+    }
+    h.shot(&o("42e_fantasy_team_open.png"), 0.0);
     h.app.fantasy.keep.draft = None;
     h.app.fantasy.selected = h.app.fantasy.keep.stars.get(1).copied();
     h.shot(&o("43_fantasy_player.png"), 0.0);
