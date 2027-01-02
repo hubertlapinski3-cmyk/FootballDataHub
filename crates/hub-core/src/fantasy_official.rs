@@ -15,6 +15,12 @@ use std::path::Path;
 /// The bundled snapshot: file name (its date is the label) and content.
 pub const PRICES: (&str, &str) = ("fantasy-prices-2027-01-02.csv", include_str!("../data/fantasy/fantasy-prices-2027-01-02.csv"));
 pub const TEAM: &str = include_str!("../data/fantasy/fantasy-team-2027-01-02.json");
+pub const CORRECTIONS: &str = include_str!("../data/fantasy/fantasy-corrections-2027-01-02.json");
+/// Shown in place of a club nobody could read.
+pub const NO_CLUB: &str = "Club unknown";
+/// More official players than this, or more goalkeepers, in one club mean that its label was given to others too.
+pub const CLUB_MAX: usize = 35;
+pub const CLUB_MAX_GK: usize = 5;
 /// Matchdays 15 to 17 as the DFL scheduled them (bundesliga.com, read 2027-01-02), kickoffs in UTC.
 pub const FIXTURES: &str = include_str!("../data/fantasy/bundesliga-fixtures-2026-27.csv");
 
@@ -24,6 +30,7 @@ pub const FIXTURES: &str = include_str!("../data/fantasy/bundesliga-fixtures-202
 pub struct PriceRow {
     pub name: String,
     pub pos: Pos,
+    /// empty where the club could not be read
     pub club: String,
     pub price_m: f32,
     pub overall: i32,
@@ -39,6 +46,29 @@ pub struct PriceSheet {
     pub rows: Vec<PriceRow>,
     /// lines that could not be read, with the reason: reported, never dropped in silence
     pub rejected: Vec<String>,
+}
+
+/// What is known to be wrong in a snapshot of the same day. The CSV stays as it was extracted.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Corrections {
+    pub captured: NaiveDate,
+    /// the club the extraction wrote where it could not read the crest: believed for `confirmed` only
+    pub default_club: String,
+    #[serde(default)]
+    pub confirmed: Vec<String>,
+    #[serde(default)]
+    pub clubs: BTreeMap<String, String>,
+    #[serde(default)]
+    pub owned: Vec<String>,
+    /// misread names, as extracted to as they are; every other list here uses the extracted name
+    #[serde(default)]
+    pub names: BTreeMap<String, String>,
+}
+
+impl Corrections {
+    pub fn parse(text: &str) -> Result<Corrections, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
 }
 
 /// One CSV line: commas separate, double quotes protect.
@@ -108,7 +138,28 @@ impl PriceSheet {
     }
 
     pub fn bundled() -> Option<PriceSheet> {
-        PriceSheet::parse(PRICES.0, PRICES.1).ok()
+        let mut s = PriceSheet::parse(PRICES.0, PRICES.1).ok()?;
+        s.correct(&Corrections::parse(CORRECTIONS).ok()?);
+        Some(s)
+    }
+
+    /// Applies the corrections of the same day; those of another day are for another snapshot.
+    pub fn correct(&mut self, c: &Corrections) {
+        if c.captured != self.captured {
+            return;
+        }
+        let has = |v: &[String], n: &str| v.iter().any(|x| fold(x) == fold(n));
+        for r in &mut self.rows {
+            if let Some((_, club)) = c.clubs.iter().find(|(n, _)| fold(n) == fold(&r.name)) {
+                r.club = club.clone();
+            } else if r.club == c.default_club && !has(&c.confirmed, &r.name) {
+                r.club.clear();
+            }
+            r.owned |= has(&c.owned, &r.name);
+            if let Some((_, n)) = c.names.iter().find(|(n, _)| fold(n) == fold(&r.name)) {
+                r.name = n.clone();
+            }
+        }
     }
 
     /// The source line every official number carries.
@@ -143,6 +194,9 @@ pub struct TeamPlayer {
     pub pos: Pos,
     #[serde(default)]
     pub star: bool,
+    /// the crest in the team tab, where it was read: it beats the price list
+    #[serde(default)]
+    pub club: String,
 }
 
 /// The TEAM tab of the same session. Market value and bank are two official numbers; the app never merges them into an
@@ -185,15 +239,21 @@ impl TeamSheet {
 /// The newest snapshot and team sheet of the import folder, where they are newer than the bundled ones. A file that
 /// cannot be read is reported beside the sheet that is used instead.
 pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String>) {
-    let (mut sheet, mut team, mut errors) = (PriceSheet::bundled(), TeamSheet::bundled(), vec![]);
+    let (mut sheet, mut team, mut errors, mut fixes) = (PriceSheet::bundled(), TeamSheet::bundled(), vec![], vec![]);
     for f in std::fs::read_dir(import).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().to_lowercase();
-        let (csv, json) = (name.contains("price") && name.ends_with(".csv"), name.contains("team") && name.ends_with(".json"));
-        if !name.contains("fantasy") || !(csv || json) {
+        let (csv, fix) = (name.contains("price") && name.ends_with(".csv"), name.contains("corrections") && name.ends_with(".json"));
+        let json = !fix && name.contains("team") && name.ends_with(".json");
+        if !name.contains("fantasy") || !(csv || json || fix) {
             continue;
         }
         let text = std::fs::read_to_string(f.path()).map_err(|e| format!("{name}: {e}"));
-        if csv {
+        if fix {
+            match text.and_then(|t| Corrections::parse(&t).map_err(|e| format!("{name}: {e}"))) {
+                Ok(c) => fixes.push(c),
+                Err(e) => errors.push(e),
+            }
+        } else if csv {
             match text.and_then(|t| PriceSheet::parse(&name, &t)) {
                 Ok(s) if sheet.as_ref().is_none_or(|b| s.captured > b.captured) => sheet = Some(s),
                 Ok(_) => {}
@@ -206,6 +266,9 @@ pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String
                 Err(e) => errors.push(e),
             }
         }
+    }
+    if let Some(s) = &mut sheet {
+        fixes.iter().for_each(|c| s.correct(c));
     }
     (sheet, team, errors)
 }
@@ -324,7 +387,7 @@ impl Named {
     }
     fn fits(&self, o: &Named, how: How) -> bool {
         let (Some(a), Some(b)) = (self.words.last(), o.words.last()) else { return false };
-        let same_club = self.club == o.club;
+        let same_club = self.club == o.club && !self.club.is_empty();
         match how {
             How::Name => self.sorted == o.sorted,
             How::KnownAlias => false,
@@ -365,6 +428,10 @@ pub struct MatchReport {
     pub loose: Vec<String>,
     /// notes about the person's own fifteen
     pub squad: Vec<String>,
+    /// players whose club is still unknown: outside the limit of three per club, and flagged
+    pub no_club: Vec<String>,
+    /// clubs with impossibly many players: the snapshot cannot be trusted, and no plan is made from it
+    pub alarm: Vec<String>,
 }
 
 impl MatchReport {
@@ -374,7 +441,7 @@ impl MatchReport {
     /// The log file.
     pub fn text(&self, label: &str) -> String {
         let mut s = format!("{label}\n{}\n", self.summary());
-        for (t, v) in [("Official players of 9M or more without match data", &self.unmatched_dear), ("Official players without match data", &self.unmatched_rows), ("Players with match data but no official price", &self.unmatched_players), ("Club or position conflicts (the app's own value is used)", &self.conflicts), ("Points that contradict the average (not used to calibrate)", &self.doubtful), ("Matched on less than the whole name", &self.loose), ("Own squad", &self.squad), ("Lines that could not be read", &self.rejected)] {
+        for (t, v) in [("ALARM: clubs with too many players, the club column is wrong", &self.alarm), ("Club unknown (not counted in the limit per club)", &self.no_club), ("Official players of 9M or more without match data", &self.unmatched_dear), ("Official players without match data", &self.unmatched_rows), ("Players with match data but no official price", &self.unmatched_players), ("Club or position conflicts (the app's own value is used)", &self.conflicts), ("Points that contradict the average (not used to calibrate)", &self.doubtful), ("Matched on less than the whole name", &self.loose), ("Own squad", &self.squad), ("Lines that could not be read", &self.rejected)] {
             s += &format!("\n{t}: {}\n", v.len());
             for l in v {
                 s += &format!("  {l}\n");
@@ -387,7 +454,7 @@ impl MatchReport {
 /// Matches rows to players, strongest evidence first. A step only pairs a row and a player that single each other out among
 /// those still free, so two candidates are left open and reported instead of guessed; a shared club settles namesakes.
 pub fn match_rows(rows: &[PriceRow], players: &[PlayerSeason]) -> Vec<Matched> {
-    let r: Vec<Named> = rows.iter().map(|x| Named::new(&x.name, club_key(&x.club))).collect();
+    let r: Vec<Named> = rows.iter().map(|x| Named::new(&x.name, if x.club.is_empty() { String::new() } else { club_key(&x.club) })).collect();
     let p: Vec<Named> = players.iter().map(|x| Named::new(&x.name, x.club.clone())).collect();
     let by_id: HashMap<u64, usize> = players.iter().enumerate().map(|(i, x)| (x.id, i)).collect();
     let (mut row_free, mut player_free) = (vec![true; r.len()], vec![true; p.len()]);
@@ -403,7 +470,7 @@ pub fn match_rows(rows: &[PriceRow], players: &[PlayerSeason]) -> Vec<Matched> {
             }
         }
         for same_club in [true, false] {
-            let open: Vec<(usize, usize)> = pairs.iter().copied().filter(|&(i, k)| row_free[i] && player_free[k] && (!same_club || r[i].club == p[k].club)).collect();
+            let open: Vec<(usize, usize)> = pairs.iter().copied().filter(|&(i, k)| row_free[i] && player_free[k] && (!same_club || !r[i].club.is_empty() && r[i].club == p[k].club)).collect();
             for &(i, k) in &open {
                 if open.iter().filter(|x| x.0 == i).count() == 1 && open.iter().filter(|x| x.1 == k).count() == 1 {
                     row_free[i] = false;
@@ -433,7 +500,7 @@ fn bare(name: &str, pos: Pos, club: &str) -> PlayerSeason {
         [first, .., last] => format!("{}. {last}", first.chars().next().unwrap_or(' ')),
         _ => name.to_string(),
     };
-    PlayerSeason { id: official_id(name), name: name.to_string(), short, team: club.to_string(), club: if club.is_empty() { String::new() } else { club_key(club) }, pos, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], extras: Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: Evidence::Nothing, model: None }
+    PlayerSeason { id: official_id(name), name: name.to_string(), short, team: if club.is_empty() { NO_CLUB.into() } else { club.to_string() }, club: if club.is_empty() { String::new() } else { club_key(club) }, pos, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], extras: Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: Evidence::Nothing, model: None }
 }
 
 /// The person's fifteen as ids of the merged player list, in the order of the team sheet.
@@ -484,7 +551,7 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
             Some(m) => {
                 let k = at[&m.id];
                 let p = &players[k];
-                if p.club != club_key(&r.club) {
+                if !r.club.is_empty() && p.club != club_key(&r.club) {
                     rep.conflicts.push(format!("{}: {} in the snapshot, {} in the app", r.name, r.club, p.team));
                 }
                 if p.pos != r.pos {
@@ -497,7 +564,7 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
                 k
             }
             None => {
-                let line = format!("{} · {} · {} · {:.2}M", r.name, r.pos.label(), r.club, r.price_m);
+                let line = format!("{} · {} · {} · {:.2}M", r.name, r.pos.label(), if r.club.is_empty() { NO_CLUB } else { &r.club }, r.price_m);
                 if r.price_m >= 9.0 {
                     rep.unmatched_dear.push(line.clone());
                 }
@@ -534,8 +601,8 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
                 Some(id)
             });
             let id = found.unwrap_or_else(|| {
-                rep.squad.push(format!("{}: in neither the snapshot nor the match data; no price, club or projection", tp.name));
-                let p = bare(&tp.name, tp.pos, "");
+                rep.squad.push(format!("{}: in neither the snapshot nor the match data; no price or projection{}", tp.name, if tp.club.is_empty() { String::new() } else { format!(", {} by the team tab", tp.club) }));
+                let p = bare(&tp.name, tp.pos, &tp.club);
                 let id = p.id;
                 at.entry(id).or_insert_with(|| {
                     players.push(p);
@@ -547,6 +614,11 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
             let p = &mut players[at[&id]];
             // the team tab itself is the better witness for the position of an owned player
             p.pos = tp.pos;
+            if !tp.club.is_empty() && p.club != club_key(&tp.club) {
+                rep.squad.push(format!("{}: {} by the team tab, not {}", tp.name, tp.club, p.team));
+                p.club = club_key(&tp.club);
+                p.team = tp.club.clone();
+            }
             if p.official.is_none() {
                 out.unpriced.push(id);
             }
@@ -566,7 +638,7 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
                 rep.squad.push(format!("{}: the snapshot says {}, but that would be {mates} players of one club, which the official app does not allow; club treated as not known", p.name, p.team));
                 let p = &mut players[at[id]];
                 p.club.clear();
-                p.team.clear();
+                p.team = NO_CLUB.into();
             }
         }
         let listed: f64 = out.squad().iter().filter_map(|id| players[at[id]].official.as_ref()).map(|o| o.price_m as f64).sum();
@@ -577,8 +649,22 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
         }
         out
     });
+    rep.no_club = players.iter().filter(|p| p.official.is_some() && p.club.is_empty()).map(|p| format!("{} · {} · {:.2}M", p.name, p.pos.label(), p.price_m.unwrap_or(0.0))).collect();
+    rep.alarm = crowded_clubs(&players);
     moved.retain(|a, b| a != b);
     Merged { players, report: rep, team, moved }
+}
+
+/// Clubs with more official players, or more goalkeepers, than a squad can have. A snapshot whose unreadable crests fell
+/// back to one club shows up here.
+pub fn crowded_clubs(players: &[PlayerSeason]) -> Vec<String> {
+    let mut n: BTreeMap<&str, (usize, usize, &str)> = BTreeMap::new();
+    for p in players.iter().filter(|p| p.official.is_some() && !p.club.is_empty()) {
+        let e = n.entry(&p.club).or_insert((0, 0, &p.team));
+        e.0 += 1;
+        e.1 += (p.pos == Pos::GK) as usize;
+    }
+    n.values().filter(|e| e.0 > CLUB_MAX || e.1 > CLUB_MAX_GK).map(|(all, gk, team)| format!("{team}: {all} players, {gk} of them goalkeepers (at most {CLUB_MAX} and {CLUB_MAX_GK} are plausible)")).collect()
 }
 
 /// Carries what the person saved over to the ids of today, and puts the official team in once per snapshot. True when
@@ -613,7 +699,7 @@ pub fn transfer_block(p: &PlayerSeason, squad_clubs: &[&str]) -> Option<String> 
     match &p.official {
         None => Some("no official price in the snapshot".into()),
         Some(o) if o.unavailable => Some("marked unavailable (red cross) in the official app".into()),
-        _ if squad_clubs.iter().filter(|c| **c == p.club).count() >= MAX_PER_CLUB => Some(format!("already {MAX_PER_CLUB} players of {}", p.team)),
+        _ if !p.club.is_empty() && squad_clubs.iter().filter(|c| **c == p.club).count() >= MAX_PER_CLUB => Some(format!("already {MAX_PER_CLUB} players of {}", p.team)),
         _ => None,
     }
 }

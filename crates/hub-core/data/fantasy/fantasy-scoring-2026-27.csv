@@ -1,0 +1,52 @@
+action,gk,def,mid,for
+Playing time,25,25,25,25
+Team goal,5,5,5,5
+Goal conceded,-15,-8,-5,-2
+Clean sheet,80,40,20,10
+Non-penalty goal,200,120,100,90
+Direct assist,60,50,40,35
+Indirect assist,40,35,30,25
+Goal created,35,30,25,20
+Long-range goal (bonus),20,20,15,15
+Penalty converted,80,80,80,80
+Penalty missed,-60,-60,-60,-60
+Penalty won,30,30,30,30
+Three or more goals in a match,60,60,60,60
+Shot on target,25,20,16,14
+Shot off target,10,8,6,5
+Shot hits post or crossbar,25,20,16,14
+Shot blocked by opponent,8,8,6,5
+Shot assist,8,7,6,5
+Big chance created,30,25,20,15
+Big chance missed,-8,-10,-12,-14
+Successful pass into final third,1,1,1,1
+Successful pass into middle third,1,1,1,1
+Successful long pass,5,3,2,1
+Successful cross,5,5,5,5
+Misplaced pass,-1,-3,-1,-1
+Ground duel won,5,5,5,5
+Aerial duel won,3,5,6,10
+Aerial duel lost,-2,-2,-1,-1
+Successful dribble,5,6,6,7
+Dribbled past,-4,-3,-2,-2
+Ball recovery,5,6,4,3
+Pass intercepted inside penalty area,5,10,8,6
+Pass intercepted outside penalty area,7,7,4,3
+Opponent shot blocked inside six-yard box,18,18,15,12
+Opponent shot blocked inside penalty area,15,15,10,8
+Opponent shot blocked outside penalty area,8,8,6,5
+Goal-line clearance,,22,18,15
+Save from inside penalty area,15,,,
+Save from outside penalty area,12,,,
+High ball punched clear,5,,,
+Cross caught,8,,,
+Successful throw-out,2,,,
+Cross parried,5,,,
+Penalty saved,120,,,
+Foul,-2,-2,-2,-2
+Foul or handball leads to penalty,-45,-45,-45,-45
+Offside,-2,-2,-2,-2
+Yellow card,-15,-15,-15,-15
+Second yellow card,-60,-60,-60,-60
+Red card,-100,-100,-100,-100
+Own goal,-80,-80,-80,-80

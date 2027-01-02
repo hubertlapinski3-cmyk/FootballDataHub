@@ -89,10 +89,14 @@ fn split(ui: &mut Ui, left: &str, font: egui::FontId, right: &str, right_font: e
 
 /// Red tag of a player the official app shows as out.
 pub fn out_tag(p: &egui::Painter, left_center: egui::Pos2) -> f32 {
-    let g = p.layout_no_wrap("OUT".into(), bold(10.0), RATING_LOW);
+    small_tag(p, left_center, "OUT", RATING_LOW)
+}
+
+pub fn small_tag(p: &egui::Painter, left_center: egui::Pos2, text: &str, col: Color32) -> f32 {
+    let g = p.layout_no_wrap(text.into(), bold(10.0), col);
     let r = Rect::from_min_size(egui::pos2(left_center.x, left_center.y - 7.5), Vec2::new(g.size().x + 10.0, 15.0));
-    p.rect_filled(r, CornerRadius::same(7), alpha(RATING_LOW, 38));
-    p.galley(egui::pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, RATING_LOW);
+    p.rect_filled(r, CornerRadius::same(7), alpha(col, 38));
+    p.galley(egui::pos2(r.left() + 5.0, r.center().y - g.size().y / 2.0), g, col);
     r.width()
 }
 
@@ -161,6 +165,13 @@ impl App {
                 ui.label(RichText::new("OUT OF DATE").font(bold(12.0)).color(RATING_MID));
                 note(ui, format!("The deadline{} has passed. Prices, points and availability below are from {}, not from today.", md.map(|m| format!(" of matchday {m}")).unwrap_or_default(), short_date(&sheet.captured.to_string())), RATING_MID);
             }
+            if !self.fantasy.report.alarm.is_empty() {
+                ui.label(RichText::new("CLUBS IN THE PRICE LIST ARE WRONG").font(bold(12.0)).color(RATING_LOW));
+                for a in &self.fantasy.report.alarm {
+                    note(ui, a, RATING_LOW);
+                }
+                note(ui, "No transfer plan is made from this list: the limit per club could not be kept.", RATING_LOW);
+            }
             note(ui, sheet.label(), if stale { RATING_MID } else { fg() });
             let modelled = self.fantasy.rated.iter().filter(|p| p.model.as_ref().is_some_and(|m| !m.fallback)).count();
             note(ui, format!("Projections are our own model, not official. {}", if modelled == 0 { "No match data yet, so they rest on the official averages alone.".to_string() } else { format!("{modelled} players from match data, the rest from official averages.") }), sub());
@@ -191,6 +202,7 @@ impl App {
                 }
             };
             list(ui, "Your squad", &rep.squad);
+            list(ui, "Club unknown, not counted in the limit per club", &rep.no_club);
             list(ui, "9M or more, no match data", &rep.unmatched_dear);
             list(ui, "Points that contradict their average, left out of the calibration", &rep.doubtful);
             list(ui, "Conflicts", &rep.conflicts);
@@ -311,6 +323,10 @@ impl App {
             } else {
                 note(ui, format!("Budget {budget:.2}M"), fg());
             }
+            if !self.fantasy.report.alarm.is_empty() {
+                note(ui, format!("No plan: the clubs in the price list are wrong. {}", self.fantasy.report.alarm.join("; ")), RATING_LOW);
+                return;
+            }
             let Some(plan) = plan else {
                 note(ui, "Working out the best squad…", sub());
                 return;
@@ -370,7 +386,7 @@ impl App {
             note(ui, format!("Formation {}-{}-{}, Stars {stars}. Checked: {} players, 2 GK, 4 to 6 DEF and MID, 2 to 4 FOR, at most {} per club, nobody marked unavailable comes in.", sol.formation.0, sol.formation.1, sol.formation.2, fx::SQUAD_SIZE, fx::MAX_PER_CLUB), sub());
             let unknown: Vec<String> = sol.squad.iter().filter_map(|i| self.fantasy_player(*i)).filter(|p| p.club.is_empty()).map(|p| p.short.clone()).collect();
             if !unknown.is_empty() {
-                note(ui, format!("Club not known for {}: check the limit of {} per club in the app.", unknown.join(", "), fx::MAX_PER_CLUB), RATING_MID);
+                note(ui, format!("Club unknown for {}: not counted in the limit of {} per club, so check it in the official app.", unknown.join(", "), fx::MAX_PER_CLUB), RATING_MID);
             }
             if !plan.moves.is_empty() && cta(ui, "Try it in the sandbox", true) {
                 to_sandbox = Some(plan.moves.iter().map(|m| (m.out, m.inn)).collect::<Vec<_>>());

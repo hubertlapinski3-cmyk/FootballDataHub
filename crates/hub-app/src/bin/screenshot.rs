@@ -234,7 +234,7 @@ fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     let sheet = fo::PriceSheet::bundled().unwrap();
     let none = fx::PlayerSeason { id: 0, name: String::new(), short: String::new(), team: String::new(), club: String::new(), pos: fx::Pos::MID, matches: 0, minutes: 0.0, tally: [0; Src::COUNT], extras: fx::Extras::default(), xg: 0.0, xa: 0.0, total: 0, pts_90: 0.0, floor_pts_90: 0.0, ceiling_pts_90: 0.0, recent5: 0.0, log: vec![], price_m: None, value_per_m: None, buy_score: 0, proj_next: None, official: None, evidence: fx::Evidence::Events, model: None };
     let mut players = vec![];
-    for (i, r) in sheet.rows.iter().enumerate().filter(|(i, r)| i % 9 != 4 && r.appearances(14).is_some_and(|n| n > 0)) {
+    for (i, r) in sheet.rows.iter().enumerate().filter(|(i, r)| i % 9 != 4 && !r.club.is_empty() && r.appearances(14).is_some_and(|n| n > 0)) {
         let n = r.appearances(14).unwrap();
         let k = (r.avg.unwrap() / 25).max(0) as u32;
         let mut t: fx::Tally = [0; Src::COUNT];
@@ -263,6 +263,8 @@ fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.shot(&o("40_fantasy_no_matches.png"), 0.0);
     h.app.fantasy_set(players, strengths, 126);
     h.shot(&o("41_fantasy_best_buys.png"), 0.0);
+    h.shot(&o("41b_fantasy_table.png"), 1900.0);
+    h.shot(&o("41c_fantasy_top.png"), -1900.0);
     h.app.fantasy.selected = h.app.fantasy.keep.stars.get(1).copied();
     h.app.fantasy.show_sources = true;
     h.shot(&o("42_fantasy_details.png"), 0.0);

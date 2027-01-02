@@ -45,7 +45,7 @@ fn n(l: &MatchLine, s: Src) -> u32 {
 fn the_matrix_has_every_rule_with_its_four_positions() {
     use Src::*;
     let pts = |s: Src| s.rule().pts;
-    assert_eq!(Src::COUNT, 35);
+    assert_eq!(Src::COUNT, 36);
     assert_eq!(pts(PlayingTime), [25; 4]);
     assert_eq!(pts(CleanSheet), [80, 40, 20, 10]);
     assert_eq!(pts(GoalConceded), [-15, -8, -5, -2]);
@@ -149,7 +149,7 @@ fn defensive_events_follow_their_zones() {
     let m = game(vec![blocked, block, intercept_in, intercept_out]);
     let d = line(&m, 2);
     assert_eq!((n(&d, Src::BlockSixYd), n(&d, Src::InterceptBox), n(&d, Src::InterceptOutside)), (1, 1, 1));
-    assert_eq!(n(&line(&m, 14), Src::ShotOffTarget), 1, "a blocked shot counts as off target");
+    assert_eq!(n(&line(&m, 14), Src::ShotBlocked), 1, "a blocked shot has a rule of its own");
 }
 
 #[test]
@@ -313,15 +313,72 @@ fn next_of(club: &str, date: &str, home: bool) -> Next {
 fn extra_point_defaults_follow_the_spec() {
     let e = ExtraPoints::default();
     assert_eq!(e, EXTRA_POINTS);
-    assert_eq!((e.save, e.penalty_save), ([30, 0, 0, 0], [120, 0, 0, 0]));
-    assert_eq!((e.yellow, e.second_yellow, e.red), ([-10; 4], [-25; 4], [-30; 4]));
-    assert_eq!((e.own_goal, e.penalty_conceded, e.foul_won, e.foul_conceded), ([-25; 4], [-20; 4], [2; 4], [-2; 4]));
+    assert_eq!((e.save, e.penalty_save), ([15, 0, 0, 0], [120, 0, 0, 0]));
+    assert_eq!((e.yellow, e.second_yellow, e.red), ([-15; 4], [-60; 4], [-100; 4]));
+    assert_eq!((e.own_goal, e.penalty_conceded, e.foul_won, e.foul_conceded), ([-80; 4], [-45; 4], [0; 4], [-2; 4]));
     // overrides in fantasy.json: only the named entries change
     let k: Keep = serde_json::from_str(r#"{"extra_points":{"yellow":[-5,-5,-5,-5]},"budget_m":140.0}"#).unwrap();
     assert_eq!(k.extra_points.yellow, [-5; 4]);
-    assert_eq!(k.extra_points.red, [-30; 4]);
+    assert_eq!(k.extra_points.red, [-100; 4]);
     assert_eq!(k.budget_m, 140.0);
     assert_eq!(Keep::default().budget_m, 150.0);
+    // a file of version 0.3.0 holds the old reference values: they give way, a value the person set does not
+    let old = r#"{"extra_points":{"save":[30,0,0,0],"penalty_save":[120,0,0,0],"yellow":[-10,-10,-10,-10],"second_yellow":[-25,-25,-25,-25],"red":[-30,-30,-30,-30],"own_goal":[-25,-25,-25,-25],"penalty_conceded":[-20,-20,-20,-20],"foul_won":[2,2,2,2],"foul_conceded":[-2,-2,-2,-2]}}"#;
+    let path = std::env::temp_dir().join(format!("fantasy-old-{}.json", std::process::id()));
+    std::fs::write(&path, old).unwrap();
+    assert_eq!(Keep::load(&path).extra_points, EXTRA_POINTS);
+    std::fs::write(&path, old.replace("-30,-30", "-31,-30")).unwrap();
+    assert_eq!(Keep::load(&path).extra_points.red[0], -31);
+    let _ = std::fs::remove_file(path);
+}
+
+/// Every line of the official table against the code; what the match data cannot show is named here.
+#[test]
+fn every_official_action_has_its_official_points() {
+    let e = EXTRA_POINTS;
+    let known: Vec<(&str, [i32; 4])> = vec![
+        ("Shot hits post or crossbar", Src::ShotOnTarget.rule().pts), ("Save from inside penalty area", e.save), ("Save from outside penalty area", e.save_outside), ("Cross caught", e.cross_caught), ("Penalty saved", e.penalty_save),
+        ("Foul", e.foul_conceded), ("Foul or handball leads to penalty", e.penalty_conceded), ("Yellow card", e.yellow), ("Second yellow card", e.second_yellow), ("Red card", e.red), ("Own goal", e.own_goal),
+        ("Shot on target", Src::ShotOnTarget.rule().pts), ("Shot blocked by opponent", Src::ShotBlocked.rule().pts), ("Long-range goal (bonus)", Src::LongRangeBonus.rule().pts), ("Three or more goals in a match", Src::HatTrick.rule().pts),
+        ("Successful pass into final third", Src::FinalThirdPass.rule().pts), ("Successful pass into middle third", Src::MiddleThirdPass.rule().pts), ("Successful long pass", Src::LongPass.rule().pts), ("Aerial duel won", Src::AerialWon.rule().pts), ("Aerial duel lost", Src::AerialLost.rule().pts),
+        ("Pass intercepted inside penalty area", Src::InterceptBox.rule().pts), ("Pass intercepted outside penalty area", Src::InterceptOutside.rule().pts), ("Opponent shot blocked inside six-yard box", Src::BlockSixYd.rule().pts), ("Opponent shot blocked inside penalty area", Src::BlockBox.rule().pts), ("Opponent shot blocked outside penalty area", Src::BlockOutside.rule().pts),
+    ];
+    let not_in_the_feed = ["High ball punched clear", "Successful throw-out", "Cross parried", "Offside"];
+    let csv = include_str!("../data/fantasy/fantasy-scoring-2026-27.csv");
+    let (mut seen, mut lines) = (0, 0);
+    for l in csv.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+        lines += 1;
+        let c: Vec<&str> = l.trim().split(',').collect();
+        let want: Vec<i32> = c[1..5].iter().map(|v| v.parse().unwrap_or(0)).collect();
+        if not_in_the_feed.contains(&c[0]) {
+            continue;
+        }
+        let got = known.iter().find(|k| k.0 == c[0]).map(|k| k.1).or_else(|| Src::ALL.iter().find(|s| s.rule().label == c[0]).map(|s| s.rule().pts)).unwrap_or_else(|| panic!("{} has no rule", c[0]));
+        assert_eq!(got.to_vec(), want, "{}", c[0]);
+        seen += 1;
+    }
+    assert_eq!((lines, seen), (51, 47));
+}
+
+#[test]
+fn saves_and_claims_score_by_where_the_ball_came_from() {
+    let mut cross = ev(30, Side::Away, 13, Kind::Pass, false, 90.0, 5.0, Some((100.0, 34.0)));
+    cross.pass = Some(PassInfo { cross: true, ..Default::default() });
+    let save = |id| ev(id, Side::Home, 1, Kind::Save, true, 3.0, 34.0, None);
+    let mut late = save(11);
+    late.t = 50.0;
+    let m = game(vec![
+        shot(10, Side::Away, 14, ShotOutcome::Saved, 80.0, 34.0, false, false), // from 25 m
+        late,
+        shot(20, Side::Away, 14, ShotOutcome::Saved, 95.0, 34.0, false, false),
+        { let mut s = save(21); s.t = 100.0; s },
+        cross,
+        { let mut c = ev(31, Side::Home, 1, Kind::Claim, true, 3.0, 34.0, None); c.t = 151.0; c },
+        ev(50, Side::Home, 1, Kind::Claim, true, 3.0, 34.0, None), // a loose ball
+    ]);
+    let x = line(&m, 1).extras;
+    assert_eq!((x.saves, x.saves_outside, x.crosses_caught), (2, 1, 1));
+    assert_eq!(x.points(Pos::GK, &EXTRA_POINTS), 15 + 12 + 8);
 }
 
 #[test]
@@ -346,19 +403,19 @@ fn goalkeeper_saves_penalty_saves_cards_and_fouls_score() {
     let m = game(events);
     let gk = line(&m, 1);
     assert_eq!((gk.extras.saves, gk.extras.penalty_saves), (2, 1), "the save after a saved penalty is a penalty save");
-    assert_eq!(gk.extras.points(Pos::GK, &EXTRA_POINTS), 2 * 30 + 120);
+    assert_eq!(gk.extras.points(Pos::GK, &EXTRA_POINTS), 2 * 15 + 120);
     assert_eq!(line(&m, 2).extras.yellows, 1);
     assert_eq!(line(&m, 2).extras.fouls_conceded, 1);
-    assert_eq!(line(&m, 2).extras.points(Pos::DEF, &EXTRA_POINTS), -10 - 2);
+    assert_eq!(line(&m, 2).extras.points(Pos::DEF, &EXTRA_POINTS), -15 - 2);
     assert_eq!(line(&m, 3).extras.second_yellows, 1);
     assert_eq!(line(&m, 12).extras.reds, 1);
     assert_eq!(line(&m, 13).extras.fouls_won, 1);
-    assert_eq!(line(&m, 13).extras.points(Pos::MID, &EXTRA_POINTS), 2);
+    assert_eq!(line(&m, 13).extras.points(Pos::MID, &EXTRA_POINTS), 0, "a foul won scores nothing");
     // outfield players get nothing for a save, and the penalty taker's miss is the usual -60
     assert_eq!(Extras { saves: 3, ..Default::default() }.points(Pos::DEF, &EXTRA_POINTS), 0);
     assert_eq!(n(&line(&m, 14), Src::PenaltyMissed), 1);
     // a match line counts the extras in its points
-    assert_eq!(gk.points, points_of(&gk.tally, Pos::GK) + 2 * 30 + 120);
+    assert_eq!(gk.points, points_of(&gk.tally, Pos::GK) + 2 * 15 + 120);
 }
 
 #[test]
@@ -370,7 +427,7 @@ fn own_goals_and_penalties_conceded_cost_points() {
     let m = game(vec![og, foul, pen]);
     let d = line(&m, 2);
     assert_eq!((d.extras.own_goals, d.extras.penalties_conceded), (1, 1));
-    assert_eq!(d.extras.points(Pos::DEF, &EXTRA_POINTS), -25 - 20 - 2);
+    assert_eq!(d.extras.points(Pos::DEF, &EXTRA_POINTS), -80 - 45 - 2);
 }
 
 #[test]
@@ -380,8 +437,8 @@ fn a_season_total_follows_overridden_extra_points() {
     p.matches = 1;
     p.extras.saves = 4;
     finish(&mut p, &EXTRA_POINTS);
-    assert_eq!(p.total, 120);
-    assert!((p.floor_pts_90 - 120.0).abs() < 1e-9 && p.ceiling_pts_90 == 0.0);
+    assert_eq!(p.total, 60);
+    assert!((p.floor_pts_90 - 60.0).abs() < 1e-9 && p.ceiling_pts_90 == 0.0);
     let mut ep = ExtraPoints::default();
     ep.save = [10, 0, 0, 0];
     finish(&mut p, &ep);

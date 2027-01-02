@@ -696,8 +696,12 @@ impl App {
                 let g = one_line(ui, if compact { &p.short } else { &p.name }, semi(13.5), TEXT_PRIMARY, left_w - text_x - 6.0);
                 pt.galley(egui::pos2(x, r.center().y - 17.0), g, TEXT_PRIMARY);
                 let pos = pt.text(egui::pos2(x, r.center().y + 10.0), egui::Align2::LEFT_CENTER, p.pos.label(), semi(11.0), TEXT_SECONDARY);
+                let mut tag_x = pos.right() + 6.0;
                 if p.unavailable() {
-                    fantasy_plan::out_tag(&pt, egui::pos2(pos.right() + 6.0, r.center().y + 10.0));
+                    tag_x += fantasy_plan::out_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0)) + 4.0;
+                }
+                if p.club.is_empty() {
+                    fantasy_plan::small_tag(&pt, egui::pos2(tag_x, r.center().y + 10.0), "CLUB ?", RATING_MID);
                 }
                 pt.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             }
@@ -964,8 +968,12 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(RichText::new("Squad & Auto-11").font(bold(13.0)).color(accent()));
             ui.label(RichText::new(format!("{} of {} players · 2 GK, 4 to 6 DEF, 4 to 6 MID, 2 to 4 FOR, at most 3 per club", squad.len(), fx::SQUAD_SIZE)).font(body(12.0)).color(sub()));
+            let no_club: Vec<&str> = squad.iter().filter(|p| p.club.is_empty()).map(|p| p.short.as_str()).collect();
+            if !no_club.is_empty() {
+                ui.label(RichText::new(format!("Club unknown for {}: not counted in the limit of 3 per club", no_club.join(", "))).font(body(12.0)).color(RATING_MID));
+            }
             ui.horizontal_wrapped(|ui| {
-                if cta(ui, "Auto-Build Optimal Squad", true) {
+                if cta(ui, "Auto-Build Optimal Squad", self.fantasy.report.alarm.is_empty()) {
                     auto_build = true;
                 }
                 if ghost(ui, "Optimize My XI & Stars", lt()) {
@@ -1227,13 +1235,15 @@ impl App {
                         Some(pr) => {
                             sum += pr.expected_pts;
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
-                            let code = format!("{}{code}", if pr.estimated { "~" } else { "" });
+                            let code = if pr.opponent_club.is_empty() { "?".into() } else { format!("{}{code}", if pr.estimated { "~" } else { "" }) };
                             if compact {
                                 pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
                                 pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(13.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
-                                self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
+                                if !pr.opponent_club.is_empty() {
+                                    self.club_crest_in(&mut cr, &pr.opponent, matchhub::crests::country_of_slug("bundesliga"), 16.0);
+                                }
                                 pt.text(egui::pos2(x + 26.0, r.center().y), egui::Align2::LEFT_CENTER, code, body(11.0), TEXT_SECONDARY);
                                 pt.text(egui::pos2(x + cw - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(15.0), TEXT_PRIMARY);
                             }

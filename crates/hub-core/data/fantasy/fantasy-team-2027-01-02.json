@@ -10,7 +10,7 @@
     { "name": "Karius", "pos": "GK" },
     { "name": "Pinckert", "pos": "DEF" },
     { "name": "Makengo", "pos": "DEF", "star": true },
-    { "name": "Rothe", "pos": "DEF" },
+    { "name": "Rothe", "pos": "DEF", "club": "1. FC Union Berlin" },
     { "name": "Petkov", "pos": "MID" },
     { "name": "Eggestein", "pos": "MID" },
     { "name": "Bellingham", "pos": "MID" },
@@ -20,9 +20,9 @@
     { "name": "Matanović", "pos": "FOR" }
   ],
   "bench": [
-    { "name": "Lemke", "pos": "DEF" },
-    { "name": "Wisbereit", "pos": "GK" },
+    { "name": "Lemke", "pos": "DEF", "club": "Hamburger SV" },
+    { "name": "Wisbereit", "pos": "GK", "club": "FC Augsburg" },
     { "name": "Banzuzi", "pos": "MID" },
-    { "name": "Campbell", "pos": "FOR" }
+    { "name": "Campbell", "pos": "FOR", "club": "SV Elversberg" }
   ]
 }

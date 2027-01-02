@@ -89,7 +89,8 @@ rules! {
     GoalConceded, "Goal conceded", Deductions, [-15, -8, -5, -2], false;
     BigChanceCreated, "Big chance created", ShotsChances, [30, 25, 20, 15], true;
     ShotOnTarget, "Shot on target or woodwork", ShotsChances, [25, 20, 16, 14], true;
-    ShotOffTarget, "Shot off target or blocked", ShotsChances, [10, 8, 6, 5], true;
+    ShotOffTarget, "Shot off target", ShotsChances, [10, 8, 6, 5], true;
+    ShotBlocked, "Shot blocked by an opponent", ShotsChances, [8, 8, 6, 5], true;
     ShotAssist, "Shot assist", ShotsChances, [8, 7, 6, 5], true;
     BigChanceMissed, "Big chance missed", Deductions, [-8, -10, -12, -14], false;
     BlockSixYd, "Opponent shot blocked inside 6 yards", DefenseCs, [18, 18, 15, 12], false;
@@ -120,11 +121,18 @@ rules! {
     PenaltyMissed, "Penalty missed", Deductions, [-60, -60, -60, -60], false;
 }
 
-/// Counts of the events outside the 23 matrix rules: goalkeeper saves and penalty saves, cards, own goals, penalties
-/// conceded, fouls won and conceded.
+/// Counts of the events outside the matrix: goalkeeper saves, claimed crosses and penalty saves, cards, own goals, penalties
+/// conceded, fouls won and conceded. Offside, throw-outs and punched or parried balls score too, but the match data does
+/// not hold them; the calibration to the official averages covers what they add on average.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extras {
+    /// every save but penalties; `saves_outside` of them from shots outside the penalty area
     pub saves: u32,
+    #[serde(default)]
+    pub saves_outside: u32,
+    /// crosses the goalkeeper claimed
+    #[serde(default)]
+    pub crosses_caught: u32,
     pub penalty_saves: u32,
     pub yellows: u32,
     pub second_yellows: u32,
@@ -139,7 +147,10 @@ pub struct Extras {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExtraPoints {
+    /// a save from inside the penalty area
     pub save: [i32; 4],
+    pub save_outside: [i32; 4],
+    pub cross_caught: [i32; 4],
     pub penalty_save: [i32; 4],
     pub yellow: [i32; 4],
     pub second_yellow: [i32; 4],
@@ -150,9 +161,12 @@ pub struct ExtraPoints {
     pub foul_conceded: [i32; 4],
 }
 
-/// The defaults: a goalkeeper save 30 and a penalty save 120 (goalkeepers only), yellow card -10, second yellow -25, straight
-/// red -30, own goal -25, penalty conceded -20, foul won +2, foul conceded -2.
-pub const EXTRA_POINTS: ExtraPoints = ExtraPoints { save: [30, 0, 0, 0], penalty_save: [120, 0, 0, 0], yellow: [-10; 4], second_yellow: [-25; 4], red: [-30; 4], own_goal: [-25; 4], penalty_conceded: [-20; 4], foul_won: [2; 4], foul_conceded: [-2; 4] };
+/// The official 2026/27 values (`data/fantasy/fantasy-scoring-2026-27.csv`, read from Rules & Help in the app). A foul won
+/// scores nothing there.
+pub const EXTRA_POINTS: ExtraPoints = ExtraPoints { save: [15, 0, 0, 0], save_outside: [12, 0, 0, 0], cross_caught: [8, 0, 0, 0], penalty_save: [120, 0, 0, 0], yellow: [-15; 4], second_yellow: [-60; 4], red: [-100; 4], own_goal: [-80; 4], penalty_conceded: [-45; 4], foul_won: [0; 4], foul_conceded: [-2; 4] };
+
+/// The values up to version 0.3.0, older reference figures. `fantasy.json` holds them on every device that ran one.
+const OLD_EXTRA_POINTS: ExtraPoints = ExtraPoints { save: [30, 0, 0, 0], yellow: [-10; 4], second_yellow: [-25; 4], red: [-30; 4], own_goal: [-25; 4], penalty_conceded: [-20; 4], foul_won: [2; 4], ..EXTRA_POINTS };
 
 impl Default for ExtraPoints {
     fn default() -> Self {
@@ -163,10 +177,12 @@ impl Default for ExtraPoints {
 impl Extras {
     pub fn points(&self, pos: Pos, ep: &ExtraPoints) -> i32 {
         let i = pos.idx();
-        self.saves as i32 * ep.save[i] + self.penalty_saves as i32 * ep.penalty_save[i] + self.yellows as i32 * ep.yellow[i] + self.second_yellows as i32 * ep.second_yellow[i] + self.reds as i32 * ep.red[i] + self.own_goals as i32 * ep.own_goal[i] + self.penalties_conceded as i32 * ep.penalty_conceded[i] + self.fouls_won as i32 * ep.foul_won[i] + self.fouls_conceded as i32 * ep.foul_conceded[i]
+        (self.saves - self.saves_outside.min(self.saves)) as i32 * ep.save[i] + self.saves_outside as i32 * ep.save_outside[i] + self.crosses_caught as i32 * ep.cross_caught[i] + self.penalty_saves as i32 * ep.penalty_save[i] + self.yellows as i32 * ep.yellow[i] + self.second_yellows as i32 * ep.second_yellow[i] + self.reds as i32 * ep.red[i] + self.own_goals as i32 * ep.own_goal[i] + self.penalties_conceded as i32 * ep.penalty_conceded[i] + self.fouls_won as i32 * ep.foul_won[i] + self.fouls_conceded as i32 * ep.foul_conceded[i]
     }
     pub fn add(&mut self, o: &Extras) {
         self.saves += o.saves;
+        self.saves_outside += o.saves_outside;
+        self.crosses_caught += o.crosses_caught;
         self.penalty_saves += o.penalty_saves;
         self.yellows += o.yellows;
         self.second_yellows += o.second_yellows;
@@ -334,7 +350,8 @@ pub fn score_match(m: &Match) -> Vec<MatchLine> {
                 }
                 match s.outcome {
                     ShotOutcome::Goal | ShotOutcome::Saved | ShotOutcome::Woodwork => add(&mut out, side, e.player, Src::ShotOnTarget, 1),
-                    ShotOutcome::OffTarget | ShotOutcome::Blocked => add(&mut out, side, e.player, Src::ShotOffTarget, 1),
+                    ShotOutcome::OffTarget => add(&mut out, side, e.player, Src::ShotOffTarget, 1),
+                    ShotOutcome::Blocked => add(&mut out, side, e.player, Src::ShotBlocked, 1),
                 }
                 if s.big_chance && s.outcome != ShotOutcome::Goal {
                     add(&mut out, side, e.player, Src::BigChanceMissed, 1);
@@ -402,7 +419,17 @@ pub fn score_match(m: &Match) -> Vec<MatchLine> {
                     add(&mut out, side, e.player, Src::GoalLineClearance, 1);
                 }
             }
-            Kind::Save if !penalty_saves.contains(&i) => add_extra(&mut out, &idx, side, e.player, |x| x.saves += 1),
+            Kind::Save if !penalty_saves.contains(&i) => {
+                // where the shot came from: the saved shot next to the save
+                let from = (i.saturating_sub(3)..ev.len().min(i + 3)).filter(|&j| ev[j].side != side && (ev[j].t - e.t).abs() <= 3.0 && matches!(&ev[j].shot, Some(s) if s.outcome == ShotOutcome::Saved)).min_by_key(|&j| j.abs_diff(i));
+                let outside = from.is_some_and(|j| !attacking_box(ev[j].x, ev[j].y));
+                add_extra(&mut out, &idx, side, e.player, |x| {
+                    x.saves += 1;
+                    x.saves_outside += outside as u32;
+                });
+            }
+            // a claim right after an opponent's cross; the feed kept here does not tell a catch from a punch
+            Kind::Claim if e.success && (i.saturating_sub(3)..i).any(|j| ev[j].side != side && e.t - ev[j].t <= 4.0 && ev[j].pass.as_ref().is_some_and(|p| p.cross)) => add_extra(&mut out, &idx, side, e.player, |x| x.crosses_caught += 1),
             Kind::Card => add_extra(&mut out, &idx, side, e.player, |x| match e.card.unwrap_or(CardKind::Yellow) {
                 CardKind::Yellow => x.yellows += 1,
                 CardKind::SecondYellow => x.second_yellows += 1,
@@ -836,7 +863,12 @@ impl Default for Keep {
 
 impl Keep {
     pub fn load(path: &std::path::Path) -> Keep {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut k: Keep = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // untouched old defaults give way to the official values; anything the person set stays
+        if k.extra_points == OLD_EXTRA_POINTS {
+            k.extra_points = EXTRA_POINTS;
+        }
+        k
     }
     pub fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
         if let Some(d) = path.parent() {
@@ -914,8 +946,10 @@ pub fn projected_pts_90(p: &PlayerSeason) -> f64 {
 /// in percent (absent means 100).
 pub fn project(players: &[PlayerSeason], st: &BTreeMap<String, Strength>, next: &BTreeMap<String, Vec<Next>>, start: &BTreeMap<u64, u8>) -> Projections {
     let mut out = Projections::default();
+    // every club plays each matchday: a player whose club could not be read is forecast without an opponent
+    let open: Vec<Next> = (0..3).map(|_| Next { opponent_club: String::new(), opponent: "opponent unknown".into(), home: true, date: String::new(), estimated: true }).collect();
     for p in players {
-        let Some(fixtures) = next.get(&p.club) else { continue };
+        let Some(fixtures) = (if p.club.is_empty() { Some(&open) } else { next.get(&p.club) }) else { continue };
         let base = match (&p.model, p.evidence) {
             (Some(m), _) => m.per_match,
             (None, Evidence::Events) => projected_pts_90(p),

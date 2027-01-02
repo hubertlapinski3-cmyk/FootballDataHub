@@ -6,7 +6,7 @@ use matchhub::fantasy_official::*;
 use std::collections::BTreeMap;
 
 fn sheet() -> PriceSheet {
-    PriceSheet::parse(PRICES.0, PRICES.1).unwrap()
+    PriceSheet::bundled().unwrap()
 }
 fn row<'a>(s: &'a PriceSheet, name: &str) -> &'a PriceRow {
     s.rows.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("{name}"))
@@ -30,11 +30,11 @@ fn player(id: u64, name: &str, team: &str, pos: Pos, matches: u32, k: u32) -> Pl
 #[test]
 fn the_bundled_snapshot_reads_whole() {
     let s = sheet();
-    assert_eq!((s.rows.len(), s.rejected.len()), (474, 0));
+    assert_eq!((s.rows.len(), s.rejected.len()), (477, 0));
     let prices: Vec<f32> = s.rows.iter().map(|r| r.price_m).collect();
     assert_eq!(prices.iter().copied().fold(0.0, f32::max), 38.66);
-    assert_eq!(prices.iter().copied().fold(99.0, f32::min), 3.03);
-    assert_eq!(s.rows.iter().filter(|r| r.owned).count(), 11);
+    assert_eq!(prices.iter().copied().fold(99.0, f32::min), 1.0);
+    assert_eq!(s.rows.iter().filter(|r| r.owned).count(), 15);
     assert!(row(&s, "Harry Kane").unavailable && row(&s, "Jamal Musiala").unavailable);
     assert_eq!(s.rows.iter().filter(|r| r.unavailable).count(), 16);
     for (n, p) in [("Michael Olise", 38.66), ("Ibrahim Maza", 19.15), ("Lukas Petkov", 12.57), ("Harry Kane", 36.02)] {
@@ -81,7 +81,7 @@ fn contradicting_points_are_found() {
 #[test]
 fn clubs_and_fixtures_of_the_snapshot_are_known() {
     let s = sheet();
-    let clubs: std::collections::BTreeSet<String> = s.rows.iter().map(|r| club_key(&r.club)).collect();
+    let clubs: std::collections::BTreeSet<String> = s.rows.iter().filter(|r| !r.club.is_empty()).map(|r| club_key(&r.club)).collect();
     assert_eq!(clubs.len(), 18);
     assert!(clubs.iter().all(|c| !c.starts_with("name:")), "{clubs:?}");
     assert_eq!(clubs.iter().filter_map(|c| code(c)).collect::<std::collections::BTreeSet<_>>().len(), 18);
@@ -129,15 +129,66 @@ fn the_snapshot_wins_on_price_and_points_and_the_app_on_club_and_position() {
     let ps = vec![player(11, "Ibrahim Maza", "Leverkusen", Pos::FOR, 13, 3), player(12, "Yannik Engelhardt", "Borussia M.Gladbach", Pos::DEF, 10, 1), player(13, "Not In The List", "Mainz 05", Pos::DEF, 4, 1)];
     let m = merge(ps, &s, TeamSheet::bundled().as_ref(), 14);
     assert_eq!(m.report.matched.len(), 2);
-    assert_eq!(m.report.matched.len() + m.report.unmatched_rows.len(), 474, "every row is accounted for");
+    assert_eq!(m.report.matched.len() + m.report.unmatched_rows.len(), 477, "every row is accounted for");
     assert_eq!(m.report.unmatched_players.iter().filter(|l| l.starts_with("Not In The List")).count(), 1);
     let eng = m.players.iter().find(|p| p.id == 12).unwrap();
     assert_eq!((eng.price_m, eng.pos, eng.club.clone()), (Some(10.68), Pos::DEF, club_key("Borussia M.Gladbach")));
-    assert_eq!(m.report.conflicts.iter().filter(|c| c.starts_with("Yannik Engelhardt")).count(), 2);
+    assert_eq!(m.report.conflicts.iter().filter(|c| c.starts_with("Yannik Engelhardt")).count(), 2, "the club and the position");
     // for a player of his own the team tab settles the position
     let maza = m.players.iter().find(|p| p.id == 11).unwrap();
     assert_eq!((maza.pos, maza.official.as_ref().unwrap().overall), (Pos::MID, 2835));
     assert!(m.report.text(&s.label()).contains("Not In The List"));
+}
+
+/// A snapshot that misses some of the squad: no price of 0, and the official value tells what they cost together.
+#[test]
+fn squad_players_without_a_price_share_what_the_market_value_leaves() {
+    let (mut s, t) = (sheet(), TeamSheet::bundled().unwrap());
+    s.rows.retain(|r| !["Tom Rothe", "Louis Lemke", "Tom Wisbereit"].contains(&r.name.as_str()));
+    let m = merge(vec![], &s, Some(&t), 14);
+    let team = m.team.unwrap();
+    let of = |id: &u64| m.players.iter().find(|p| p.id == *id).unwrap();
+    assert_eq!(team.unpriced.iter().map(|i| of(i).name.as_str()).collect::<Vec<_>>(), ["Rothe", "Lemke", "Wisbereit"]);
+    assert!(team.unpriced.iter().all(|i| of(i).price_m.is_none() && !of(i).club.is_empty()));
+    assert!((team.open_m - 10.15).abs() < 0.01 && (team.share_m - 3.383).abs() < 0.01);
+}
+
+#[test]
+fn no_club_has_more_players_than_a_squad_can_hold() {
+    // the clubs as extracted: unreadable crests all became Freiburg, and the check says so
+    let raw = PriceSheet::parse(PRICES.0, PRICES.1).unwrap();
+    let alarm = merge(vec![], &raw, None, 14).report.alarm;
+    assert!(alarm.len() == 1 && alarm[0].starts_with("SC Freiburg: 60 players, 14"), "{alarm:?}");
+    // corrected: nobody is counted as Freiburg without evidence, and nobody goes missing
+    let mut s = sheet();
+    let m = merge(vec![], &s, TeamSheet::bundled().as_ref(), 14);
+    assert!(m.report.alarm.is_empty(), "CLUB COLUMN CONTAMINATED: {:?}", m.report.alarm);
+    let scf = club_key("SC Freiburg");
+    assert_eq!(m.players.iter().filter(|p| p.club == scf).count(), 26, "those on the squad page");
+    assert_eq!(m.report.no_club.len(), 6, "on no squad page: {:?}", m.report.no_club);
+    assert!(s.rows.iter().filter(|r| r.club.is_empty()).all(|r| r.overall == 0), "nobody who has played is without a club");
+    for (n, c) in [("Junior Adamu", "FC Schalke 04"), ("Max Finkgräfe", "RB Leipzig"), ("Ellyes Skhiri", "1. FC Köln"), ("Niklas Lomb", "Bayer 04 Leverkusen"), ("Noel Aseko", "Eintracht Frankfurt")] {
+        assert_eq!(m.players.iter().find(|p| p.name == n).unwrap_or_else(|| panic!("{n}")).club, club_key(c), "{n}");
+    }
+    // one more without a club, and with points
+    let mut row = s.rows.iter().find(|r| r.name == "Mio Backhaus").unwrap().clone();
+    row.name = "Somebody Unread".into();
+    row.club.clear();
+    s.rows.push(row);
+    let m = merge(vec![], &s, TeamSheet::bundled().as_ref(), 14);
+    assert!(m.report.text("").contains("Somebody Unread"));
+    // unknown clubs never fill the limit of three, whatever the squad looks like
+    let p = |n: &str| m.players.iter().find(|p| p.name == n).unwrap();
+    let who = p("Somebody Unread");
+    assert_eq!((who.club.as_str(), who.team.as_str()), ("", NO_CLUB));
+    assert_eq!(transfer_block(who, &["", "", "", &scf, &scf, &scf]), None);
+    assert!(transfer_block(p("Vincenzo Grifo"), &[&scf, &scf, &scf]).is_some());
+    // and they still get a forecast, without an opponent
+    let mut ps = m.players.clone();
+    model::fit(&mut ps, &EXTRA_POINTS);
+    let pr = project(&ps, &BTreeMap::new(), &scheduled_next("2027-01-02"), &BTreeMap::new());
+    let r = pr.get(who.id, 1).unwrap();
+    assert!(r.estimated && r.fixture_multiplier == 1.0 && r.expected_pts > 0.0);
 }
 
 #[test]
@@ -153,11 +204,15 @@ fn the_squad_loads_fifteen_of_fifteen() {
     assert_eq!(stars, ["Fabio Silva", "Ibrahim Maza", "Jordy Makengo"]);
     assert_eq!((t.bank_m, t.market_value_m), (39.18, 144.05));
     assert!(t.discrepancy().unwrap().contains("183.23M"));
-    // three have no price: none is 0, and the official value tells what they cost together
-    let un: Vec<&str> = team.unpriced.iter().map(|i| of(i).name.as_str()).collect();
-    assert_eq!(un, ["Rothe", "Lemke", "Wisbereit"]);
-    assert!(team.unpriced.iter().all(|i| of(i).price_m.is_none()));
-    assert!((team.open_m - 10.15).abs() < 0.01 && (team.share_m - 3.383).abs() < 0.01);
+    // all fifteen have a price, and the prices add up to the official market value, to a rounding
+    assert!(team.unpriced.is_empty() && team.squad().iter().all(|i| of(i).price_m.is_some()));
+    for (n, c, p) in [("Tom Rothe", "1. FC Union Berlin", 6.73), ("Louis Lemke", "Hamburger SV", 2.43), ("Tom Wisbereit", "FC Augsburg", 1.0), ("Cole Campbell", "SV Elversberg", 5.97)] {
+        let x = m.players.iter().find(|p| p.name == n).unwrap();
+        assert_eq!((x.club.clone(), x.price_m), (club_key(c), Some(p)), "{n}");
+        assert!(team.squad().contains(&x.id));
+    }
+    let owned: f64 = s.rows.iter().filter(|r| r.owned).map(|r| r.price_m as f64).sum();
+    assert!((owned - 144.06).abs() < 0.005 && (owned - t.market_value_m).abs() < 0.015, "{owned}");
     let pairs: Vec<(Pos, &str)> = team.squad().iter().map(|i| (of(i).pos, of(i).club.as_str())).collect();
     assert_eq!(squad_problems(&pairs, true), Vec::<String>::new());
 
@@ -172,7 +227,14 @@ fn the_squad_loads_fifteen_of_fifteen() {
     assert!(settle(&mut k, &m2, &s, Some(&t)));
     assert_eq!(k.squad.len(), 14, "a later start does not undo what the person changed");
     assert!(k.squad.contains(&77) && k.squad.contains(&78) && k.stars.contains(&77) && k.start[&77] == 75);
-    assert!(m2.report.squad.iter().any(|l| l.contains("Tom Rothe")));
+    // a squad saved by 0.3.0, when three of them had no price row and stood under their surname, follows to the rows
+    let mut old = k.clone();
+    for (full, short) in [("Tom Rothe", "Rothe"), ("Louis Lemke", "Lemke"), ("Tom Wisbereit", "Wisbereit")] {
+        let id = if full == "Tom Rothe" { 78 } else { official_id(full) };
+        old.squad.iter_mut().filter(|i| **i == id).for_each(|i| *i = official_id(short));
+    }
+    assert!(old.squad != k.squad && settle(&mut old, &m2, &s, Some(&t)));
+    assert_eq!(old.squad, k.squad);
 }
 
 fn season() -> Vec<PlayerSeason> {
