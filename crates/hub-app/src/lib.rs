@@ -485,6 +485,10 @@ impl App {
             self.screen_t0 = self.now;
             return;
         }
+        // so does a sheet over a board
+        if matches!(self.stack.last(), Some(Screen::Viewer { .. })) && (std::mem::take(&mut self.viewer.show_export) || std::mem::take(&mut self.viewer.show_manifest)) {
+            return;
+        }
         if self.stack.len() > 1 {
             self.nav_dir = -1.0;
             self.stack.pop();
@@ -576,6 +580,8 @@ impl App {
         change(&mut self.lib);
         let place: std::collections::HashMap<&str, usize> = self.lib.entries.iter().enumerate().map(|(i, e)| (e.s.id.as_str(), i)).collect();
         let to = |m: usize| ids.get(m).and_then(|id| place.get(id.as_str()).copied());
+        // the armed "Delete for good" stays with its own match
+        self.confirm_delete = self.confirm_delete.and_then(to);
         self.stack.retain_mut(|s| match s {
             Screen::Hub(m) | Screen::Report(m) | Screen::Players(m) | Screen::Viewer { m, .. } | Screen::Player { m, .. } => match to(*m) {
                 Some(i) => {

@@ -24,6 +24,14 @@ fn empty_library_screens_do_not_panic() {
     app.stack = vec![Screen::Home, Screen::Hub(7)];
     run(&mut app, &ctx, 2);
     assert_eq!(app.screen(), Screen::Home);
+    // and closes an open sheet before the board under it
+    let board = Screen::Viewer { m: 0, board: "10_pass_network_home_h1".into() };
+    app.push(board.clone());
+    app.viewer.show_export = true;
+    app.back();
+    assert!(!app.viewer.show_export && app.screen() == board);
+    app.back();
+    assert_eq!(app.screen(), Screen::Home);
 }
 
 #[test]
