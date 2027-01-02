@@ -174,9 +174,9 @@ pub fn gk_frames(c: &Ctx) -> Board {
     lx = legend_item(&mut s, lx, y, "circle", crate::theme::TEXT, "RIGHT FOOT");
     lx = legend_item(&mut s, lx, y, "square", crate::theme::TEXT, "LEFT FOOT");
     legend_item(&mut s, lx, y, "triangle", crate::theme::TEXT, "HEADER");
-    let src = if c.m.events.iter().any(|e| e.shot.as_ref().map(|s| s.xgot_ext.is_some()).unwrap_or(false)) { "PSxG from FotMob/SofaScore xGOT." } else { "PSxG from the local placement model: no shot velocity or keeper position." };
+    let src = if c.m.events.iter().any(|e| e.shot.as_ref().map(|s| s.xgot_ext.is_some()).unwrap_or(false)) { "xGOT from FotMob/SofaScore." } else { "xGOT from the local placement model: no shot velocity or keeper position." };
     s.t(80.0, 920.0, &format!("Goal frame seen from behind the shooter · off-target shots sit outside the posts · blocked shots are excluded because they never reached the keeper. {src}"), 11.5, 400, theme::GREY, Anchor::Start);
-    footer(&mut s, c, "Prevented = post-shot xG faced minus goals conceded, penalties and own goals left out; post-shot xG prices each attempt from its chance and where it crossed the line. Handling reads where each save sent the ball.");
+    footer(&mut s, c, "Prevented = xGOT faced minus goals conceded, penalties and own goals left out; xGOT (expected goals on target) prices each attempt from its chance and where it crossed the line. Handling reads where each save sent the ball.");
     Board::new("22_goalkeeper_frames", "Goalkeeper goal frames", s)
 }
 
@@ -258,7 +258,7 @@ pub fn height_length(c: &Ctx) -> Board {
 // ---------------------------------------------------------------- 24 chance quality vs finishing
 pub fn chance_vs_finishing(c: &Ctx) -> Board {
     let mut s = Svg::new(W, H);
-    header(&mut s, c, "Chance Quality against Finishing", "Pre-shot xG, post-shot xG once the placement is known, and the goals that followed", Scope::Full);
+    header(&mut s, c, "Chance Quality against Finishing", "xG before the shot, xGOT once the placement is known, and the goals that followed", Scope::Full);
     let (h, a) = (c.a.t(Side::Home), c.a.t(Side::Away));
     // the attempts that reached the frame, strongest strike first
     let mut on: Vec<(Side, usize, f64, f64, bool)> = vec![];
@@ -308,7 +308,7 @@ pub fn chance_vs_finishing(c: &Ctx) -> Board {
         s.circle(dx0 - 12.0 - tw - 12.0, y, 3.5, c.col(*sd), "none", 0.0, "");
         s.t(dx0 - 12.0, y + 5.0, &label, 13.0, 600, theme::TEXT, Anchor::End);
         let (a1, a2) = (dx0 + xg / dmax * dw, dx0 + ps / dmax * dw);
-        s.tip = Some(format!("{} · chance {:.2} xG → struck {:.2} PSxG", shot_tip(c, e), xg, ps));
+        s.tip = Some(format!("{} · chance {:.2} xG → struck {:.2} xGOT", shot_tip(c, e), xg, ps));
         s.line(a1, y, a2, y, c.col(*sd), 2.5, "");
         s.circle(a1, y, 6.0, crate::theme::BG, c.col(*sd), 2.0, "");
         if *goal {
@@ -334,11 +334,11 @@ pub fn chance_vs_finishing(c: &Ctx) -> Board {
         }
         y += 8.0;
     }
-    for l in wrap_text("Post-shot xG is a local placement estimate. It has no shot velocity and no goalkeeper position, so it prices where the ball went, not how hard it was to stop.", 12.0, 1400.0) {
+    for l in wrap_text("xGOT is a local placement estimate. It has no shot velocity and no goalkeeper position, so it prices where the ball went, not how hard it was to stop.", 12.0, 1400.0) {
         s.t(64.0, y + 6.0, &l, 12.0, 400, theme::GREY, Anchor::Start);
         y += 18.0;
     }
-    footer(&mut s, c, "Pre-shot xG prices the chance, post-shot xG prices the strike once its placement is known, and goals are what the keeper let through. Penalties excluded.");
+    footer(&mut s, c, "xG prices the chance, xGOT prices the strike once its placement is known, and goals are what the keeper let through. Penalties excluded.");
     Board::new("24_chance_vs_finishing", "Chance quality against finishing", s)
 }
 
@@ -831,7 +831,7 @@ pub fn player_card(c: &Ctx, p: &PlayerStats) -> Board {
         y += 17.0;
     }
     y += 4.0;
-    for l in wrap_text(&format!("Shortest wedge: {} at percentile {:.0}, where this performance differed most from the pool.", ms[weakest].label.to_lowercase(), pcts[weakest]), 12.5, PW - 48.0) {
+    for l in wrap_text(&format!("Shortest wedge: {} at percentile {:.0}, where this performance differed most from the pool.", ms[weakest].label, pcts[weakest]), 12.5, PW - 48.0) {
         s.t(24.0, y, &l, 12.5, 400, SOFT, Anchor::Start);
         y += 17.0;
     }

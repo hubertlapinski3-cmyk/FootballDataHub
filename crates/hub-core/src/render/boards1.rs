@@ -37,7 +37,7 @@ pub fn shot_tip(c: &Ctx, e: &Event) -> String {
         Body::Head => "header",
         Body::Other => "other",
     };
-    let ps = sh.xgot_ext.or(sh.psxg).map(|v| format!(" · PSxG {v:.2}")).unwrap_or_default();
+    let ps = sh.xgot_ext.or(sh.psxg).map(|v| format!(" · xGOT {v:.2}")).unwrap_or_default();
     // when the headline is a source's number, say whose it is and keep ours beside it
     let ours = if sh.xg_from_source() { format!(" · our model {:.2}", sh.xg) } else { String::new() };
     format!("{} {} · {} · {:.2} xG{}{} · {}{}", c.pname(e.side, e.player), e.label_minute(), outcome, sh.xg_headline(), ours, ps, body, if sh.penalty { " · penalty" } else { "" })

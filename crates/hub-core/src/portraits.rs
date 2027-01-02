@@ -102,7 +102,19 @@ impl Index {
     /// The portrait of a player, when it is certain and `name` is the player it was fetched for: ids of other
     /// feeds are other people.
     pub fn find(&self, id: u64, name: &str) -> Option<&Portrait> {
-        self.known(id, name).filter(|p| p.status == Status::Ok && p.file.is_some())
+        let ok = |p: &&Portrait| p.status == Status::Ok && p.file.is_some();
+        if id < crate::fantasy_official::OFFICIAL_ONLY {
+            return self.known(id, name).filter(ok);
+        }
+        // known from the official Fantasy list only, so without a WhoScored id: the one portrait filed under this whole
+        // name, or under the id of the one person the register knows by it
+        let people = entities().players_named(name);
+        if people.len() > 1 || !name.trim().contains(' ') {
+            return None;
+        }
+        let of_register = people.iter().flat_map(|e| &e.whoscored).filter_map(|i| self.players.get_key_value(i)).filter(|(_, p)| agrees(&p.name, name));
+        let mut hits: BTreeMap<u64, &Portrait> = self.players.iter().filter(|(_, p)| p.name == name).chain(of_register).filter(|(_, p)| ok(p)).map(|(i, p)| (*i, p)).collect();
+        hits.pop_first().filter(|_| hits.is_empty()).map(|x| x.1)
     }
 
     /// What the index has on a player, picture or not.
@@ -872,6 +884,20 @@ mod tests {
         })
     }
     const BOX: [f32; 4] = [74.0, 120.0, 130.0, 130.0];
+
+    #[test]
+    fn a_player_of_the_official_list_finds_the_one_picture_of_his_name() {
+        use crate::fantasy_official::official_id;
+        let p = |name: &str| Portrait { name: name.into(), status: Status::Ok, file: Some("x.jpg".into()), ..Default::default() };
+        let mut ix = Index { players: BTreeMap::from([(283323, p("Joshua Kimmich")), (7, p("Jordy Makengo")), (8, p("Max Muster")), (9, p("Max Muster")), (10, p("Otavio"))]), ..Default::default() };
+        let found = |n: &str| ix.find(official_id(n), n).map(|p| p.name.clone());
+        assert_eq!(found("Jordy Makengo").as_deref(), Some("Jordy Makengo"));
+        assert_eq!(found("Joshua Kimmich").as_deref(), Some("Joshua Kimmich"));
+        assert!(found("Max Muster").is_none(), "two people of one name");
+        assert!(found("Otavio").is_none(), "one word is no proof");
+        ix.players.get_mut(&7).unwrap().status = Status::None;
+        assert!(ix.find(official_id("Jordy Makengo"), "Jordy Makengo").is_none());
+    }
 
     /// NASA's portrait of Eileen Collins, in the public domain.
     static PHOTO: &[u8] = include_bytes!("../tests/fixtures/face_nasa.jpg");

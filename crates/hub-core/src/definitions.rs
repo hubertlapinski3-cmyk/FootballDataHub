@@ -47,7 +47,7 @@ pub static DEFINITIONS: &[Definition] = &[
         labels: &["xgot", "psxg", "post-shot xg"],
         short: "The chance a shot on target becomes a goal, once its placement is known.",
         long: "Post-shot expected goals: only shots on target count, and the value uses where the ball was heading (goal-mouth placement) as well as the chance quality. Comparing xGOT with xG shows shot placement and the goalkeeper's work. Where the source feed has its own per-shot value it is used and recorded as a fallback note; otherwise the in-house placement model supplies it.",
-        source: "In-house PSxG model; FotMob / SofaScore per-shot values where available",
+        source: "In-house xGOT model; FotMob / SofaScore per-shot values where available",
     },
     Definition {
         id: "progressive_passes",

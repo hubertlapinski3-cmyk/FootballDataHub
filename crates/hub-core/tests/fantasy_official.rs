@@ -107,7 +107,7 @@ fn names_match_across_spellings_and_doubt_stays_open() {
     assert_eq!(fold("Großkreutz-Müller"), fold("Grosskreutz Mueller"));
     assert_eq!(fold("Keisuke Gotō"), fold("Keisuke Goto"));
     let r = |name: &str, club: &str| PriceRow { name: name.into(), pos: Pos::MID, club: club.into(), price_m: 5.0, overall: 0, avg: Some(0), owned: false, unavailable: false, last5: vec![], details: None, days: vec![] };
-    let rows = vec![r("Berkay Yılmaz", "SC Freiburg"), r("Marktian Ryhan", "SC Freiburg"), r("Otávio", "Eintracht Frankfurt"), r("Jan Schmidt", "1. FC Köln"), r("Max Meier", "FC Augsburg"), r("Nobody Here", "FC Augsburg"), r("Yakhyam Kone", "SC Freiburg")];
+    let rows = vec![r("Berkay Yılmaz", "SC Freiburg"), r("Marktian Ryhan", "SC Freiburg"), r("Otávio", "Eintracht Frankfurt"), r("Jan Schmidt", "1. FC Köln"), r("Max Meier", "FC Augsburg"), r("Nobody Here", "FC Augsburg"), r("Yakhyam Kone", "SC Freiburg"), r("Minjae Kim", "FC Bayern München")];
     let ps = vec![
         player(1, "Berkay Yilmaz", "Freiburg", Pos::DEF, 3, 1),
         player(2, "Martian Ryhan", "Freiburg", Pos::MID, 3, 1),
@@ -120,9 +120,11 @@ fn names_match_across_spellings_and_doubt_stays_open() {
         player(7, "Max Bernd Meier", "Augsburg", Pos::MID, 3, 1),
         // the club of the snapshot is misread: the whole name still counts
         player(8, "Yakhyam Kone", "Mainz 05", Pos::DEF, 3, 1),
+        // the family name first, and the given name in two parts
+        player(9, "Kim Min-Jae", "Bayern Munich", Pos::DEF, 3, 1),
     ];
     let m: BTreeMap<usize, u64> = match_rows(&rows, &ps).into_iter().map(|m| (m.row, m.id)).collect();
-    assert_eq!(m, BTreeMap::from([(0, 1), (1, 2), (2, 3), (3, 4), (6, 8)]));
+    assert_eq!(m, BTreeMap::from([(0, 1), (1, 2), (2, 3), (3, 4), (6, 8), (7, 9)]));
 }
 
 #[test]
@@ -135,6 +137,7 @@ fn the_official_figures_win_over_the_match_data() {
     assert_eq!(m.report.unmatched_players.iter().filter(|l| l.starts_with("Not In The List")).count(), 1);
     let eng = m.players.iter().find(|p| p.id == 12).unwrap();
     assert_eq!((eng.price_m, eng.pos, eng.club.clone()), (Some(10.68), Pos::MID, club_key("SC Freiburg")));
+    assert!(m.players.iter().filter(|p| p.club == club_key("Mainz 05")).all(|p| p.team == "1. FSV Mainz 05"), "one spelling per club");
     assert_eq!(m.report.conflicts.iter().filter(|c| c.starts_with("Yannik Engelhardt")).count(), 2, "the club and the position");
     // for a player of his own the team tab settles the position
     let maza = m.players.iter().find(|p| p.id == 11).unwrap();
@@ -458,4 +461,10 @@ fn a_squad_survives_the_loss_of_the_match_data() {
     assert!(settle(&mut keep, &m, Some(&t)));
     assert_eq!(keep.squad, good);
     assert!(keep.xi.iter().chain(&keep.stars).all(|i| good.contains(i)));
+}
+
+#[test]
+fn a_star_counts_half_as_much_again_with_the_half_rounded_up() {
+    use matchhub::fantasy::with_star;
+    assert_eq!([with_star(89.0, true), with_star(196.0, true), with_star(89.0, false), with_star(0.0, true)], [134, 294, 89, 0]);
 }

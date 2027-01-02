@@ -417,7 +417,11 @@ impl Named {
         let (Some(a), Some(b)) = (self.words.last(), o.words.last()) else { return false };
         let same_club = self.club == o.club && !self.club.is_empty();
         match how {
-            How::Name => self.sorted == o.sorted,
+            // "Minjae Kim" is "Kim Min-Jae": the same letters in the same round order, however they are split
+            How::Name => self.sorted == o.sorted || {
+                let (a, b) = (self.words.concat(), o.words.concat());
+                a.len() == b.len() && (a.clone() + &a).contains(&b)
+            },
             How::KnownAlias => false,
             How::PartOfName => {
                 let (s, l) = if self.words.len() <= o.words.len() { (self, o) } else { (o, self) };
@@ -579,9 +583,11 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
             Some(m) => {
                 let k = at[&m.id];
                 let p = &mut players[k];
-                if !r.club.is_empty() && p.club != club_key(&r.club) {
-                    rep.conflicts.push(format!("{}: {} officially, {} in the match data", r.name, r.club, p.team));
-                    p.club = club_key(&r.club);
+                if !r.club.is_empty() {
+                    if p.club != club_key(&r.club) {
+                        rep.conflicts.push(format!("{}: {} officially, {} in the match data", r.name, r.club, p.team));
+                        p.club = club_key(&r.club);
+                    }
                     p.team = r.club.clone();
                 }
                 if p.pos != r.pos {
@@ -611,6 +617,13 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
         players[k].official = Some(official);
         players[k].price_m = Some(r.price_m);
         ids.push(players[k].id);
+    }
+    // one spelling for a whole club, whether its players are in the match data, in the list or in both
+    let spelled: HashMap<String, &String> = sheet.rows.iter().filter(|r| !r.club.is_empty()).map(|r| (club_key(&r.club), &r.club)).collect();
+    for p in players.iter_mut().filter(|p| p.official.is_none()) {
+        if let Some(n) = spelled.get(&p.club) {
+            p.team = n.to_string();
+        }
     }
     rep.unmatched_players = players.iter().filter(|p| p.official.is_none()).map(|p| format!("{} · {} · {} · {:.0} min", p.name, p.pos.label(), p.team, p.minutes)).collect();
 

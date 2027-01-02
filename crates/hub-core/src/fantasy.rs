@@ -606,6 +606,11 @@ impl PlayerSeason {
 
 pub const STAR_MULTIPLIER: f64 = 1.5;
 
+/// Points as the official app shows them: whole, a Star's times 1.5 with a half point rounded up (89 is 134).
+pub fn with_star(points: f64, star: bool) -> i32 {
+    (points * if star { STAR_MULTIPLIER } else { 1.0 } + 0.5).floor() as i32
+}
+
 fn most_common_pos(v: &[Pos]) -> Pos {
     Pos::ALL.into_iter().max_by_key(|p| v.iter().filter(|q| *q == p).count()).unwrap_or(Pos::MID)
 }
