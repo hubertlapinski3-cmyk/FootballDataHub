@@ -346,7 +346,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(if place > 0 { format!("{place}{} of {}", ordinal(place), table.len()) } else { "–".into() }).font(head(30.0)).color(TEXT_PRIMARY));
-                        ui.label(RichText::new(format!("{} · {} points", competition_name(league), p.pts)).font(body(13.0)).color(TEXT_SECONDARY));
+                        ui.label(RichText::new(format!("{} · {}", competition_name(league), many(p.pts as usize, "point"))).font(body(13.0)).color(TEXT_SECONDARY));
                     });
                 });
                 if let Some(club) = self.club_of(league, team) {

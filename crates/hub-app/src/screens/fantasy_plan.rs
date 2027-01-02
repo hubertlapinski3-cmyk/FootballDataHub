@@ -346,7 +346,7 @@ impl App {
         ui.add_space(6.0);
         ui.label(RichText::new("Our projection").font(bold(12.0)).color(TEXT_SECONDARY));
         let Some(m) = &p.model else {
-            note(ui, "None: no match data and no official average to go by.", RATING_MID);
+            note(ui, "No projection: no match data and no official average to go by.", RATING_MID);
             return;
         };
         if m.fallback {

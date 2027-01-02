@@ -745,7 +745,7 @@ pub fn put_team(keep: &mut Keep, t: &TeamSheet, ids: &Team) {
 pub fn transfer_block(p: &PlayerSeason, squad_clubs: &[&str]) -> Option<String> {
     match &p.official {
         None => Some("no official price in the snapshot".into()),
-        Some(o) if o.unavailable => Some("marked unavailable (red cross) in the official app".into()),
+        Some(o) if o.unavailable => Some("marked unavailable in the official app".into()),
         _ if !p.club.is_empty() && squad_clubs.iter().filter(|c| **c == p.club).count() >= MAX_PER_CLUB => Some(format!("already {MAX_PER_CLUB} players of {}", p.team)),
         _ => None,
     }

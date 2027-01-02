@@ -117,7 +117,7 @@ pub fn scout_scene(row: &ScoutPlayerRow, idx: &ScoutIndex, colour: &str) -> Scen
     y += 30.0;
     s.t(24.0, y, &format!("{} · {} · {}", row.team, league, role.label()), 17.0, 500, SOFT, Anchor::Start);
     y += 22.0;
-    s.t(24.0, y, &format!("{:.0} minutes in {} matches this season", row.minutes, row.matches), 16.0, 400, SOFT, Anchor::Start);
+    s.t(24.0, y, &format!("{:.0} minutes in {} match{} this season", row.minutes, row.matches, if row.matches == 1 { "" } else { "es" }), 16.0, 400, SOFT, Anchor::Start);
     y += 26.0;
 
     // key figures: the three strongest wedges and minutes

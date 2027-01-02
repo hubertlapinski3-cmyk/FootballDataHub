@@ -389,7 +389,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Historical seasons").font(bold(13.0)).color(accent()));
             ui.label(RichText::new("Final scores, half-time scores, shots, corners, fouls and cards of past seasons, from 2000-01, for the Top 5 leagues the source covers. League tables and team seasons then work across seasons; xG, PPDA and field tilt stay empty where no event data exists.").font(body(12.0)).color(sub()));
-            ui.label(RichText::new(format!("{seasons} seasons in the tables")).font(semi(13.0)).color(fg()));
+            ui.label(RichText::new(format!("{} in the tables", many(seasons, "season"))).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(if st.total > 0 { st.done as f32 / st.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));
                 ui.label(RichText::new(format!("Importing {} · {} of {} files", st.label, st.done, st.total)).font(body(12.0)).color(sub()));
@@ -445,7 +445,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("Club crests").font(bold(13.0)).color(accent()));
             ui.label(RichText::new("Missing crests download by themselves when the app starts, straight from Transfermarkt. A club without a crest shows a shield.").font(body(12.0)).color(sub()));
-            ui.label(RichText::new(format!("{on_device} crests on this device")).font(semi(13.0)).color(fg()));
+            ui.label(RichText::new(format!("{} on this device", many(on_device, "crest"))).font(semi(13.0)).color(fg()));
             if st.running {
                 ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(6.0).fill(accent()));
                 ui.label(RichText::new(format!("Fetching crests: {} clubs checked{}", st.clubs, if st.line.is_empty() { String::new() } else { format!(" · {}", st.line) })).font(body(12.0)).color(sub()));
@@ -482,7 +482,7 @@ impl App {
                 self.portrait_job.lock().unwrap().stop = !on;
                 self.save_prefs();
             }
-            ui.label(RichText::new(format!("{} portraits on this device", self.faces.count())).font(semi(13.0)).color(fg()));
+            ui.label(RichText::new(format!("{} on this device", many(self.faces.count(), "portrait"))).font(semi(13.0)).color(fg()));
             if running {
                 ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).desired_height(6.0).fill(accent()));
                 ui.label(RichText::new(format!("{done} of {total} · {line}")).font(body(12.0)).color(sub()));

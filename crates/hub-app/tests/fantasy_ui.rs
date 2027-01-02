@@ -142,6 +142,13 @@ fn a_draft_survives_a_restart_and_a_sold_player_who_is_out_can_come_back() {
     assert!(again.fantasy_draft().len() == 14 && again.fantasy.keep.squad == before);
     app.fantasy_trade(karius);
     assert!(app.fantasy.keep.draft.is_none(), "the official mark must not keep him from his own squad");
+    // a player bought this minute is known by name at once: the ids change when match data comes or goes
+    app.fantasy_trade(karius);
+    let new = app.fantasy.rated.iter().find(|p| p.pos == Pos::GK && p.id != karius && !p.unavailable() && !before.contains(&p.id) && p.price_m.is_some_and(|v| v < 5.0)).unwrap();
+    let (new, name) = (new.id, new.name.clone());
+    app.fantasy_trade(new);
+    let saved = matchhub::fantasy::Keep::load(&app.fantasy_path());
+    assert!(saved.draft.unwrap().contains(&new) && saved.names[&new] == name);
 }
 
 #[test]

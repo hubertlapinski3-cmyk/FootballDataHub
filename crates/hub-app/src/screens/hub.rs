@@ -812,7 +812,7 @@ impl App {
                 note(&p, r, at(x), &format!("{} {}", x.who, x.minute), &format!("{} · xG {:.2}", if x.goal { "Goal" } else { "No goal" }, x.xg));
             }
             ui.add_space(6.0);
-            legend(ui, s, |side| format!("{} shots", d.shots.iter().filter(|x| x.side == side).count()));
+            legend(ui, s, |side| many(d.shots.iter().filter(|x| x.side == side).count(), "shot"));
             ui.label(RichText::new("Bigger means a better chance, a star is a goal").font(body(12.0)).color(TEXT_MUTED));
         });
     }

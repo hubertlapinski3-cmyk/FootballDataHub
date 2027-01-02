@@ -138,7 +138,12 @@ impl App {
         crate::data::store_dir(&self.root, &self.data.mode).join("fantasy.json")
     }
 
-    pub(super) fn fantasy_save(&self) {
+    pub(super) fn fantasy_save(&mut self) {
+        // the name goes with every new id at once: it finds the player again when the ids change
+        let keep = &self.fantasy.keep;
+        let held = keep.squad.iter().chain(&keep.shortlist).chain(keep.draft.iter().flatten()).chain(keep.start.keys());
+        let new: Vec<(u64, String)> = held.filter(|i| !keep.names.contains_key(i)).filter_map(|i| self.fantasy_player(*i)).map(|p| (p.id, p.name.clone())).collect();
+        self.fantasy.keep.names.extend(new);
         let _ = self.fantasy.keep.save(&self.fantasy_path());
     }
 
@@ -415,7 +420,7 @@ impl App {
             Some(l) => {
                 self.fantasy.keep.stars = l.stars.to_vec();
                 self.fantasy.keep.xi = l.eleven.ids.clone();
-                self.fantasy.note = Some(format!("Best eleven {}-{}-{}: {:.0} projected points with the Stars", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, l.total));
+                self.fantasy.note = Some(format!("Best eleven {}-{}-{}: {} projected points with the Stars", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, super::fantasy_views::grouped(l.total.round() as i32)));
                 self.fantasy_save();
             }
             None => self.fantasy.note = Some("The squad has no legal eleven yet".into()),
@@ -504,7 +509,8 @@ impl App {
                     _ => {
                         self.fantasy_origin(ui);
                         self.fantasy_filters(ui);
-                        ui.label(RichText::new(format!("Projections use {} on this device · a Star scores 1.5x", many(matches, "Bundesliga match"))).font(body(12.0)).color(sub()));
+                        let base = if matches == 0 { "No Bundesliga matches on this device: projections rest on the official averages".into() } else { format!("Projections use {} on this device", many(matches, "Bundesliga match")) };
+                        ui.label(RichText::new(format!("{base} · a Star scores 1.5x")).font(body(12.0)).color(sub()));
                         self.fantasy_stars(ui);
                         ui.add_space(12.0);
                         let w = ui.available_width();
@@ -547,7 +553,7 @@ impl App {
             });
         };
         let sort_combo = |s: &mut App, ui: &mut Ui, w: f32| {
-            egui::ComboBox::from_id_salt("fantasy_sort").selected_text(SORTS[s.fantasy.sort.min(5)]).width(w).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("fantasy_sort").truncate().selected_text(SORTS[s.fantasy.sort.min(5)]).width(w).show_ui(ui, |ui| {
                 for (i, l) in SORTS.iter().enumerate() {
                     if ui.selectable_label(s.fantasy.sort == i, *l).clicked() {
                         s.fantasy.sort = i;
@@ -568,7 +574,7 @@ impl App {
             ScrollArea::horizontal().id_salt("fantasy_pos").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| chips(self, ui));
             });
-            let half = ((ui.available_width() - 8.0) / 2.0).max(90.0);
+            let half = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(90.0);
             ui.horizontal(|ui| {
                 club_combo(self, ui, half);
                 sort_combo(self, ui, half);

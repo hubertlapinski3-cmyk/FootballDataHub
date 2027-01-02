@@ -426,7 +426,7 @@ impl App {
         self.fantasy_pitch(ui, &xi, &bench);
         ui.add_space(8.0);
         let label = "Best eleven and Stars";
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if cta(ui, label, true) {
                 self.fantasy_optimize_xi();
             }
@@ -1060,14 +1060,18 @@ impl App {
         ui.spacing_mut().item_spacing.x = 8.0;
         // the two buttons keep their room, the switch takes what is left
         let confirm = ui.painter().layout_no_wrap("Confirm".into(), semi(scale::LEAD), TEXT_PRIMARY).size().x + 2.0 * ui.spacing().button_padding.x;
-        let tw = (ui.available_width() - confirm - 48.0 - 16.0).clamp(90.0, 300.0);
+        let room = ui.available_width() - confirm - 48.0 - 16.0;
+        let tw = room.clamp(90.0, 300.0);
         let th = control_h(ui) + 8.0;
-        ui.allocate_ui_with_layout(Vec2::new(tw, th), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(tw);
-            if let Some(i) = tab_row(ui, &["Squad", "All"], !self.fantasy.market.mine as usize) {
-                self.fantasy.market.mine = i == 0;
-            }
-        });
+        // without room for two words the filters hold the same switch
+        if room >= 90.0 * tk {
+            ui.allocate_ui_with_layout(Vec2::new(tw, th), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(tw);
+                if let Some(i) = tab_row(ui, &["Squad", "All"], !self.fantasy.market.mine as usize) {
+                    self.fantasy.market.mine = i == 0;
+                }
+            });
+        }
         if cta(ui, "Confirm", changed && problems.is_empty()) {
             self.fantasy_confirm();
         }
@@ -1100,7 +1104,7 @@ impl App {
                     self.toast = Some((format!("{} is in the transfers, not confirmed yet", p.short), self.now + 3.0));
                 }
             }
-            if mine && p.pos != Pos::GK {
+            if inn && mine && p.pos != Pos::GK {
                 let star = self.fantasy.keep.stars.contains(&id);
                 if if star { cta(ui, "Star 1.5x", true) } else { ghost(ui, "Make Star", lt()) } {
                     self.fantasy_star(id);
@@ -1168,7 +1172,13 @@ impl App {
         }
         let on = self.fantasy.keep.shortlist.contains(&p.id);
         let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, r.top() + 72.0 * tk), Vec2::new(r.right() - x - 10.0, 44.0))).layout(Layout::left_to_right(Align::Center)));
-        if chip(&mut u, if on { "On your watchlist" } else { "Add to watchlist" }, on, true) {
+        let word = match (on, r.right() - x < 150.0 * tk) {
+            (true, false) => "On your watchlist",
+            (false, false) => "Add to watchlist",
+            (true, true) => "Watched",
+            (false, true) => "Watch",
+        };
+        if chip(&mut u, word, on, true) {
             if on {
                 self.fantasy.keep.shortlist.retain(|i| *i != p.id);
             } else {

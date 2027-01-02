@@ -154,8 +154,10 @@ impl App {
             let w = ui.available_width() - 2.0 * 56.0;
             ui.allocate_ui_with_layout(Vec2::new(w, 56.0), Layout::left_to_right(Align::Center), |ui| {
                 ui.set_width(w);
-                // larger text gives the size back, so the name is never cut
-                headline(ui, "Data-Hub", 42.0 * (100.0 / text_scale_pct() as f32).min(1.0));
+                // larger text and a narrow phone give size back, so the name is never cut
+                let size = 42.0 * (100.0 / text_scale_pct() as f32).min(1.0);
+                let whole = ui.painter().layout_no_wrap("Data-Hub".into(), head(size), TEXT_PRIMARY).size().x;
+                headline(ui, "Data-Hub", size * (w / whole * 0.98).min(1.0));
             });
             ui.spacing_mut().item_spacing.x = 8.0;
             if icon_button(ui, crate::icon::MAGNIFYING_GLASS, "Search") {

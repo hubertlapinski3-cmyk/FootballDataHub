@@ -79,8 +79,10 @@ impl App {
                 let p = ui.painter();
                 p.rect(r, 22.0, mix(BG_CONTROL, BG_SURFACE, (t * 100.0) as u32), Stroke::new(1.0, mix(ACCENT, BORDER_SUBTLE, (t * 60.0) as u32)), egui::StrokeKind::Inside);
                 lens(p, egui::pos2(r.left() + 22.0, r.center().y), TEXT_SECONDARY);
-                p.text(egui::pos2(r.left() + 40.0, r.center().y), egui::Align2::LEFT_CENTER, "Find a match, club or player", body(13.0), TEXT_SECONDARY);
-                if r.width() > 300.0 {
+                let keys = r.width() > 300.0;
+                let g = one_line(ui, "Find a match, club or player", body(13.0), TEXT_SECONDARY, r.width() - if keys { 116.0 } else { 56.0 });
+                p.galley(egui::pos2(r.left() + 40.0, r.center().y - g.size().y / 2.0), g, TEXT_SECONDARY);
+                if keys {
                     p.text(egui::pos2(r.right() - 16.0, r.center().y), egui::Align2::RIGHT_CENTER, if cfg!(target_os = "macos") { "Cmd K" } else { "Ctrl K" }, semi(11.0), TEXT_MUTED);
                 }
                 if resp.clicked() {

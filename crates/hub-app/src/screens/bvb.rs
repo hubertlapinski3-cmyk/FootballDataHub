@@ -140,7 +140,7 @@ impl App {
                         ui.label(RichText::new("No Dortmund data yet").font(head(26.0)).color(TEXT_PRIMARY));
                         ui.label(RichText::new("The BVB tab is built from the league data on this device: Dortmund's Bundesliga and Champions League matches, the table, expected points and the squad. Download the season files from Home (weekly pull) or Settings > League data, then come back.").font(body(13.0)).color(TEXT_SECONDARY));
                         ui.add_space(10.0);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if cta(ui, "Go to Home", true) {
                                 self.go_home();
                             }
