@@ -2,11 +2,11 @@
 //! the same session, the next DFL fixtures, and the matching of the snapshot's names to the players of the app.
 //!
 //! A newer extraction is a drop-in: `fantasy-prices-YYYY-MM-DD.csv` with the same columns (and, for the team,
-//! `fantasy-team-YYYY-MM-DD.json`), either in place of the bundled files below or in the app's import folder. The date of
+//! `fantasy-team-YYYY-MM-DD.json`, for the players' own pages `fantasy-player-details-` and `fantasy-matchday-points-`), either in place of the bundled files below or in the app's import folder. The date of
 //! the label comes from the file name. A snapshot is never a feed: it goes stale at the deadline it was taken for.
 
 use crate::entities::entities;
-use crate::fantasy::{Appeared, Evidence, Extras, Keep, MAX_PER_CLUB, Next, Official, PlayerSeason, Pos, Src};
+use crate::fantasy::{Appeared, Day, Details, Evidence, Extras, Keep, MAX_PER_CLUB, Next, Official, PlayerSeason, Pos, Src};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,6 +14,9 @@ use std::path::Path;
 
 /// The bundled snapshot: file name (its date is the label) and content.
 pub const PRICES: (&str, &str) = ("fantasy-prices-2027-01-02.csv", include_str!("../data/fantasy/fantasy-prices-2027-01-02.csv"));
+/// The same players' own pages, read in the same session.
+pub const DETAILS: (&str, &str) = ("fantasy-player-details-2027-01-02.csv", include_str!("../data/fantasy/fantasy-player-details-2027-01-02.csv"));
+pub const DAYS: (&str, &str) = ("fantasy-matchday-points-2027-01-02.csv", include_str!("../data/fantasy/fantasy-matchday-points-2027-01-02.csv"));
 pub const TEAM: &str = include_str!("../data/fantasy/fantasy-team-2027-01-02.json");
 /// Shown in place of a club nobody could read.
 pub const NO_CLUB: &str = "Club unknown";
@@ -40,6 +43,8 @@ pub struct PriceRow {
     pub unavailable: bool,
     /// the last five matches, oldest first; empty where the list does not say
     pub last5: Vec<Appeared>,
+    pub details: Option<Details>,
+    pub days: Vec<Day>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +112,8 @@ impl PriceSheet {
                     owned: yes(&c[owned]),
                     unavailable: yes(&c[un]),
                     last5: last5.map(|k| c[k].split_whitespace().filter_map(Appeared::parse).collect()).unwrap_or_default(),
+                    details: None,
+                    days: vec![],
                 })
             };
             match row() {
@@ -121,7 +128,50 @@ impl PriceSheet {
     }
 
     pub fn bundled() -> Option<PriceSheet> {
-        PriceSheet::parse(PRICES.0, PRICES.1).ok()
+        let mut s = PriceSheet::parse(PRICES.0, PRICES.1).ok()?;
+        for (name, text) in [DETAILS, DAYS] {
+            s.add_pages(name, text).ok()?;
+        }
+        Some(s)
+    }
+
+    /// Adds what the players' own pages say: ownership, minutes, starts and last season, or the points of every matchday,
+    /// told apart by the columns. Players are found by name and club as the list spells them; a line that fits nobody or
+    /// cannot be read goes to `rejected`.
+    pub fn add_pages(&mut self, file_name: &str, text: &str) -> Result<(), String> {
+        let mut lines = text.trim_start_matches('\u{feff}').lines().enumerate().filter(|(_, l)| !l.trim().is_empty());
+        let head = cells(lines.next().ok_or_else(|| format!("{file_name}: empty"))?.1);
+        let col = |n: &str| head.iter().position(|h| h.eq_ignore_ascii_case(n)).ok_or_else(|| format!("{file_name}: column {n} is missing"));
+        let (name, club) = (col("name")?, col("club")?);
+        let by_day = col("matchday").is_ok();
+        let c = if by_day { [col("matchday")?, col("points")?, col("minutes")?, col("status")?] } else { [col("owned_pct")?, col("avg_minutes")?, col("starts")?, col("last_season_pts")?] };
+        let at: HashMap<(String, String), usize> = self.rows.iter().enumerate().map(|(i, r)| ((r.name.clone(), r.club.clone()), i)).collect();
+        for (i, l) in lines {
+            let v = cells(l);
+            let mut read = || -> Option<()> {
+                let row = &mut self.rows[*at.get(&(v.get(name)?.clone(), v.get(club)?.clone()))?];
+                let cell = |k: usize| v.get(c[k]).map(String::as_str);
+                if by_day {
+                    let day = Day { matchday: cell(0)?.parse().ok()?, points: cell(1)?.parse().ok()?, minutes: cell(2)?.parse().ok()?, status: cell(3).and_then(Appeared::parse) };
+                    row.days.retain(|d| d.matchday != day.matchday);
+                    row.days.push(day);
+                } else {
+                    row.details = Some(Details { owned_pct: cell(0)?.parse().ok()?, avg_minutes: cell(1)?.parse().ok()?, starts: cell(2)?.parse().ok()?, last_season: cell(3)?.parse().ok()? });
+                }
+                Some(())
+            };
+            if read().is_none() {
+                self.rejected.push(format!("{file_name} line {}: {l}", i + 1));
+            }
+        }
+        for r in &mut self.rows {
+            r.days.sort_by_key(|d| d.matchday);
+            // nobody opened the first matchdays of players without a minute all season
+            if let (Some(first), 0, Some(0)) = (r.days.first().map(|d| d.matchday), r.overall, r.details.map(|d| d.avg_minutes)) {
+                r.days.splice(0..0, (1..first).map(|matchday| Day { matchday, points: 0, minutes: 0, status: Some(Appeared::Out) }));
+            }
+        }
+        Ok(())
     }
 
     /// The source line every official number carries.
@@ -223,6 +273,17 @@ pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String
                 Ok(s) if team.as_ref().is_none_or(|b| s.captured > b.captured) => team = Some(s),
                 Ok(_) => {}
                 Err(e) => errors.push(e),
+            }
+        }
+    }
+    // the pages of the players belong to the list of the same day
+    if let Some(s) = &mut sheet {
+        for f in std::fs::read_dir(import).into_iter().flatten().flatten() {
+            let name = f.file_name().to_string_lossy().to_lowercase();
+            if (name.contains("player-details") || name.contains("matchday-points")) && name.ends_with(".csv") && date_in(&name) == Some(s.captured) {
+                if let Err(e) = std::fs::read_to_string(f.path()).map_err(|e| format!("{name}: {e}")).and_then(|t| s.add_pages(&name, &t)) {
+                    errors.push(e);
+                }
             }
         }
     }
@@ -502,7 +563,7 @@ pub fn merge(mut players: Vec<PlayerSeason>, sheet: &PriceSheet, team: Option<&T
         if trusted.is_none() {
             rep.doubtful.push(format!("{}: {} points, {} per match", r.name, r.overall, r.avg.map(|a| a.to_string()).unwrap_or_else(|| "no average".into())));
         }
-        let official = Official { price_m: r.price_m, overall: r.overall, avg: r.avg, unavailable: r.unavailable, appearances: trusted, last5: r.last5.clone() };
+        let official = Official { price_m: r.price_m, overall: r.overall, avg: r.avg, unavailable: r.unavailable, appearances: trusted, last5: r.last5.clone(), details: r.details, days: r.days.clone() };
         let k = match of_row.get(&i) {
             Some(m) => {
                 let k = at[&m.id];
@@ -630,7 +691,16 @@ pub fn crowded_clubs(players: &[PlayerSeason]) -> Vec<String> {
 /// something changed.
 pub fn settle(keep: &mut Keep, m: &Merged, sheet: &PriceSheet, team: Option<&TeamSheet>) -> bool {
     let before = keep.clone();
-    let now = |id: u64| m.moved.get(&id).copied().unwrap_or(id);
+    let here: BTreeMap<u64, &str> = m.players.iter().map(|p| (p.id, p.name.as_str())).collect();
+    let lost = std::mem::take(&mut keep.names);
+    let now = |id: u64| {
+        let id = m.moved.get(&id).copied().unwrap_or(id);
+        if here.contains_key(&id) {
+            return id;
+        }
+        let Some(name) = lost.get(&id).map(|n| fold(n)) else { return id };
+        here.iter().find(|(_, n)| fold(n) == name).map(|(i, _)| *i).unwrap_or(id)
+    };
     for v in [&mut keep.squad, &mut keep.stars, &mut keep.shortlist, &mut keep.xi] {
         v.iter_mut().for_each(|id| *id = now(*id));
     }
@@ -640,6 +710,11 @@ pub fn settle(keep: &mut Keep, m: &Merged, sheet: &PriceSheet, team: Option<&Tea
         if keep.team_of != date {
             put_team(keep, t, ids);
             keep.team_of = date;
+        }
+    }
+    for id in keep.squad.iter().chain(&keep.shortlist).chain(keep.start.keys()) {
+        if let Some(n) = here.get(id).map(|n| n.to_string()).or_else(|| lost.get(id).cloned()) {
+            keep.names.insert(*id, n);
         }
     }
     *keep != before

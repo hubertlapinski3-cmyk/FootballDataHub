@@ -106,7 +106,7 @@ fn clubs_and_fixtures_of_the_snapshot_are_known() {
 fn names_match_across_spellings_and_doubt_stays_open() {
     assert_eq!(fold("Großkreutz-Müller"), fold("Grosskreutz Mueller"));
     assert_eq!(fold("Keisuke Gotō"), fold("Keisuke Goto"));
-    let r = |name: &str, club: &str| PriceRow { name: name.into(), pos: Pos::MID, club: club.into(), price_m: 5.0, overall: 0, avg: Some(0), owned: false, unavailable: false, last5: vec![] };
+    let r = |name: &str, club: &str| PriceRow { name: name.into(), pos: Pos::MID, club: club.into(), price_m: 5.0, overall: 0, avg: Some(0), owned: false, unavailable: false, last5: vec![], details: None, days: vec![] };
     let rows = vec![r("Berkay Yılmaz", "SC Freiburg"), r("Marktian Ryhan", "SC Freiburg"), r("Otávio", "Eintracht Frankfurt"), r("Jan Schmidt", "1. FC Köln"), r("Max Meier", "FC Augsburg"), r("Nobody Here", "FC Augsburg"), r("Yakhyam Kone", "SC Freiburg")];
     let ps = vec![
         player(1, "Berkay Yilmaz", "Freiburg", Pos::DEF, 3, 1),
@@ -366,4 +366,61 @@ fn real_pool() {
         eprintln!("{} -> {} {:+.0} {:+.2}M left {:.2} {}", n(x.out), n(x.inn), x.gain, x.cost, x.left, x.legal);
     }
     eprintln!("path {:?}", now.elapsed());
+}
+
+#[test]
+fn the_pages_of_the_players_fit_the_list() {
+    let s = sheet();
+    assert!(s.rejected.is_empty(), "{:?}", &s.rejected[..3.min(s.rejected.len())]);
+    for r in &s.rows {
+        assert!(r.details.is_some(), "{}", r.name);
+        assert_eq!(r.days.iter().map(|d| d.points).sum::<i32>(), r.overall, "the matchdays of {} add up to the total", r.name);
+        assert!(r.days.windows(2).all(|w| w[0].matchday < w[1].matchday));
+    }
+    let o = row(&s, "Michael Olise");
+    assert_eq!(o.details, Some(Details { owned_pct: 26.0, avg_minutes: 88, starts: 11, last_season: 8700 }));
+    assert_eq!(o.days[3], Day { matchday: 4, points: 784, minutes: 97, status: None });
+    // a line for somebody who is not on the list is reported, a wrong file refused
+    let mut s = s.clone();
+    s.add_pages("x.csv", "name,club,matchday,points,minutes,status\nNobody,FC Bayern München,1,5,90,started\n").unwrap();
+    assert_eq!(s.rejected.len(), 1);
+    assert!(s.add_pages("x.csv", "name,club\na,b\n").is_err());
+}
+
+#[test]
+fn the_next_opponent_counts_without_any_match_data() {
+    let m = merge(vec![], &sheet(), TeamSheet::bundled().as_ref(), 14);
+    let mut st = BTreeMap::new();
+    fill_strengths(&mut st, &m.players);
+    assert_eq!(st.len(), 18);
+    let (bayern, union) = (st[&club_key("FC Bayern München")], st[&club_key("1. FC Union Berlin")]);
+    assert!(bayern.xg_90 > 1.3 && bayern.xga_90 < 0.8 && union.xg_90 < 0.8);
+    let next = |c: &str, home| vec![Next { opponent_club: club_key(c), opponent: c.into(), home, date: "2027-01-09".into(), estimated: false }];
+    let any = vec![Next { opponent_club: String::new(), opponent: String::new(), home: true, date: String::new(), estimated: true }];
+    for pos in Pos::ALL {
+        assert!(ease(pos, &next("1. FC Union Berlin", true), &st) > ease(pos, &next("FC Bayern München", true), &st), "{pos:?}");
+        assert_eq!(ease(pos, &any, &st), None, "a guessed opponent has no say");
+    }
+    // strengths from matches stay as they are
+    let mut own = BTreeMap::from([(club_key("FC Bayern München"), Strength { matches: 9, xg_90: 2.5, xga_90: 0.7 })]);
+    fill_strengths(&mut own, &m.players);
+    assert_eq!(own[&club_key("FC Bayern München")].xg_90, 2.5);
+}
+
+#[test]
+fn a_squad_survives_the_loss_of_the_match_data() {
+    let (s, t) = (sheet(), TeamSheet::bundled().unwrap());
+    let mut keep = Keep::default();
+    let m = merge(vec![], &s, Some(&t), 14);
+    settle(&mut keep, &m, &s, Some(&t));
+    let good = keep.squad.clone();
+    // the same players under the ids of match data that is gone now
+    let old = |id: u64| id % 1_000_000 + 7;
+    for v in [&mut keep.squad, &mut keep.xi, &mut keep.stars] {
+        v.iter_mut().for_each(|i| *i = old(*i));
+    }
+    keep.names = good.iter().map(|i| (old(*i), m.players.iter().find(|p| p.id == *i).unwrap().name.clone())).collect();
+    assert!(settle(&mut keep, &m, &s, Some(&t)));
+    assert_eq!(keep.squad, good);
+    assert!(keep.xi.iter().chain(&keep.stars).all(|i| good.contains(i)));
 }

@@ -175,6 +175,7 @@ impl App {
             note(ui, sheet.label(), if stale { RATING_MID } else { fg() });
             let modelled = self.fantasy.rated.iter().filter(|p| p.model.as_ref().is_some_and(|m| !m.fallback)).count();
             note(ui, format!("Projections are our own model, not official. {}", if modelled == 0 { "No match data yet, so they rest on the official averages alone.".to_string() } else { format!("{modelled} players from match data, the rest from official averages.") }), sub());
+            note(ui, "The next opponent counts: its expected goals for and against (from official club points where there are no matches) move a projection by up to 25%, home or away by 5%, which is our own assumption.", sub());
             note(ui, format!("Fixtures: {}", self.fantasy.fixture_source), sub());
             ui.horizontal(|ui| {
                 if ghost(ui, if open { "Hide details" } else { "Matching and calibration" }, lt()) {
@@ -351,7 +352,7 @@ impl App {
             note(ui, format!("{:.0}% his own rate, the rest the mean of all {} (small samples count less). Attack x {:.2} for recent form, {:.0} minutes a match, x {:.2} to the official scale of his position.", m.own * 100.0, p.pos.label(), m.form, m.minutes, m.factor), sub());
         }
         if let Some(r) = self.fantasy.proj.get(p.id, 1) {
-            let opp = if r.estimated { "opponent not known, no adjustment".to_string() } else { format!("{} {} x {:.2}", r.opponent, if r.home { "(H)" } else { "(A)" }, r.fixture_multiplier) };
+            let opp = if r.estimated { "opponent not known, no adjustment".to_string() } else { format!("{} {}: opponent strength and {} make it x {:.2}", r.opponent, if r.home { "(H)" } else { "(A)" }, if r.home { "home (+5%)" } else { "away (-5%)" }, r.fixture_multiplier) };
             note(ui, format!("Next: {:.0} · {opp} · start chance {:.0}% = {:.0} points", r.projected_pts_90, r.start_prob * 100.0, r.expected_pts), fg());
         } else if p.evidence != Evidence::Nothing {
             note(ui, "No fixture, so no points in the next matchday.", sub());

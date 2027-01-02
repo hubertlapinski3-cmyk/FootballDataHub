@@ -4,12 +4,12 @@
 
 use super::fantasy::tag;
 use super::*;
-use egui::{pos2, Align2, CornerRadius, Rect, StrokeKind};
+use egui::{pos2, Align2, CornerRadius, Rect, ScrollArea, StrokeKind};
 use matchhub::fantasy::{self as fx, Appeared, Evidence, Next, Panel, PlayerSeason, Pos, Src};
 use matchhub::fantasy_official as fo;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const MARKET_SORTS: [&str; 6] = ["Market value", "Total points", "Average", "Last 5 matches", "Our projection", "Projection / €M"];
+pub const MARKET_SORTS: [&str; 9] = ["Market value", "Total points", "Average", "Form, last 5 matchdays", "Last matchday", "Last season", "Ownership", "Our projection", "Projection / €M"];
 const ROW_H: f32 = 116.0;
 const BLOCK_W: f32 = 86.0;
 
@@ -64,6 +64,11 @@ fn grouped(v: i32) -> String {
         s.push(c);
     }
     format!("{}{s}", if v < 0 { "-" } else { "" })
+}
+
+/// Green for a kind next match, red for a hard one.
+fn ease_col(mult: f64) -> Color32 {
+    if mult >= 1.03 { RATING_HIGH } else if mult <= 0.97 { RATING_LOW } else { TEXT_SECONDARY }
 }
 
 fn star_mark(p: &egui::Painter, c: egui::Pos2, r: f32, col: Color32) {
@@ -173,7 +178,11 @@ impl App {
     pub(super) fn fantasy_line(&self) -> (Vec<u64>, Vec<u64>) {
         let k = &self.fantasy.keep;
         let set: Vec<u64> = k.xi.iter().copied().filter(|i| k.squad.contains(i)).collect();
-        let xi = if self.fantasy_legal(&set) { set } else { fx::optimize_xi(&self.fantasy_members()).map(|l| l.eleven.ids).unwrap_or_default() };
+        let xi = if self.fantasy_legal(&set) { set } else { fx::optimize_xi(&self.fantasy_members()).map(|l| l.eleven.ids).unwrap_or_else(|| {
+            // a squad that is not full yet: whoever is there, as far as a line can hold them
+            let mut room = [1, 5, 5, 3];
+            k.squad.iter().copied().filter(|i| self.fantasy_player(*i).is_some_and(|p| { let r = &mut room[p.pos.idx()]; *r -= 1; *r >= 0 })).take(11).collect()
+        }) };
         let bench = k.squad.iter().copied().filter(|i| !xi.contains(i) && self.fantasy_player(*i).is_some()).collect();
         (xi, bench)
     }
@@ -194,7 +203,7 @@ impl App {
             None => ("No official prices on this device. The Plan tab says how to add them.".to_string(), RATING_MID),
             Some(s) if self.fantasy_stale() => (format!("OUT OF DATE: the deadline has passed. Prices and points are from {}.", short_date(&s.captured.to_string())), RATING_MID),
             Some(s) if !self.fantasy.report.alarm.is_empty() => (format!("The clubs in the price list of {} are wrong. See Plan.", short_date(&s.captured.to_string())), RATING_LOW),
-            Some(s) => (format!("Official data of {}. Projections are our own model.", short_date(&s.captured.to_string())), TEXT_SECONDARY),
+            Some(s) => (format!("Official data of {}. Projections are our own model; the arrow beside one shows whether the next opponent helps or hurts.", short_date(&s.captured.to_string())), TEXT_SECONDARY),
         };
         ui.label(RichText::new(text).font(body(12.0)).color(col));
     }
@@ -292,8 +301,15 @@ impl App {
             fantasy_plan::out_tag(&q, pos2(nx, y));
         } else if nx + 62.0 < br.left() {
             if let Some(e) = p.proj_next {
-                let t = if nx + 96.0 < br.left() { format!("proj {e:.0}") } else { format!("{e:.0}") };
-                q.text(pos2(br.left() - 10.0, y), Align2::RIGHT_CENTER, t, semi(12.0), ACCENT);
+                let mult = self.fantasy.proj.get(id, 1).map(|x| x.fixture_multiplier).unwrap_or(1.0);
+                let t = if nx + 112.0 < br.left() { format!("proj {e:.0}") } else { format!("{e:.0}") };
+                // the arrow says what the next opponent does to it
+                let arrow = if mult >= 1.03 { crate::icon::CARET_UP } else if mult <= 0.97 { crate::icon::CARET_DOWN } else { "" };
+                let right = br.left() - if arrow.is_empty() { 10.0 } else { 24.0 };
+                if !arrow.is_empty() {
+                    crate::icon::paint(&q, pos2(br.left() - 15.0, y), arrow, 12.0, false, ease_col(mult));
+                }
+                q.text(pos2(right, y), Align2::RIGHT_CENTER, t, semi(12.0), ACCENT);
             }
         }
         let hit = act.clicked();
@@ -422,16 +438,22 @@ impl App {
         for i in 0..n {
             let c = Rect::from_min_size(pos2(r.left() + 4.0 + cw * i as f32, r.top() + 4.0), Vec2::new(cw, 46.0));
             let (top, low, on) = if let Some((md, pts)) = past.get(i) {
-                (md.to_string(), grouped(*pts), false)
+                let resp = ui.interact(c, ui.scope_id().with(("fpast", *md)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.fantasy.past == Some(*md), format!("Matchday {md}")));
+                if resp.clicked() {
+                    self.fantasy.past = Some(*md);
+                }
+                (md.to_string(), grouped(*pts), self.fantasy.past == Some(*md))
             } else {
                 let k = i - past.len() + 1;
                 let name = self.fantasy_matchday(k).map(|m| m.to_string()).unwrap_or_else(|| ["Next", "2nd", "3rd"][k - 1].into());
                 let resp = ui.interact(c, ui.scope_id().with(("fmd", k)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.fantasy.md == k, format!("Matchday {name}")));
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.fantasy.past.is_none() && self.fantasy.md == k, format!("Matchday {name}")));
                 if resp.clicked() {
                     self.fantasy.md = k;
+                    self.fantasy.past = None;
                 }
-                (name, format!("~{}", grouped(self.fantasy_points(xi, k as u8).round() as i32)), self.fantasy.md == k)
+                (name, format!("~{}", grouped(self.fantasy_points(xi, k as u8).round() as i32)), self.fantasy.past.is_none() && self.fantasy.md == k)
             };
             let p = ui.painter();
             if on {
@@ -442,7 +464,11 @@ impl App {
             p.text(pos2(c.center().x, c.top() + 32.0), Align2::CENTER_CENTER, low, body(11.5), if on { ON_PRIMARY } else { TEXT_SECONDARY });
         }
         if !past.is_empty() {
-            ui.label(RichText::new("Matchdays: official points of your team, then our projection (~)").font(body(11.5)).color(sub()));
+            let t = match self.fantasy.past {
+                Some(md) => format!("Matchday {md}: the pitch shows what each player of today's squad scored then. The figure above is the official total of your team of that day."),
+                None => "Matchdays: official points of your team, then our projection (~)".into(),
+            };
+            ui.label(RichText::new(t).font(body(11.5)).color(sub()));
         }
     }
 
@@ -540,7 +566,10 @@ impl App {
         let hv = hover(ui, &resp);
         let md = self.fantasy.md as u8;
         let star = self.fantasy.keep.stars.contains(&id);
-        let out = p.unavailable() || self.fantasy.keep.start.get(&id) == Some(&0);
+        let out = match self.fantasy.past {
+            Some(_) => false,
+            None => p.unavailable() || self.fantasy.keep.start.get(&id) == Some(&0),
+        };
         let q = ui.painter().clone();
         let fill = if out { mix(RATING_LOW, BG_BASE, 30) } else { mix(BG_LIFT, BG_BASE, (hv * 100.0) as u32) };
         let pending = self.fantasy.sub == Some(id);
@@ -554,16 +583,28 @@ impl App {
         if !p.club.is_empty() {
             self.crest_at(ui, &p.team, pos2(r.center().x - 2.0 * u, top), 17.0 * u);
         }
+        let day = self.fantasy.past.map(|md| p.official.as_ref().and_then(|o| o.days.iter().find(|d| d.matchday == md).copied()));
         let row = self.fantasy.proj.get(id, md).cloned();
-        let pts = row.as_ref().filter(|_| p.model.is_some()).map(|x| format!("{:.0}", x.expected_pts)).unwrap_or_else(|| "-".into());
+        let pts = match day {
+            Some(d) => d.map(|d| d.points.to_string()),
+            None => row.as_ref().filter(|_| p.model.is_some()).map(|x| format!("{:.0}", x.expected_pts)),
+        };
+        let pts = pts.unwrap_or_else(|| "-".into());
         q.text(pos2(r.right() - 12.0 * u, top), Align2::CENTER_CENTER, pts, fig(11.5 * u), if star { ACCENT } else { TEXT_PRIMARY });
         q.line_segment([pos2(r.left(), r.top() + 26.0 * u), pos2(r.right(), r.top() + 26.0 * u)], Stroke::new(1.0, BORDER_SUBTLE));
         let g = one_line(ui, &p.short, semi(11.0 * u), TEXT_PRIMARY, r.width() - 4.0);
         q.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 28.0 * u), g, TEXT_PRIMARY);
-        let when = row.map(|x| if x.estimated { format!("~{}", fo::code(&x.opponent_club).unwrap_or("?")) } else { kick_short(&x.date) }).or_else(|| self.fantasy.next.get(&p.club).and_then(|v| v.get(md as usize - 1)).filter(|n| !n.estimated).map(|n| kick_short(&n.date))).unwrap_or_else(|| "no match".into());
+        let when = match day {
+            Some(Some(d)) => format!("{} min", d.minutes),
+            Some(None) => "not listed".into(),
+            None => row.map(|x| if x.estimated { format!("~{}", fo::code(&x.opponent_club).unwrap_or("?")) } else { kick_short(&x.date) }).or_else(|| self.fantasy.next.get(&p.club).and_then(|v| v.get(md as usize - 1)).filter(|n| !n.estimated).map(|n| kick_short(&n.date))).unwrap_or_else(|| "no match".into()),
+        };
         q.text(pos2(r.center().x, r.top() + 47.5 * u), Align2::CENTER_CENTER, when, body(10.0 * u), TEXT_SECONDARY);
         let face = self.face_tex(id, &p.name);
         super::avatar_disc(&q, pos2(r.center().x, r.top() + 70.0 * u), 14.5 * u, &p.name, face.as_ref(), Stroke::NONE, TEXT_SECONDARY);
+        if let Some(a) = day.flatten().and_then(|d| d.status) {
+            last_mark(&q, pos2(r.center().x + 21.0 * u, r.top() + 64.0 * u), 6.0 * u, a);
+        }
         if resp.clicked() {
             self.fantasy.selected = Some(id);
         }
@@ -750,8 +791,11 @@ impl App {
                 0 => p.price_m.map(|v| v as f64),
                 1 => o.map(|o| o.overall as f64),
                 2 => o.and_then(|o| o.avg).map(|a| a as f64),
-                3 => o.filter(|o| !o.last5.is_empty()).map(|o| o.last5.iter().map(|a| match a { Appeared::Started => 2.0, Appeared::Sub => 1.0, Appeared::Out => 0.0 }).sum()),
-                4 => p.proj_next,
+                3 => o.filter(|o| !o.days.is_empty()).map(|o| o.days.iter().rev().take(5).map(|d| d.points as f64).sum()),
+                4 => o.and_then(|o| o.days.last()).map(|d| d.points as f64),
+                5 => o.and_then(|o| o.details).map(|d| d.last_season as f64),
+                6 => o.and_then(|o| o.details).map(|d| d.owned_pct as f64),
+                7 => p.proj_next,
                 _ => p.value_per_m,
             }
         };
@@ -1078,15 +1122,20 @@ impl App {
         let old = if self.fantasy_stale() { RATING_MID } else { TEXT_PRIMARY };
         let events = p.evidence == Evidence::Events && p.matches > 0;
         let t = |v: Option<String>| v.unwrap_or_else(|| "-".into());
-        let tiles: [(String, &str, Color32); 8] = [
+        let more = o.and_then(|o| o.details);
+        // the official minutes, else the ones of the match data
+        let minutes = more.map(|d| d.avg_minutes as f64).or(events.then(|| p.minutes / p.matches as f64));
+        let tiles: [(String, &str, Color32); 10] = [
             (t(o.map(|o| grouped(o.overall))), "Total points", old),
             (t(p.price_m.map(|v| format!("{v:.2}M"))), "Market value", old),
             (t(o.and_then(|o| o.avg).map(|a| a.to_string())), "Ø match", old),
             (String::new(), "Last 5 matches", old),
+            (t(minutes.map(|m| format!("{m:.0}'"))), "Ø minutes", if more.is_some() { old } else { TEXT_PRIMARY }),
+            (t(more.map(|d| format!("{}%", d.owned_pct))), "Ownership", old),
+            (t(more.map(|d| grouped(d.last_season))), "Last season", old),
+            (t(more.map(|d| d.starts.to_string())), "Starting eleven", old),
             (t(p.proj_next.map(|v| format!("{v:.0}"))), "Our projection, next match", ACCENT),
             (t(p.value_per_m.map(|v| format!("{v:.1}"))), "Projection per €M", TEXT_PRIMARY),
-            (t(events.then(|| format!("{:.0}'", p.minutes / p.matches as f64))), "Ø minutes", TEXT_PRIMARY),
-            (t(events.then(|| p.matches.to_string())), "Matches played", TEXT_PRIMARY),
         ];
         let marks = o.map(|o| o.last5.clone()).unwrap_or_default();
         let cw = (ui.available_width() - 8.0) / 2.0;
@@ -1131,12 +1180,15 @@ impl App {
                 q.text(pos2(x, y), Align2::CENTER_CENTER, fo::code(key).map(str::to_string).unwrap_or_else(|| name.chars().take(3).collect::<String>().to_uppercase()), semi(13.0), if own { TEXT_PRIMARY } else { TEXT_SECONDARY });
             }
             if let Some(x) = self.fantasy.proj.get(p.id, k as u8 + 1).filter(|_| p.model.is_some()) {
-                q.text(pos2(r.right() - 14.0, y), Align2::RIGHT_CENTER, format!("{:.0}", x.expected_pts), fig(18.0), ACCENT);
+                let pct = ((x.fixture_multiplier - 1.0) * 100.0).round() as i32;
+                q.text(pos2(r.right() - 14.0, y - 8.0), Align2::RIGHT_CENTER, format!("{:.0}", x.expected_pts), fig(18.0), ACCENT);
+                let t = if x.estimated { "no effect".into() } else { format!("{pct:+}%") };
+                q.text(pos2(r.right() - 14.0, y + 12.0), Align2::RIGHT_CENTER, t, semi(12.0), ease_col(x.fixture_multiplier));
             }
             ui.add_space(6.0);
         }
         if p.model.is_some() {
-            ui.label(RichText::new("Right: our projected points").font(body(12.0)).color(sub()));
+            ui.label(RichText::new("Right: our projected points, and what this opponent and the venue add or take away").font(body(12.0)).color(sub()));
         }
         ui.add_space(8.0);
         caps(ui, "Chance to start");
@@ -1150,10 +1202,21 @@ impl App {
     }
 
     fn fantasy_player_model(&mut self, ui: &mut Ui, p: &PlayerSeason) {
-        if p.evidence == Evidence::Events && !p.log.is_empty() {
+        let days = p.official.as_ref().map(|o| o.days.clone()).unwrap_or_default();
+        if !days.is_empty() {
             section_title(ui, "Matchday performance", lt());
-            self.fantasy_performance(ui, p);
-            ui.label(RichText::new("Points of each match he played, counted by us from match data. The official count can differ.").font(body(12.0)).color(sub()));
+            let v: Vec<(String, i32, Option<u32>, Option<Appeared>)> = days.iter().map(|d| (d.matchday.to_string(), d.points, Some(d.minutes), d.status)).collect();
+            self.fantasy_performance(ui, &v);
+            ui.label(RichText::new("Official points and minutes of every matchday. The mark below (started, substitute, out) is known from matchday 10 on.").font(body(12.0)).color(sub()));
+        } else if p.evidence == Evidence::Events && !p.log.is_empty() {
+            section_title(ui, "Matchday performance", lt());
+            let day = |d: &str| {
+                let d = short_date(d);
+                d.rsplit_once(' ').filter(|x| x.1.len() == 4).map(|x| x.0.to_string()).unwrap_or(d)
+            };
+            let v: Vec<(String, i32, Option<u32>, Option<Appeared>)> = p.log.iter().map(|(d, n)| (day(d), *n, None, None)).collect();
+            self.fantasy_performance(ui, &v);
+            ui.label(RichText::new("Points of each match played, counted by us from match data. The official count can differ.").font(body(12.0)).color(sub()));
         }
         section_title(ui, "How the projection is made", lt());
         card(lt()).show(ui, |ui| {
@@ -1191,27 +1254,35 @@ impl App {
         });
     }
 
-    /// One column for each match: the points in a circle on their height, the date below.
-    fn fantasy_performance(&mut self, ui: &mut Ui, p: &PlayerSeason) {
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), Sense::hover());
-        let q = ui.painter().clone();
-        q.rect_filled(r, CornerRadius::same(CARD_RADIUS), BG_SURFACE);
-        let fit = ((r.width() - 24.0) / 46.0).floor().max(1.0) as usize;
-        let v = &p.log[p.log.len().saturating_sub(fit)..];
-        let (lo, hi) = v.iter().fold((0, 1), |a, x| (a.0.min(x.1), a.1.max(x.1)));
-        let (top, low) = (r.top() + 30.0, r.bottom() - 48.0);
-        let cw = (r.width() - 24.0) / v.len() as f32;
-        let y_of = |x: i32| low - (low - top) * (x - lo) as f32 / (hi - lo) as f32;
-        for (i, (date, pts)) in v.iter().enumerate() {
-            let x = r.left() + 12.0 + cw * (i as f32 + 0.5);
-            q.line_segment([pos2(x, top - 10.0), pos2(x, low + 16.0)], Stroke::new(1.0, BORDER_SUBTLE));
-            let c = pos2(x, y_of(*pts));
-            let best = *pts == hi;
-            q.circle_filled(c, 17.0, if best { ACCENT } else { BG_CONTROL });
-            q.text(c, Align2::CENTER_CENTER, pts.to_string(), fig(13.0), if best { ON_PRIMARY } else { TEXT_PRIMARY });
-            let d = short_date(date);
-            let d = d.rsplit_once(' ').filter(|x| x.1.len() == 4).map(|x| x.0.to_string()).unwrap_or(d);
-            q.text(pos2(x, r.bottom() - 15.0), Align2::CENTER_CENTER, d, body(11.0), TEXT_SECONDARY);
-        }
+    /// One column for each match: its name, the points in a circle on their height, minutes and status below. What does not
+    /// fit scrolls sideways, the newest match in view first.
+    fn fantasy_performance(&mut self, ui: &mut Ui, v: &[(String, i32, Option<u32>, Option<Appeared>)]) {
+        let w = ui.available_width();
+        egui::Frame::new().fill(BG_SURFACE).corner_radius(CornerRadius::same(CARD_RADIUS)).inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
+            ui.set_width(w - 24.0);
+            ScrollArea::horizontal().id_salt("fantasy_perf").stick_to_right(true).auto_shrink([false, true]).show(ui, |ui| {
+                let cw = ((w - 24.0) / v.len() as f32).max(46.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(cw * v.len() as f32, 236.0), Sense::hover());
+                let q = ui.painter().clone();
+                let (lo, hi) = v.iter().fold((0, 1), |a, x| (a.0.min(x.1), a.1.max(x.1)));
+                let (top, low) = (r.top() + 56.0, r.bottom() - 74.0);
+                for (i, (name, pts, minutes, status)) in v.iter().enumerate() {
+                    let x = r.left() + cw * (i as f32 + 0.5);
+                    q.text(pos2(x, r.top() + 20.0), Align2::CENTER_CENTER, name, semi(13.0), TEXT_PRIMARY);
+                    q.line_segment([pos2(x, r.top() + 34.0), pos2(x, low + 20.0)], Stroke::new(1.0, BORDER_SUBTLE));
+                    let c = pos2(x, low - (low - top) * (pts - lo) as f32 / (hi - lo) as f32);
+                    let played = minutes.is_none_or(|m| m > 0);
+                    let best = *pts == hi && played;
+                    q.circle_filled(c, 18.0, if best { ACCENT } else { BG_CONTROL });
+                    q.text(c, Align2::CENTER_CENTER, pts.to_string(), fig(13.0), if best { ON_PRIMARY } else if played { TEXT_PRIMARY } else { TEXT_MUTED });
+                    if let Some(m) = minutes {
+                        q.text(pos2(x, low + 34.0), Align2::CENTER_CENTER, format!("{m}'"), body(12.0), TEXT_SECONDARY);
+                    }
+                    if let Some(a) = status {
+                        last_mark(&q, pos2(x, low + 54.0), 7.0, *a);
+                    }
+                }
+            });
+        });
     }
 }

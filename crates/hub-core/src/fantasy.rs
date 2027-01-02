@@ -552,6 +552,30 @@ pub struct Official {
     pub appearances: Option<u32>,
     /// the last five matches, oldest first
     pub last5: Vec<Appeared>,
+    pub details: Option<Details>,
+    /// the matchdays the official app lists, oldest first
+    pub days: Vec<Day>,
+}
+
+/// What the player's own page in the official app adds to the market list.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Details {
+    /// share of all managers who own the player, in percent
+    pub owned_pct: f32,
+    /// minutes per match played
+    pub avg_minutes: u32,
+    pub starts: u32,
+    pub last_season: i32,
+}
+
+/// One matchday of a player in the official app.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Day {
+    pub matchday: u32,
+    pub points: i32,
+    pub minutes: u32,
+    /// `None` where the app was not read for it
+    pub status: Option<Appeared>,
 }
 
 /// What stands behind a player's numbers.
@@ -658,6 +682,30 @@ pub fn strengths(matches: &[Match]) -> BTreeMap<String, Strength> {
         }
     }
     acc.into_iter().map(|(k, (n, f, a))| (k, Strength { matches: n, xg_90: f / n as f64, xga_90: a / n as f64 })).collect()
+}
+
+/// Strengths of clubs without match data, from the official points of their players: a club whose players collect more
+/// than the league mean is taken to create that much more and to concede that much less.
+pub fn fill_strengths(st: &mut BTreeMap<String, Strength>, players: &[PlayerSeason]) {
+    let mut sum: BTreeMap<&str, f64> = BTreeMap::new();
+    for p in players.iter().filter(|p| !p.club.is_empty()) {
+        if let Some(o) = &p.official {
+            *sum.entry(&p.club).or_default() += o.overall as f64;
+        }
+    }
+    let mean = sum.values().sum::<f64>() / sum.len().max(1) as f64;
+    if mean <= 0.0 {
+        return;
+    }
+    let known: Vec<Strength> = st.values().filter(|s| s.matches > 0).copied().collect();
+    let of = |f: fn(&Strength) -> f64| if known.is_empty() { 1.0 } else { known.iter().map(f).sum::<f64>() / known.len() as f64 };
+    let (xg, xga) = (of(|s| s.xg_90), of(|s| s.xga_90));
+    for (club, v) in sum {
+        if st.get(club).is_none_or(|s| s.matches == 0) {
+            let r = (v / mean).clamp(0.5, 2.0);
+            st.insert(club.to_string(), Strength { matches: 1, xg_90: xg * r, xga_90: xga / r });
+        }
+    }
 }
 
 /// An upcoming fixture of a club: its opponent and whether it is at home.
@@ -879,11 +927,13 @@ pub struct Keep {
     pub xi: Vec<u64>,
     /// capture date of the official team last put in, so it is put in once per snapshot
     pub team_of: String,
+    /// names of everybody above: when a player's id is gone (the match data was removed), the name finds the player again
+    pub names: BTreeMap<u64, String>,
 }
 
 impl Default for Keep {
     fn default() -> Self {
-        Keep { prices: BTreeMap::new(), start: BTreeMap::new(), shortlist: vec![], squad: vec![], stars: vec![], budget_m: default_budget(), extra_points: ExtraPoints::default(), xi: vec![], team_of: String::new() }
+        Keep { prices: BTreeMap::new(), start: BTreeMap::new(), shortlist: vec![], squad: vec![], stars: vec![], budget_m: default_budget(), extra_points: ExtraPoints::default(), xi: vec![], team_of: String::new(), names: BTreeMap::new() }
     }
 }
 
@@ -920,7 +970,7 @@ pub fn next_start(p: u8) -> u8 {
 }
 
 /// One player in one coming matchday. Every view reads these rows: `expected_pts = start_prob * projected_pts_90 *
-/// fixture_multiplier`, where the per-90 figure assumes a full match for a starter.
+/// fixture_multiplier` (the opponent's strength, 0.8 to 1.25, times the venue), where the per-90 figure assumes a full match for a starter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchdayProjection {
     pub player: u64,
@@ -968,6 +1018,9 @@ pub fn projected_pts_90(p: &PlayerSeason) -> f64 {
     p.floor_pts_90 + p.ceiling_pts_90 * form
 }
 
+/// What the venue adds at home and takes away: our own assumption, the same for every position.
+pub const HOME_EDGE: f64 = 0.05;
+
 /// The projection table of the next three matchdays for every player with a fixture. `start` holds the chosen start chances
 /// in percent (absent means 100).
 pub fn project(players: &[PlayerSeason], st: &BTreeMap<String, Strength>, next: &BTreeMap<String, Vec<Next>>, start: &BTreeMap<u64, u8>) -> Projections {
@@ -983,7 +1036,7 @@ pub fn project(players: &[PlayerSeason], st: &BTreeMap<String, Strength>, next: 
         };
         let sp = start.get(&p.id).copied().unwrap_or(100).min(100) as f64 / 100.0;
         for (i, n) in fixtures.iter().take(3).enumerate() {
-            let mult = ease(p.pos, std::slice::from_ref(n), st).map(|e| e.clamp(0.8, 1.25)).unwrap_or(1.0);
+            let mult = ease(p.pos, std::slice::from_ref(n), st).map(|e| e.clamp(0.8, 1.25) * if n.home { 1.0 + HOME_EDGE } else { 1.0 - HOME_EDGE }).unwrap_or(1.0);
             out.index.insert((p.id, i as u8 + 1), out.rows.len());
             out.rows.push(MatchdayProjection { player: p.id, md: i as u8 + 1, opponent_club: n.opponent_club.clone(), opponent: n.opponent.clone(), home: n.home, date: n.date.clone(), estimated: n.estimated, start_prob: sp, projected_pts_90: base, fixture_multiplier: mult, expected_pts: sp * base * mult });
         }

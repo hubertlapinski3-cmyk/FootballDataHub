@@ -489,7 +489,12 @@ fn a_better_fixture_lifts_the_projection_for_an_attacker() {
     let ps = vec![nplayer(1, Pos::FOR, "a", 30.0, 30.0)];
     let t = project(&ps, &st, &next, &BTreeMap::new());
     assert!(t.expected(1, 1) > t.expected(1, 3) && t.expected(1, 3) > t.expected(1, 2));
-    assert!(t.get(1, 1).unwrap().fixture_multiplier <= 1.25 && t.get(1, 2).unwrap().fixture_multiplier >= 0.8);
+    let m = |md| t.get(1, md).unwrap().fixture_multiplier;
+    assert!(m(1) <= 1.25 * (1.0 + HOME_EDGE) && m(2) >= 0.8 * (1.0 - HOME_EDGE));
+    // the same opponent away is worth less than at home
+    next.insert("a".to_string(), vec![next_of("avg", "2026-12-05", true), next_of("avg", "2026-12-12", false)]);
+    let t = project(&ps, &st, &next, &BTreeMap::new());
+    assert!((t.expected(1, 1) / t.expected(1, 2) - (1.0 + HOME_EDGE) / (1.0 - HOME_EDGE)).abs() < 1e-9);
 }
 
 fn pool(n_clubs: usize) -> (Vec<PlayerSeason>, Vec<Candidate>) {

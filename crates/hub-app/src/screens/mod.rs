@@ -24,6 +24,7 @@ pub use player_stats::PlayerStatsUi;
 mod upcoming;
 pub use bvb::BvbData;
 pub use fantasy::FantasyUi;
+pub use fantasy_views::MARKET_SORTS;
 pub use upcoming::{kickoff_text, kickoff_text_in};
 pub use scout::SCOUT_KEY;
 mod stats_board;

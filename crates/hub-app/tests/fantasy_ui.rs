@@ -39,7 +39,15 @@ fn every_fantasy_page_draws_at_phone_and_desktop_width() {
             app.fantasy.tab = tab;
             run(&mut app, &ctx, w, 2);
         }
+        app.fantasy.tab = 0;
+        app.fantasy.past = Some(14);
+        run(&mut app, &ctx, w, 2);
+        app.fantasy.past = None;
         app.fantasy.tab = 1;
+        for sort in 0..hub_app::screens::MARKET_SORTS.len() {
+            app.fantasy.market.sort = sort;
+            run(&mut app, &ctx, w, 1);
+        }
         app.fantasy.market.open = true;
         run(&mut app, &ctx, w, 2);
         for name in ["Karius", "Kane"] {
@@ -103,4 +111,15 @@ fn a_change_of_places_keeps_the_formation_legal_and_each_line_has_one_star() {
     let stars = &app.fantasy.keep.stars;
     let pos: Vec<Pos> = stars.iter().map(|s| app.fantasy.rated.iter().find(|p| p.id == *s).unwrap().pos).collect();
     assert!(stars.len() == 3 && stars.contains(&id(&app, "Banzuzi")) && !stars.contains(&id(&app, "Maza")), "{pos:?}");
+}
+
+#[test]
+fn a_squad_that_is_not_full_still_stands_on_the_pitch() {
+    let (mut app, ctx) = app("partial");
+    app.fantasy.keep.squad.truncate(5);
+    for w in [320.0, 1400.0] {
+        run(&mut app, &ctx, w, 2);
+    }
+    app.fantasy.keep.squad.clear();
+    run(&mut app, &ctx, 412.0, 2);
 }

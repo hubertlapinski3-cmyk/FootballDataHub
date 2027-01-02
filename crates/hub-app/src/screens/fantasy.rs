@@ -53,6 +53,8 @@ pub struct FantasyUi {
     pub tab: usize,
     /// the matchday whose projection the pitch shows: 1 is the next one
     pub md: usize,
+    /// a past matchday in place of `md`: the pitch then shows what today's squad scored on it
+    pub past: Option<u32>,
     /// the squad with transfers that are not confirmed yet
     pub draft: Option<Vec<u64>>,
     /// transfers are unlimited until the deadline
@@ -85,7 +87,7 @@ pub struct FantasyUi {
 
 impl Default for FantasyUi {
     fn default() -> Self {
-        FantasyUi { pos: 0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), started: false, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, md: 1, draft: None, wildcard: false, sub: None, market: Default::default(), note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
+        FantasyUi { pos: 0, club: None, min_minutes: 450.0, sort: 0, desc: true, selected: None, keep: Keep::default(), keep_loaded: false, load: Default::default(), started: false, rated: vec![], stamp: (u32::MAX, String::new(), -1, String::new()), snap_stamp: String::new(), strengths: Default::default(), next: Default::default(), proj: Default::default(), predictions: Default::default(), pred_loaded: false, cards: vec![], tab: 0, md: 1, past: None, draft: None, wildcard: false, sub: None, market: Default::default(), note: None, sheet: None, team_sheet: None, sheet_loaded: false, sheet_errors: vec![], report: Default::default(), team: None, cal: Default::default(), fixture_source: String::new(), plan: Default::default(), plan_wait: false, clock: None, show_sources: false, shown: 60, table_of: Default::default(), tables: 0 }
     }
 }
 
@@ -249,7 +251,7 @@ impl App {
         let stamp = (version, format!("{}|{day}", self.data.feeds.as_ref().map(|f| f.pulled_at.clone()).unwrap_or_default()), self.fantasy.min_minutes as i32, format!("{:?}", self.fantasy.keep.extra_points));
         // while the matches are still being read the official rows would only flash by as "no match data"
         if stamp != self.fantasy.stamp && !reading {
-            let (mut ps, st, played) = {
+            let (mut ps, mut st, played) = {
                 let l = self.fantasy.load.lock().unwrap();
                 (l.players.clone(), l.strengths.clone(), l.played.clone())
             };
@@ -297,6 +299,7 @@ impl App {
                     n.opponent = c.1.clone();
                 }
             }
+            fx::fill_strengths(&mut st, &ps);
             fx::rate(&mut ps, &st, &next, self.fantasy.min_minutes as f64);
             self.fantasy.rated = ps;
             self.fantasy.next = next;

@@ -268,6 +268,9 @@ fn fantasy_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.app.fantasy_sub(bench);
     h.shot(&o("41c_fantasy_substitute.png"), 0.0);
     h.app.fantasy_sub(bench);
+    h.app.fantasy.past = Some(13);
+    h.shot(&o("41d_fantasy_past.png"), 0.0);
+    h.app.fantasy.past = None;
     h.app.fantasy.tab = 1;
     h.shot(&o("42_fantasy_transfers.png"), 0.0);
     h.app.fantasy.market.open = true;
