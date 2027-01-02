@@ -219,10 +219,13 @@ impl App {
         }
         let packet = self.hub_packet_path(&e.s.id);
         let slot = HubSlot::default();
+        // the same match built again keeps the page that is open
+        if self.hub_data.as_ref().is_none_or(|d| d.0 != e.dir) {
+            self.hub_tab = HubTab::Overview;
+        }
         self.hub_data = Some((e.dir.clone(), e.s.built_at.clone(), slot.clone()));
         self.goal_play = Default::default();
         self.stats.reset();
-        self.hub_tab = HubTab::Overview;
         let store = self.root.join("cache").join("team_match.jsonl");
         let ctx = ctx.clone();
         std::thread::spawn(move || {

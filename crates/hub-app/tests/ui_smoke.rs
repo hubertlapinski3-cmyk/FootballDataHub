@@ -51,6 +51,13 @@ fn built_match_screens_and_back_navigation() {
         app.stack = vec![Screen::Home, s];
         run(&mut app, &ctx, 3);
     }
+    // a match that is built again while it is open stays on its page
+    app.stack = vec![Screen::Home, Screen::Hub(0)];
+    run(&mut app, &ctx, 2);
+    app.hub_tab = hub_app::screens::HubTab::Boards;
+    std::sync::Arc::make_mut(&mut app.lib.entries[0]).s.built_at.push('0');
+    run(&mut app, &ctx, 2);
+    assert!(app.hub_tab == hub_app::screens::HubTab::Boards);
     // Android back button pops the stack
     app.stack = vec![Screen::Home, Screen::Hub(0)];
     let input = egui::RawInput {
