@@ -78,7 +78,7 @@ impl App {
                     while size > 12.0 && est(size) > title_w {
                         size -= 1.0;
                     }
-                    ui.add(egui::Label::new(RichText::new(&meta.title).font(head(size)).color(TEXT_PRIMARY)).truncate());
+                    ui.label(one_line(ui, &meta.title, head(size), TEXT_PRIMARY, ui.available_width()));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if show_fill && ui.add(egui::Button::new(RichText::new(if self.viewer.zoom > 1.01 { "Fit" } else { "Fill" }).font(semi(13.0)).color(accent())).fill(Color32::TRANSPARENT).min_size(Vec2::splat(48.0))).clicked() {
@@ -109,7 +109,7 @@ impl App {
                     }
                 });
             });
-            if scope_variants(&e, board).len() > 1 { ScrollArea::horizontal().id_salt("scopes").show(ui, |ui| {
+            if scope_variants(&e, board).len() > 1 { sideways(ui, "scopes").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let vars = scope_variants(&e, board);
                     let has_full = vars.iter().any(|v| v.0 == "Full match");
@@ -592,7 +592,7 @@ mod export_tests {
 
 /// "metric_version" -> "Metric version"
 fn sentence(k: &str) -> String {
-    let t = k.replace('_', " ");
+    let t = k.replace('_', " ").replace("psxg", "xGOT").replace("vaep", "VAEP");
     let mut c = t.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }

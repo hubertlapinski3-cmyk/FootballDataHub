@@ -689,30 +689,6 @@ fn card_text_h() -> f32 {
     (14.0 + 12.0) * text_scale_pct() as f32 / 100.0 * 1.35 + 28.0
 }
 
-/// A galley that is never wider than `max_w`: the text is cut with an ellipsis instead of wrapping.
-fn one_line(ui: &Ui, text: &str, font: egui::FontId, col: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
-    let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
-    if whole.size().x <= max_w {
-        return whole;
-    }
-    // enlarged text gives up some of its extra size before it loses letters
-    let mut font = font;
-    font.size *= (max_w / whole.size().x * 0.99).max(100.0 / text_scale_pct() as f32);
-    let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
-    if whole.size().x <= max_w {
-        return whole;
-    }
-    let chars: Vec<char> = text.chars().collect();
-    for n in (1..chars.len()).rev() {
-        let cut: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
-        let g = ui.painter().layout_no_wrap(cut, font.clone(), col);
-        if g.size().x <= max_w {
-            return g;
-        }
-    }
-    ui.painter().layout_no_wrap("…".to_string(), font, col)
-}
-
 /// What the progress card says: fetching, parsing, ..., saved.
 pub fn step_text(step: &str, detail: &str) -> String {
     let d = detail.to_lowercase();
@@ -849,7 +825,7 @@ pub fn shield(ui: &mut Ui, name: &str, size: f32) {
     ui.painter().circle_filled(rect.center(), size / 2.0, SILVER);
     ui.painter().add(egui::Shape::convex_polygon(pts, BG_CONTROL, Stroke::new(1.2, ON_SILVER)));
     let ini: String = name.split_whitespace().filter(|w| w.chars().count() > 2).take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    ui.painter().text(egui::pos2(c, rect.top() + size * 0.46), egui::Align2::CENTER_CENTER, ini, semi(size * 0.30), TEXT_PRIMARY);
+    ui.painter().text(egui::pos2(c, rect.top() + size * 0.46), egui::Align2::CENTER_CENTER, ini, semi(size * 0.30 * 100.0 / text_scale_pct() as f32), TEXT_PRIMARY);
 }
 
 /// An 8px solid dot in a series colour: the only place a side's colour appears next to its name.

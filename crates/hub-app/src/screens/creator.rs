@@ -1023,7 +1023,7 @@ impl App {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.add(egui::DragValue::new(&mut a.number).range(1..=99).speed(0.1));
-                        ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(ui.available_width() - 4.0).font(semi(15.0)).hint_text("Name").char_limit(40));
+                        ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(ui.available_width() - 4.0).font(semi(15.0)).align(egui::Align2::LEFT_CENTER).hint_text("Name").char_limit(40));
                     });
                     ui.label(RichText::new("Character").font(body(12.0)).color(TEXT_SECONDARY));
                     let plain = if a.look.is_some() { "Own look" } else { "Standard look" };
@@ -1107,7 +1107,7 @@ impl App {
             card(true).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(if side == 0 { "Attacks to the right" } else { "Attacks to the left" }).font(body(12.0)).color(TEXT_SECONDARY));
-                ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(ui.available_width() - 4.0).font(semi(15.0)).hint_text("Team name").char_limit(30));
+                ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(ui.available_width() - 4.0).font(semi(15.0)).align(egui::Align2::LEFT_CENTER).hint_text("Team name").char_limit(30));
                 let cols = ((ui.available_width() + 6.0) / 38.0).floor().max(4.0) as usize;
                 for part in mc::KITS.chunks(cols) {
                     ui.horizontal(|ui| {

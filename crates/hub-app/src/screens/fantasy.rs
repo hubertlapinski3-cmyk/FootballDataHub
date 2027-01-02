@@ -331,7 +331,7 @@ impl App {
                 _ => "no schedule here, so the order is a guess (~) and does not move a projection".into(),
             };
             let mut next = fx::merge_next(pulled, fx::merge_next(dfl, fx::fallback_next(&played, &clubs)));
-            // one spelling per club: the one the match data uses
+            // one spelling per club: the one of the official list
             for n in next.values_mut().flatten() {
                 if let Some(c) = clubs.iter().find(|c| c.0 == n.opponent_club) {
                     n.opponent = c.1.clone();
@@ -403,7 +403,7 @@ impl App {
         let budget = input.budget;
         match fx::solve_squad(&input.cands, budget) {
             Some(sol) => {
-                self.fantasy.note = Some(format!("Optimal squad: {}-{}-{}, {:.0} projected points with the Stars, {:.1}M of {:.1}M", sol.formation.0, sol.formation.1, sol.formation.2, sol.total, sol.cost, budget));
+                self.fantasy.note = Some(format!("Optimal squad: {}-{}-{}, {} projected points with the Stars, {:.1}M of {:.1}M", sol.formation.0, sol.formation.1, sol.formation.2, super::fantasy_views::grouped(self.fantasy_points(&sol.xi, &sol.stars, 1)), sol.cost, budget));
                 self.fantasy.keep.squad = sol.squad;
                 self.fantasy.keep.xi = sol.xi;
                 self.fantasy.keep.stars = sol.stars.to_vec();
@@ -420,7 +420,7 @@ impl App {
             Some(l) => {
                 self.fantasy.keep.stars = l.stars.to_vec();
                 self.fantasy.keep.xi = l.eleven.ids.clone();
-                self.fantasy.note = Some(format!("Best eleven {}-{}-{}: {} projected points with the Stars", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, super::fantasy_views::grouped(l.total.round() as i32)));
+                self.fantasy.note = Some(format!("Best eleven {}-{}-{}: {} projected points with the Stars", l.eleven.formation.0, l.eleven.formation.1, l.eleven.formation.2, super::fantasy_views::grouped(self.fantasy_points(&l.eleven.ids, &l.stars, 1))));
                 self.fantasy_save();
             }
             None => self.fantasy.note = Some("The squad has no legal eleven yet".into()),
@@ -571,7 +571,7 @@ impl App {
         };
         if compact {
             // a phone: no wrapped row of widgets (egui cannot measure it and the screen would widen); one row each
-            ScrollArea::horizontal().id_salt("fantasy_pos").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            sideways(ui, "fantasy_pos").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.horizontal(|ui| chips(self, ui));
             });
             let half = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(90.0);
@@ -773,7 +773,7 @@ impl App {
                 pt.line_segment([r.right_top(), r.right_bottom()], Stroke::new(1.0, BORDER_SUBTLE));
             }
         }
-        ScrollArea::horizontal().id_salt("fantasy_x").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show(&mut rui, |ui| {
+        sideways(&rui, "fantasy_x").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show(&mut rui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let (hr, _) = ui.allocate_exact_size(Vec2::new(total, head_h), Sense::hover());
             let mut x = hr.left();
@@ -1005,7 +1005,7 @@ impl App {
             [("Player", (width - 3.0 * num - sum_w).max(160.0)), ("Next", num), ("Second", num), ("Third", num), ("Sum", sum_w)]
         };
         let total: f32 = cols.iter().map(|c| c.1).sum();
-        ScrollArea::horizontal().id_salt("fantasy_plan_x").auto_shrink([false, true]).show(ui, |ui| {
+        sideways(ui, "fantasy_plan_x").auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let (hr, _) = ui.allocate_exact_size(Vec2::new(total, 32.0), Sense::hover());
             let mut x = hr.left();
@@ -1042,7 +1042,8 @@ impl App {
                             let code = tag(&Next { opponent_club: pr.opponent_club.clone(), opponent: pr.opponent.clone(), home: pr.home, date: pr.date.clone(), estimated: pr.estimated });
                             let code = if pr.opponent_club.is_empty() { "?".into() } else { format!("{}{code}", if pr.estimated { "~" } else { "" }) };
                             if compact {
-                                pt.text(egui::pos2(x + cw - 6.0, r.center().y - 9.0 * tk), egui::Align2::RIGHT_CENTER, code, body(10.0), TEXT_SECONDARY);
+                                let g = one_line(ui, &code, body(10.0), TEXT_SECONDARY, cw - 10.0);
+                                pt.galley(egui::pos2(x + cw - 6.0 - g.size().x, r.center().y - 9.0 * tk - g.size().y / 2.0), g, TEXT_SECONDARY);
                                 pt.text(egui::pos2(x + cw - 6.0, r.center().y + 8.0 * tk), egui::Align2::RIGHT_CENTER, format!("{:.0}", pr.expected_pts), fig(13.0), TEXT_PRIMARY);
                             } else {
                                 let mut cr = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(egui::pos2(x + 6.0, r.center().y - 8.0), Vec2::splat(16.0))));
@@ -1095,15 +1096,16 @@ impl App {
             let (hits, picks): (usize, usize) = self.fantasy.cards.iter().fold((0, 0), |a, c| (a.0 + c.star_hits, a.1 + c.star_picks));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{mae:.1}")).font(fig(26.0)).color(fg()));
-                ui.add(egui::Label::new(RichText::new(format!("MAE · Stars {hits}/{picks} · {}", many(self.fantasy.cards.len(), "matchday"))).font(body(12.0)).color(sub())).truncate());
+                ui.label(RichText::new("points off on average").font(body(12.0)).color(sub()));
             });
+            ui.label(RichText::new(format!("Stars right {hits}/{picks} · {}", many(self.fantasy.cards.len(), "matchday"))).font(body(12.0)).color(sub()));
             for c in self.fantasy.cards.iter().take(3) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("Matchday {}", c.key)).font(semi(12.0)).color(fg()));
-                ui.label(RichText::new(format!("MAE {:.1} · r {} · Stars {}/{} · best XI predicted {:.0}, actual {:.0}", c.mae, c.pearson.map(|r| format!("{r:.2}")).unwrap_or_else(|| "-".into()), c.star_hits, c.star_picks, c.xi_predicted, c.xi_actual)).font(body(12.0)).color(sub()));
+                ui.label(RichText::new(c.key.split_once("-W").map_or_else(|| c.key.clone(), |(y, w)| format!("Week {w}, {y}"))).font(semi(12.0)).color(fg()));
+                ui.label(RichText::new(format!("{:.1} off on average · correlation {} · Stars {}/{} · best XI predicted {}, actual {}", c.mae, c.pearson.map(|r| format!("{r:.2}")).unwrap_or_else(|| "-".into()), c.star_hits, c.star_picks, super::fantasy_views::grouped(c.xi_predicted.round() as i32), super::fantasy_views::grouped(c.xi_actual.round() as i32))).font(body(12.0)).color(sub()));
                 let list = |v: &[(u64, f64)]| v.iter().map(|(id, d)| format!("{} {d:.0}", name(*id))).collect::<Vec<_>>().join(", ");
-                ui.add(egui::Label::new(RichText::new(format!("Over: {}", list(&c.over))).font(body(12.0)).color(sub())).truncate());
-                ui.add(egui::Label::new(RichText::new(format!("Under: {}", list(&c.under))).font(body(12.0)).color(sub())).truncate());
+                ui.label(RichText::new(format!("Over: {}", list(&c.over))).font(body(12.0)).color(sub()));
+                ui.label(RichText::new(format!("Under: {}", list(&c.under))).font(body(12.0)).color(sub()));
             }
         });
     }

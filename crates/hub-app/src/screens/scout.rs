@@ -694,7 +694,7 @@ impl App {
         {
             let ui = &mut rui;
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            ScrollArea::horizontal().id_salt("scout_table").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            sideways(ui, "scout_table").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(right_w);
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -799,7 +799,7 @@ impl App {
             ui.allocate_ui_with_layout(Vec2::new(if tight { 200.0 } else { 300.0 }, 48.0), Layout::top_down(egui::Align::Min), |ui| {
                 Self::search_box(ui, &mut self.data.s_query, "Player or club", true);
             });
-            ScrollArea::horizontal().id_salt("scout_role_row").auto_shrink([true, true]).show(ui, |ui| {
+            sideways(ui, "scout_role_row").auto_shrink([true, true]).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (i, l) in role_labels.iter().enumerate() {
                         if chip(ui, l, self.data.s_role == i, true) {

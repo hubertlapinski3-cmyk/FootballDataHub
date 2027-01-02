@@ -343,7 +343,7 @@ impl App {
         let mut sort_to = None;
         let (sort, desc) = (self.data.p_ui.sort, self.data.p_ui.desc);
         let mut rui = ui.new_child(egui::UiBuilder::new().max_rect(right));
-        ScrollArea::horizontal().id_salt("ps_x").content_margin(Margin::ZERO).auto_shrink([false, false]).show(&mut rui, |ui| {
+        sideways(&rui, "ps_x").content_margin(Margin::ZERO).auto_shrink([false, false]).show(&mut rui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let (r, resp) = ui.allocate_exact_size(Vec2::new(stats_w, total_h), Sense::click());
             let pa = ui.painter().clone();

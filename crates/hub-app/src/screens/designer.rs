@@ -355,7 +355,7 @@ impl App {
         let d = &mut self.designer;
         let mut open = None;
         let mut add = false;
-        ScrollArea::horizontal().id_salt("characters").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        sideways(ui, "characters").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 for (i, c) in d.all.iter().enumerate() {
@@ -483,7 +483,7 @@ impl App {
             }
         });
         ui.add_space(8.0);
-        ScrollArea::horizontal().id_salt("moods").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        sideways(ui, "moods").auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (i, (label, _)) in MOODS.iter().enumerate() {
                     if chip(ui, label, d.mood == i, true) {

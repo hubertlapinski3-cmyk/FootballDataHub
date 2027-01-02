@@ -107,7 +107,7 @@ impl App {
                     }
                     let title_w = ((ui.available_width() - 420.0) / 2.0 - 20.0).max(120.0);
                     seg(ui, title_w, 48.0, Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&top).font(semi(15.0)).color(TEXT_SECONDARY)).truncate());
+                        ui.label(one_line(ui, &top, semi(15.0), TEXT_SECONDARY, ui.available_width()));
                     });
                     seg(ui, 380.0, 48.0, Layout::left_to_right(Align::Center), |ui| next = tab_row(ui, &labels, cur));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.hub_ways(ui, m));
@@ -903,7 +903,7 @@ fn hub_top_bar(ui: &mut Ui, title: &str) -> bool {
         ui.set_min_height(56.0);
         back = back_button(ui, TEXT_PRIMARY).clicked();
         ui.add_space(4.0);
-        ui.add(egui::Label::new(RichText::new(title).font(semi(15.0)).color(TEXT_SECONDARY)).truncate());
+        ui.label(one_line(ui, title, semi(15.0), TEXT_SECONDARY, ui.available_width()));
     });
     back
 }
@@ -957,7 +957,7 @@ fn legend(ui: &mut Ui, s: &library::Summary, figure: impl Fn(usize) -> String) {
         for (side, col) in [(0usize, side_col(0)), (1, side_col(1))] {
             seg(ui, w, 20.0, Layout::left_to_right(Align::Center), |ui| {
                 dot8(ui, col);
-                ui.add(egui::Label::new(RichText::new(format!("{} · {}", if side == 0 { &s.home_short } else { &s.away_short }, figure(side))).font(body(12.0)).color(TEXT_SECONDARY)).truncate());
+                ui.label(one_line(ui, &format!("{} · {}", if side == 0 { &s.home_short } else { &s.away_short }, figure(side)), body(12.0), TEXT_SECONDARY, ui.available_width()));
             });
         }
     });

@@ -201,7 +201,7 @@ impl App {
                     self.club_crest_in(ui, &d.team, Some("Germany"), if narrow { 56.0 } else { 72.0 });
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.add(egui::Label::new(RichText::new("Borussia Dortmund").font(head(if narrow { 27.0 } else { 34.0 })).color(TEXT_PRIMARY)).truncate());
+                        ui.label(one_line(ui, "Borussia Dortmund", head(if narrow { 27.0 } else { 34.0 }), TEXT_PRIMARY, ui.available_width()));
                         if let Some(r) = &d.row {
                             ui.label(RichText::new(format!("{}{} in the Bundesliga · {} pts · {} played", d.place, ordinal(d.place), r.pts, r.mp)).font(body(13.0)).color(TEXT_SECONDARY));
                         } else {

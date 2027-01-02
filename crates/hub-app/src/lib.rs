@@ -342,6 +342,9 @@ impl App {
             o.zoom_with_keyboard = false;
             // a notch of the wheel moves a good part of a card; egui's default needs a dozen for one screen
             o.input_options.line_scroll_speed = 90.0;
+            // a press stays a tap however long the finger rests or a slow frame lasts, and may roll as far as Android allows
+            o.input_options.max_click_duration = f64::INFINITY;
+            o.input_options.max_click_dist = 8.0;
         });
         let _ = std::fs::create_dir_all(&root);
         let mut prefs: Prefs = std::fs::read_to_string(root.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
@@ -1011,6 +1014,14 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         self.apply_ui_scale(ui.ctx());
         self.frame(ui);
+    }
+
+    /// egui lets a finger scroll only once it has seen a touch, so the first swipe after every start went nowhere: a phone
+    /// says at once that it has a touch screen.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if phone() && !ctx.input(|i| i.has_touch_screen()) {
+            input.events.push(egui::Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(0), phase: egui::TouchPhase::Cancel, pos: egui::Pos2::ZERO, force: None });
+        }
     }
 }
 

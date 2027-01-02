@@ -14,8 +14,6 @@ pub struct Plan {
     pub key: String,
     pub sol: Option<Solution>,
     pub moves: Vec<Move>,
-    /// the best eleven with Stars of the squad as it stands
-    pub before: f64,
 }
 
 #[derive(Default)]
@@ -36,8 +34,6 @@ pub struct PlanInput {
 pub fn work(i: PlanInput) -> Plan {
     let points = |id: u64| i.proj.expected(id, 1);
     let sol = fx::solve_squad(&i.cands, i.budget);
-    let members: Vec<fx::Member> = i.squad.iter().map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: points(p.id) }).collect();
-    let before = fx::optimize_xi(&members).map(|l| l.total).unwrap_or(0.0);
     let moves = match &sol {
         Some(s) if i.squad.len() == fx::SQUAD_SIZE => {
             let target: Vec<PoolPlayer> = s.squad.iter().filter_map(|id| i.cands.iter().find(|c| c.id == *id)).map(|c| PoolPlayer { id: c.id, pos: c.pos, club: c.club.clone(), price: c.price }).collect();
@@ -45,7 +41,7 @@ pub fn work(i: PlanInput) -> Plan {
         }
         _ => vec![],
     };
-    Plan { key: i.key, sol, moves, before }
+    Plan { key: i.key, sol, moves }
 }
 
 pub fn start(slot: &Arc<Mutex<PlanSlot>>, input: PlanInput, wait: bool, ctx: &egui::Context) {
@@ -273,11 +269,12 @@ impl App {
                 note(ui, format!("The plan needs a full squad: you have {} of {}.", self.fantasy.keep.squad.len(), fx::SQUAD_SIZE), RATING_MID);
                 return;
             }
+            let (now, after) = (self.fantasy_best(&self.fantasy.keep.squad).unwrap_or(0), self.fantasy_points(&sol.xi, &sol.stars, 1));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
-                figure(ui, "Now", &fantasy_views::grouped(plan.before.round() as i32));
-                figure(ui, "After", &fantasy_views::grouped(sol.total.round() as i32));
-                figure(ui, "Gain", &format!("{:+.0}", sol.total - plan.before));
+                figure(ui, "Now", &fantasy_views::grouped(now));
+                figure(ui, "After", &fantasy_views::grouped(after));
+                figure(ui, "Gain", &signed((after - now) as i64));
             });
             let left = cents(budget + self.fantasy_cent() - sol.cost).max(0.0);
             note(ui, format!("Projected points of the best eleven, three Stars at 1.5x included. The best 15 costs at most {:.2}M, at least {left:.2}M stays in the bank.", budget - left), sub());
@@ -336,7 +333,7 @@ impl App {
     pub(super) fn fantasy_model_card(&mut self, ui: &mut Ui, p: &PlayerSeason) {
         if let Some(o) = &p.official {
             let avg = o.avg.map(|a| a.to_string()).unwrap_or_else(|| "not readable".into());
-            note(ui, format!("Official: {:.2}M · {} points · {avg} per match{}", o.price_m, o.overall, if o.appearances.is_none() { " · these two contradict each other" } else { "" }), if self.fantasy_stale() { RATING_MID } else { fg() });
+            note(ui, format!("Official: {:.2}M · {} points · {avg} per match{}", o.price_m, fantasy_views::grouped(o.overall as i32), if o.appearances.is_none() { " · these two contradict each other" } else { "" }), if self.fantasy_stale() { RATING_MID } else { fg() });
             if o.unavailable {
                 note(ui, "Marked unavailable in the official app, so projected at 0 until you set a start chance.", RATING_LOW);
             }
@@ -353,7 +350,7 @@ impl App {
             note(ui, format!("Fallback: no match data. The official average, {:.0}% his own and the rest the mean of all {}, gives {:.0} per match.", m.own * 100.0, p.pos.label(), m.per_match), RATING_MID);
         } else {
             for (name, v) in PARTS.iter().zip(m.parts) {
-                split(ui, name, body(12.0), &format!("{v:+.0}"), semi(12.0), if v < 0.0 { RATING_LOW } else { TEXT_PRIMARY });
+                split(ui, name, body(12.0), &signed(v.round() as i64), semi(12.0), if v < 0.0 { RATING_LOW } else { TEXT_PRIMARY });
             }
             split(ui, "Per match", semi(13.0), &format!("{:.0}", m.per_match), fig(15.0), TEXT_PRIMARY);
             note(ui, format!("{:.0}% his own rate, the rest the mean of all {} (small samples count less). Attack x {:.2} for recent form, {:.0} minutes a match, x {:.2} to the official scale of his position.", m.own * 100.0, p.pos.label(), m.form, m.minutes, m.factor), sub());

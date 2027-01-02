@@ -645,6 +645,29 @@ pub fn chip(ui: &mut Ui, label: &str, active: bool, dark: bool) -> bool {
     ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// An area that scrolls sideways in a page that scrolls up and down. egui gives a whole drag to the inner area; a finger
+/// that sets off up or down means the page, so its drag is handed to the scroll area around this one.
+pub fn sideways(ui: &Ui, salt: impl egui::AsIdSalt) -> egui::ScrollArea {
+    let (ctx, salt) = (ui.ctx(), egui::IdSalt::new(salt));
+    let me = ui.make_persistent_id(egui::IdSalt::new(salt)).with("area");
+    let drag = ctx.input(|i| (i.pointer.is_decidedly_dragging(), i.pointer.press_start_time(), i.pointer.press_origin(), i.pointer.total_drag_delta()));
+    if let (true, Some(since), Some(from), Some(d)) = drag {
+        // the direction counts once, at the start
+        let settled = ctx.data_mut(|m| std::mem::replace(m.get_temp_mut_or(me, 0.0), since) == since);
+        if !settled && d.y.abs() > d.x.abs() && ctx.is_being_dragged(me) {
+            let page = ctx.viewport(|v| {
+                let w = &v.prev_pass.widgets;
+                let before = w.get_layer(w.order(me)?.0).take_while(|x| x.id != me);
+                before.filter(|x| x.sense == Sense::DRAG && x.interact_rect.contains(from)).last().map(|x| x.id)
+            });
+            if let Some(page) = page {
+                ctx.set_dragged_id(page);
+            }
+        }
+    }
+    egui::ScrollArea::horizontal().id_salt(salt)
+}
+
 /// One row of chips that scrolls sideways, for a phone. The chosen chip is brought into view, and an edge with
 /// more behind it fades out, so a cut chip reads as "there is more". Returns the index tapped.
 pub fn chip_row(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) -> bool) -> Option<usize> {
@@ -658,7 +681,7 @@ pub fn chip_row_on(ui: &mut Ui, id: &str, labels: &[&str], on: &dyn Fn(usize) ->
     let first_on = (0..labels.len()).find(|i| on(*i));
     let key = ui.scope_id().with(("chip_row", id));
     let seen = ui.data(|d| d.get_temp::<Option<usize>>(key));
-    let out = egui::ScrollArea::horizontal().id_salt(("chip_row", id)).auto_shrink([false, true]).scroll_bar_visibility(AlwaysHidden).show(ui, |ui| {
+    let out = sideways(ui, ("chip_row", id)).auto_shrink([false, true]).scroll_bar_visibility(AlwaysHidden).show(ui, |ui| {
         ui.horizontal(|ui| {
             for (i, l) in labels.iter().enumerate() {
                 let x = ui.cursor().left();
@@ -752,6 +775,8 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
     let mut back = false;
     let small = ui.available_width() < 560.0;
     let (h, over, size) = if small { (64.0, 13.0, 32.0) } else { (76.0, 14.0, 42.0) };
+    // larger text takes more height, so the two lines keep their air
+    let h = h + (text_scale_pct() as f32 / 100.0 - 1.0).max(0.0) * h * 0.7;
     let band = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), h));
     ui.painter().rect_filled(band, 0.0, BG_BASE);
     ui.horizontal(|ui| {
@@ -763,7 +788,7 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
         // painted, so a long title is cut instead of widening the screen
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h - 4.0), Sense::hover());
-        let mut job = faded(title, head(size), TEXT_PRIMARY, TEXT_MUTED);
+        let mut job = faded(title, fit_font(ui, title, head(size), w), TEXT_PRIMARY, TEXT_MUTED);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
         let title_g = ui.painter().layout_job(job);
         let mut job = egui::text::LayoutJob::simple_singleline(eyebrow.to_string(), body(over), TEXT_SECONDARY);
@@ -809,19 +834,50 @@ pub fn back_button(ui: &mut Ui, c: Color32) -> egui::Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Back (Esc)")
 }
 
+/// The font in which `text` fits `max_w`: enlarged text gives up its extra size first, then a little
+/// more, down to 85 % of the plain size. Below that the caller has to cut.
+pub fn fit_font(ui: &Ui, text: &str, mut font: FontId, max_w: f32) -> FontId {
+    let w = ui.painter().layout_no_wrap(text.to_string(), font.clone(), TEXT_PRIMARY).size().x;
+    if w > max_w {
+        font.size *= (max_w / w * 0.99).max(0.85 / ts());
+    }
+    font
+}
+
+/// A galley that is never wider than `max_w`: smaller type first, then an ellipsis instead of wrapping.
+pub fn one_line(ui: &Ui, text: &str, font: FontId, col: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
+    let max_w = max_w.max(0.0);
+    cut_line(ui, text, fit_font(ui, text, font, max_w), col, max_w)
+}
+
+/// One line in exactly this font, cut with an ellipsis where it is wider than `max_w`.
+pub fn cut_line(ui: &Ui, text: &str, font: FontId, col: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
+    let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
+    if whole.size().x <= max_w {
+        return whole;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for n in (1..chars.len()).rev() {
+        let cut: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
+        let g = ui.painter().layout_no_wrap(cut, font.clone(), col);
+        if g.size().x <= max_w {
+            return g;
+        }
+    }
+    ui.painter().layout_no_wrap("…".to_string(), font, col)
+}
+
 /// Section headline: lime tick, then serif. Long titles truncate.
 pub fn section_title(ui: &mut Ui, t: &str, dark: bool) {
     let _ = dark;
     ui.add_space(20.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        let (tick, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0), Sense::hover());
+        ui.set_min_height(28.0 * ts());
+        let (tick, _) = ui.allocate_exact_size(Vec2::new(4.0, 22.0 * ts()), Sense::hover());
         ui.painter().rect_filled(tick, 2.0, ACCENT);
         let w = ui.available_width();
-        ui.allocate_ui_with_layout(Vec2::new(w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_max_width(w);
-            ui.add(egui::Label::new(RichText::new(t).font(head(24.0)).color(TEXT_PRIMARY)).truncate());
-        });
+        ui.label(one_line(ui, t, head(24.0), TEXT_PRIMARY, w));
     });
     ui.add_space(10.0);
 }
@@ -853,7 +909,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
         return chip_row(ui, &labels.concat(), labels, &|i| i == active);
     }
     let mut hit = None;
-    egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels)).show(ui, |ui| {
+    sideways(ui, ("tabs", labels)).auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
         // at normal text size the tabs share the width evenly, so every label fits; larger text scrolls
         let even = text_scale_pct() <= 125;
         let track_w = ui.available_width();

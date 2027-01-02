@@ -69,10 +69,13 @@ impl App {
         let room = right - r.left() - 24.0;
         let y = r.top() + 18.0 * k;
         let mut x = r.left();
+        // both names in one size
+        let font = fit_font(ui, &format!("{}{}", f.home, f.away), semi(13.0), right - r.left() - 84.0);
+        let home_w = ((room - 56.0) / 2.0).max(room - 60.0 - ui.painter().layout_no_wrap(f.away.clone(), font.clone(), fg()).size().x);
         for (i, name) in [&f.home, &f.away].into_iter().enumerate() {
             let cr = egui::Rect::from_center_size(egui::pos2(x + 11.0, y), Vec2::splat(22.0));
             self.club_crest(&mut ui.new_child(egui::UiBuilder::new().max_rect(cr)), name, 22.0);
-            let g = super::one_line(ui, name, semi(13.0), fg(), if i == 0 { room * 0.54 - 28.0 } else { right - x - 32.0 });
+            let g = cut_line(ui, name, font.clone(), fg(), if i == 0 { home_w } else { right - x - 32.0 });
             let end = x + 28.0 + g.size().x;
             p.galley(egui::pos2(x + 28.0, y - g.size().y / 2.0), g, fg());
             if i == 0 {

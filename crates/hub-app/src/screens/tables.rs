@@ -225,7 +225,7 @@ impl App {
                 {
                     let ui = &mut rui;
                     ui.spacing_mut().item_spacing = Vec2::ZERO;
-                    ScrollArea::horizontal().id_salt("table_x").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show(ui, |ui| {
+                    sideways(ui, "table_x").content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.set_width(stats_w);
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -406,21 +406,27 @@ impl App {
         // zebra rows: date, result, opponent, venue, score, xG for and against
         let w = ui.available_width();
         let phone = self.class == Class::Compact;
-        let k = text_scale_pct() as f32 / 100.0;
-        let [dw, vw, sw, xw] = if phone { [58.0 * k, 24.0, 44.0 * k, 70.0 * k] } else { [104.0, 36.0, 64.0, 118.0] };
-        let cols = [("Date", dw), ("", 40.0), ("Opponent", (w - dw - 40.0 - vw - sw - xw).max(if phone { 64.0 } else { 120.0 })), ("", vw), ("Score", sw), ("xG", xw)];
+        // on a phone the xG stands under the score, and the columns grow less than the text: the club keeps its name
+        let k = (text_scale_pct() as f32 / 100.0).min(if phone { 1.15 } else { 1.5 });
+        let [dw, vw, sw, xw] = if phone { [58.0 * k, 24.0, 64.0 * k, 0.0] } else { [104.0, 36.0, 64.0, 118.0] };
+        let cell = |ui: &Ui, text: &str, font, col, at: egui::Pos2, max: f32| {
+            let g = super::one_line(ui, text, font, col, max);
+            ui.painter().galley(at - Vec2::new(0.0, g.size().y / 2.0), g, col);
+        };
+        let cols = [("Date", dw), ("", 40.0), ("Opponent", (w - dw - 40.0 - vw - sw - xw).max(if phone { 64.0 } else { 120.0 })), ("", vw), (if phone { "Score, xG" } else { "Score" }, sw), (if phone { "" } else { "xG" }, xw)];
         let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
         let mut x = hr.left();
         for (name, cw) in cols {
-            ui.painter().text(egui::pos2(x + 8.0, hr.center().y), egui::Align2::LEFT_CENTER, name, semi(12.0), TEXT_SECONDARY);
+            cell(ui, name, semi(12.0), TEXT_SECONDARY, egui::pos2(x + 8.0, hr.center().y), cw - 6.0);
             x += cw;
         }
         for (i, r) in log.iter().enumerate() {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, if phone { 48.0 * k } else { 40.0 }), Sense::hover());
             zebra(ui, rect, i);
             let pt = ui.painter().clone();
             let mut x = rect.left();
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if phone { short_date(&r.date).rsplit_once(' ').map(|d| d.0.to_string()).unwrap_or_default() } else { short_date(&r.date) }, body(13.0), TEXT_SECONDARY);
+            let day = short_date(&r.date);
+            cell(ui, if phone { day.rsplit_once(' ').map_or("", |d| d.0) } else { &day }, body(13.0), TEXT_SECONDARY, egui::pos2(x + 8.0, rect.center().y), dw - 8.0);
             x += cols[0].1;
             let badge = Rect::from_min_size(egui::pos2(x + 6.0, rect.center().y - 11.0), Vec2::new(28.0, 22.0));
             let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(badge));
@@ -434,9 +440,11 @@ impl App {
             x += cols[2].1;
             pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.home { "H" } else { "A" }, semi(12.0), TEXT_SECONDARY);
             x += cols[3].1;
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("{}-{}", r.gf, r.ga), fig(15.0), TEXT_PRIMARY);
-            x += cols[4].1;
-            pt.text(egui::pos2(x + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, if r.has_events() { format!("{:.1}-{:.1}", r.xg, r.xga) } else { "—".to_string() }, body(13.0), TEXT_SECONDARY);
+            let up = if phone { 9.0 * k } else { 0.0 };
+            cell(ui, &format!("{}-{}", r.gf, r.ga), fig(15.0), TEXT_PRIMARY, egui::pos2(x + 8.0, rect.center().y - up), sw - 8.0);
+            x += if phone { 0.0 } else { sw };
+            let xg = if r.has_events() { format!("{:.1}-{:.1}", r.xg, r.xga) } else { "—".to_string() };
+            cell(ui, &xg, body(if phone { 12.0 } else { 13.0 }), TEXT_SECONDARY, egui::pos2(x + 8.0, rect.center().y + up), if phone { sw } else { xw } - 8.0);
         }
     }
 

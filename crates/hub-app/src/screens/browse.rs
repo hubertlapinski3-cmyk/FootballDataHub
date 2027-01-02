@@ -80,7 +80,7 @@ impl App {
                     let pill_w = 92.0 * text_scale_pct() as f32 / 100.0;
                     // narrow screens: the field takes the full row and the Paste pill wraps beneath it
                     let fw = if ui.available_width() < 340.0 { ui.available_width() } else { ui.available_width() - pill_w - 16.0 };
-                    ui.add(egui::TextEdit::singleline(&mut self.input).hint_text("e.g. 1650630 or https://www.whoscored.com/Matches/…").desired_width(fw.max(80.0)).min_size(Vec2::new(0.0, 48.0)).font(body(15.0)));
+                    ui.add(egui::TextEdit::singleline(&mut self.input).hint_text("e.g. 1650630 or https://www.whoscored.com/Matches/…").desired_width(fw.max(80.0)).align(egui::Align2::LEFT_CENTER).min_size(Vec2::new(0.0, 48.0)).font(body(15.0)));
                     if let Some(t) = self.paste_pill(ui) {
                         self.input = t.trim().to_string();
                     }
@@ -149,6 +149,8 @@ impl App {
     /// The name of the app with search and settings at the right, for a phone.
     fn home_title(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            // mark, name and buttons share one middle line
+            ui.set_min_height(56.0);
             let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
             brand_mark(ui, r);
             let w = ui.available_width() - 2.0 * 56.0;
@@ -1361,7 +1363,7 @@ impl App {
                             ("Opta via WhoScored", "Primary event stream: every on-ball event with coordinates and qualifiers."),
                             ("FotMob · SofaScore", "Team colours, crests, per-shot xG and xGOT (best effort, recorded as fallbacks)."),
                             ("Transfermarkt", "Squad master data where available; ages come from WhoScored."),
-                            ("StatsBomb Open Data", "Training data for the in-house xG, PSxG, xT and VAEP models. Attributed on those boards."),
+                            ("StatsBomb Open Data", "Training data for the in-house xG, xGOT, xT and VAEP models. Attributed on those boards."),
                             ("ClubElo · football-data.co.uk · Understat", "Context and calibration sources supported by the pipeline."),
                         ] {
                             ui.label(RichText::new(n).font(semi(13.0)).color(fg()));

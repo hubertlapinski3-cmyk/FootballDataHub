@@ -212,7 +212,9 @@ impl App {
                     ui.add_space(14.0);
                     return;
                 }
-                ScrollArea::vertical().max_height((win.height() * 0.62).min(520.0)).id_salt("finder_hits").show(ui, |ui| {
+                // egui keeps the size of an area: after a search without a hit the list would come back one line high
+                let high = (win.height() * 0.62).min(520.0);
+                ScrollArea::vertical().max_height(high).min_scrolled_height(high).id_salt("finder_hits").show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (i, h) in hits.iter().enumerate() {
                         if self.finder_row(ui, i, h, up || down) {
@@ -236,7 +238,7 @@ impl App {
 
     fn finder_row(&mut self, ui: &mut Ui, i: usize, h: &Hit, keyed: bool) -> bool {
         let w = ui.available_width();
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 48.0), Sense::click());
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 48.0 * (text_scale_pct() as f32 / 120.0).max(1.0)), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &h.title));
         // the pointer takes over only when it moves, so it does not fight the arrow keys

@@ -4,7 +4,7 @@
 
 use super::fantasy::tag;
 use super::*;
-use egui::{pos2, Align2, CornerRadius, Rect, ScrollArea, StrokeKind};
+use egui::{pos2, Align2, CornerRadius, Rect, StrokeKind};
 use matchhub::fantasy::{self as fx, Appeared, Evidence, Next, Panel, PlayerSeason, Pos, Src};
 use matchhub::fantasy_official as fo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -204,9 +204,15 @@ impl App {
         pos.len() == ids.len() && fx::legal_eleven(&pos)
     }
 
-    /// Projected points of an eleven on matchday `md` (1 is the next one), the Stars at 1.5x.
-    fn fantasy_points(&self, xi: &[u64], md: u8) -> f64 {
-        xi.iter().map(|i| self.fantasy.proj.expected(*i, md) * if self.fantasy.keep.stars.contains(i) { fx::STAR_MULTIPLIER } else { 1.0 }).sum()
+    /// Projected points of an eleven on matchday `md` (1 is the next one), the Stars at 1.5x: the sum of its shields.
+    pub(super) fn fantasy_points(&self, xi: &[u64], stars: &[u64], md: u8) -> i32 {
+        xi.iter().map(|i| fx::with_star(self.fantasy.proj.expected(*i, md), stars.contains(i))).sum()
+    }
+
+    /// What the best eleven of these players is projected to score on the next matchday; none without a legal one.
+    pub(super) fn fantasy_best(&self, ids: &[u64]) -> Option<i32> {
+        let m: Vec<fx::Member> = ids.iter().filter_map(|i| self.fantasy_player(*i)).map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: self.fantasy.proj.expected(p.id, 1) }).collect();
+        fx::optimize_xi(&m).map(|l| self.fantasy_points(&l.eleven.ids, &l.stars, 1))
     }
 
     /// One line on what the numbers are; an old snapshot and a broken list are said loudly.
@@ -312,7 +318,7 @@ impl App {
             q.text(pos2(edge - 10.0, r.top() + 79.0 * tk), Align2::RIGHT_CENTER, "last 5", body(11.0), TEXT_SECONDARY);
         }
         // the next match: home and away code, then day and time
-        let y = foot - if below { 9.0 } else { 17.0 } * tk;
+        let y = foot - if below { 12.0 } else { 17.0 } * tk;
         let mut nx = x;
         if let Some(n) = self.fantasy.next.get(&p.club).and_then(|v| v.first()) {
             let own = fo::code(&p.club).map(str::to_string).unwrap_or_else(|| p.team.chars().take(3).collect::<String>().to_uppercase());
@@ -415,6 +421,13 @@ impl App {
             self.fantasy_origin(ui);
             ui.add_space(6.0);
         }
+        if let Some(d) = &self.fantasy.keep.draft {
+            let n = self.fantasy_moved(d).max(self.fantasy.keep.squad.iter().filter(|i| !d.contains(i)).count());
+            if ghost(ui, &format!("{} not confirmed yet", many(n, "transfer")), lt()) {
+                self.fantasy.tab = 1;
+            }
+            ui.add_space(6.0);
+        }
         let bank = self.fantasy_bank(&self.fantasy.keep.squad);
         let mv = self.fantasy.keep.budget_m as f64 - bank;
         figures(ui, &[("Market value", format!("{mv:.2}M"), TEXT_PRIMARY), ("Bank", format!("{bank:.2}M"), if bank < 0.0 { RATING_LOW } else { TEXT_PRIMARY }), ("Deadline", self.fantasy_countdown(), if self.fantasy_stale() { RATING_MID } else { TEXT_PRIMARY })]);
@@ -423,6 +436,10 @@ impl App {
         ui.add_space(8.0);
         self.fantasy_cards(ui, &xi);
         ui.add_space(8.0);
+        for p in self.fantasy.keep.stars.iter().filter(|i| bench.contains(i)).filter_map(|i| self.fantasy_player(*i)) {
+            ui.label(RichText::new(format!("{} is still a Star but on the bench, where the 1.5x counts for nothing here. Make somebody of the eleven the Star, or sub the Star in.", p.short)).font(body(12.0)).color(RATING_MID));
+            ui.add_space(6.0);
+        }
         self.fantasy_pitch(ui, &xi, &bench);
         ui.add_space(8.0);
         let label = "Best eleven and Stars";
@@ -482,7 +499,7 @@ impl App {
                     self.fantasy.md = k;
                     self.fantasy.past = None;
                 }
-                (name, format!("~{}", grouped(self.fantasy_points(xi, k as u8).round() as i32)), self.fantasy.past.is_none() && self.fantasy.md == k)
+                (name, format!("~{}", grouped(self.fantasy_points(xi, &self.fantasy.keep.stars, k as u8))), self.fantasy.past.is_none() && self.fantasy.md == k)
             };
             let p = ui.painter().clone();
             if on {
@@ -496,8 +513,8 @@ impl App {
         }
         if !past.is_empty() {
             let t = match self.fantasy.past {
-                Some(md) => format!("Matchday {md}: the pitch shows what each player of today's squad scored then. The figure above is the official total of your team of that day."),
-                None => "Matchdays: official points of your team, then our projection (~)".into(),
+                Some(md) => format!("Matchday {md}: the pitch shows what today's squad scored then, with today's Stars at 1.5x. The figure above is the official total of your team of that day."),
+                None => "Matchdays: official points of your team, then our projection (~) with the Stars at 1.5x".into(),
             };
             ui.label(RichText::new(t).font(body(11.5)).color(sub()));
         }
@@ -522,11 +539,14 @@ impl App {
             q.text(a.center() + Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "none chosen", body(12.0), TEXT_SECONDARY);
         }
         let cw = (w - 8.0) / stars.len().max(1) as f32;
+        // one size for the three names
+        let longest = stars.iter().map(|p| p.short.as_str()).max_by_key(|n| n.chars().count()).unwrap_or("");
+        let font = fit_font(ui, longest, body(11.5), cw - 4.0);
         for (i, p) in stars.iter().enumerate() {
             let c = pos2(a.left() + 4.0 + cw * (i as f32 + 0.5), a.top() + 22.0 + 32.0 * tk);
             let face = self.face_tex(p.id, &p.name);
             super::avatar_disc(&q, c, 20.0, &p.name, face.as_ref(), Stroke::new(2.0, ACCENT), TEXT_SECONDARY);
-            let g = one_line(ui, &p.short, body(11.5), TEXT_PRIMARY, cw - 2.0);
+            let g = cut_line(ui, &p.short, font.clone(), TEXT_PRIMARY, cw - 2.0);
             q.galley(pos2(c.x - g.size().x / 2.0, a.bottom() - 28.0 * tk), g, TEXT_PRIMARY);
         }
         let n = |pos: Pos| xi.iter().filter(|i| self.fantasy_player(**i).is_some_and(|p| p.pos == pos)).count();
@@ -621,9 +641,11 @@ impl App {
         }
         let day = self.fantasy.past.map(|md| p.official.as_ref().and_then(|o| o.days.iter().find(|d| d.matchday == md).copied()));
         let row = self.fantasy.proj.get(id, md).cloned();
+        // on the bench the 1.5x counts for nothing, so it is not shown there either
+        let star = star && self.fantasy.keep.xi.contains(&id);
         let pts = match day {
-            Some(d) => d.map(|d| d.points.to_string()),
-            None => row.as_ref().filter(|_| p.model.is_some()).map(|x| format!("{:.0}", x.expected_pts)),
+            Some(d) => d.map(|d| fx::with_star(d.points as f64, star).to_string()),
+            None => row.as_ref().filter(|_| p.model.is_some()).map(|x| fx::with_star(x.expected_pts, star).to_string()),
         };
         let pts = pts.unwrap_or_else(|| "-".into());
         q.text(pos2(r.right() - 12.0 * u, top), Align2::CENTER_CENTER, pts, fig(11.5 * t), if star { ACCENT } else { TEXT_PRIMARY });
@@ -903,7 +925,10 @@ impl App {
         });
         let ids = self.fantasy_market_ids(&draft, bank);
         ui.add_space(4.0);
-        ui.label(RichText::new(format!("{} by {}{}", many(ids.len(), "player"), MARKET_SORTS[self.fantasy.market.sort].to_lowercase(), if self.fantasy.market.mine { ", my squad only" } else { "" })).font(body(12.5)).color(sub()));
+        // whoever is only in the match data is no official player and is not counted as one
+        let extra = if self.fantasy.sheet.is_some() { ids.iter().filter_map(|i| self.fantasy_player(*i)).filter(|p| p.official.is_none()).count() } else { 0 };
+        let more = if extra > 0 { format!(", and {extra} from match data only, not in the official list") } else { String::new() };
+        ui.label(RichText::new(format!("{} by {}{}{more}", many(ids.len() - extra, "player"), MARKET_SORTS[self.fantasy.market.sort].to_lowercase(), if self.fantasy.market.mine { ", my squad only" } else { "" })).font(body(12.5)).color(sub()));
         self.fantasy_origin(ui);
         ui.add_space(6.0);
         if ids.is_empty() {
@@ -1040,15 +1065,11 @@ impl App {
         let g = one_line(ui, &format!("{moved} transfer{}, {limit}", if moved == 1 { "" } else { "s" }), semi(13.0), TEXT_PRIMARY, r.left() + words - 16.0 - b.right() - 10.0);
         q.galley(pos2(r.left() + words - 16.0 - g.size().x, y - g.size().y / 2.0), g, TEXT_PRIMARY);
         // one line: what is wrong, or what the change brings
-        let points = |ids: &[u64]| {
-            let m: Vec<fx::Member> = ids.iter().filter_map(|i| self.fantasy_player(*i)).map(|p| fx::Member { id: p.id, pos: p.pos, club: 0, score: self.fantasy.proj.expected(p.id, 1) }).collect();
-            fx::optimize_xi(&m).map(|l| l.total)
-        };
         let (text, col) = match (problems.first(), changed) {
             (Some(p), _) => (p.clone(), RATING_MID),
             (None, false) => (if self.fantasy_matchday(1).is_none() { "The transfer window of this data has closed".into() } else { format!("Deadline in {}", self.fantasy_countdown()) }, TEXT_SECONDARY),
-            _ => match (points(&self.fantasy.keep.squad), points(&d)) {
-                (Some(a), Some(b)) => (format!("Best eleven ~{} to ~{} points", grouped(a.round() as i32), grouped(b.round() as i32)), TEXT_PRIMARY),
+            _ => match (self.fantasy_best(&self.fantasy.keep.squad), self.fantasy_best(&d)) {
+                (Some(a), Some(b)) => (format!("Best eleven ~{} to ~{} points", grouped(a), grouped(b)), TEXT_PRIMARY),
                 _ => (format!("{} of {} players", d.len(), fx::SQUAD_SIZE), TEXT_SECONDARY),
             },
         };
@@ -1244,7 +1265,7 @@ impl App {
             q.rect_filled(r, CornerRadius::same(CONTROL_RADIUS), BG_SURFACE);
             let y = r.center().y;
             let when = if n.estimated { "order open".to_string() } else { kickoff_text(&n.date).replace(" · ", "\n") };
-            let g = q.layout_no_wrap(when, body(12.5), TEXT_SECONDARY);
+            let g = q.layout_no_wrap(when, body(12.5 * tk.min(1.1) / tk), TEXT_SECONDARY);
             // the two clubs stand in the middle, or closer together where the date and the points leave less
             let (from, to) = (r.left() + 20.0 + g.size().x, r.right() - 20.0 - 36.0 * tk);
             q.galley(pos2(r.left() + 14.0, y - g.size().y / 2.0), g, TEXT_SECONDARY);
@@ -1256,7 +1277,7 @@ impl App {
             for (x, key, name) in [(c - (half - 30.0) / 2.0, h.1, h.0), (c + (half - 30.0) / 2.0, a.1, a.0)] {
                 let own = key == &p.club;
                 let ink = if own { TEXT_PRIMARY } else { TEXT_SECONDARY };
-                let g = one_line(ui, &fo::code(key).map(str::to_string).unwrap_or_else(|| name.chars().take(3).collect::<String>().to_uppercase()), semi(13.0), ink, half - 32.0);
+                let g = one_line(ui, &fo::code(key).map(str::to_string).unwrap_or_else(|| name.chars().take(3).collect::<String>().to_uppercase()), semi(13.0), ink, half - 36.0);
                 q.galley(pos2(x, y) - g.size() / 2.0, g, ink);
             }
             if let Some(x) = self.fantasy.proj.get(p.id, k as u8 + 1).filter(|_| p.model.is_some()) {
@@ -1341,7 +1362,7 @@ impl App {
         let tk = text_k();
         egui::Frame::new().fill(BG_SURFACE).corner_radius(CornerRadius::same(CARD_RADIUS)).inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
             ui.set_width(w - 24.0);
-            ScrollArea::horizontal().id_salt("fantasy_perf").stick_to_right(true).auto_shrink([false, true]).show(ui, |ui| {
+            sideways(ui, "fantasy_perf").stick_to_right(true).auto_shrink([false, true]).show(ui, |ui| {
                 let cw = ((w - 24.0) / v.len() as f32).max(46.0 * tk);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(cw * v.len() as f32, 106.0 + 130.0 * tk), Sense::hover());
                 let q = ui.painter().clone();
