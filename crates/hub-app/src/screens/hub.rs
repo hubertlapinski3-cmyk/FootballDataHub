@@ -441,7 +441,8 @@ impl App {
     fn hub_header(&mut self, ui: &mut Ui, m: usize, e: &Arc<library::Entry>, slim: bool) {
         let s = e.s.clone();
         let w = ui.available_width();
-        let narrow = w < 560.0;
+        // larger text: the crest goes over the name sooner, which leaves the name the whole half
+        let narrow = w < 560.0 * text_scale_pct() as f32 / 100.0;
         let slim = slim && !narrow;
         let roomy = w >= 900.0 && !slim;
         let crest = if narrow || slim { 44.0 } else if roomy { 84.0 } else { 64.0 };

@@ -275,7 +275,8 @@ pub struct App {
     pub(crate) imports: (f64, std::sync::Arc<Vec<PathBuf>>),
     pub club_ids: std::collections::HashMap<String, Vec<(Option<String>, Option<u32>)>>,
     /// theme and touch sizes the style was last set for
-    pub last_dark: Option<(bool, bool)>,
+    /// dark, phone width and text size that the visuals were last set for
+    pub last_dark: Option<(bool, bool, u32)>,
     #[cfg(target_os = "android")]
     pub android: Option<winit::platform::android::activity::AndroidApp>,
     pub kb_shown: bool,
@@ -719,9 +720,10 @@ impl App {
         let dark = scr.dark() || force;
         // the sizes follow the window too: a phone that is turned, or a window dragged narrow
         let touch = layout::class_of(ctx.viewport_rect().width()) == layout::Class::Compact;
-        if self.last_dark != Some((dark, touch)) {
+        let look = Some((dark, touch, style::text_scale_pct()));
+        if self.last_dark != look {
             style::apply_visuals(&ctx, dark);
-            self.last_dark = Some((dark, touch));
+            self.last_dark = look;
         }
         // Cmd or Ctrl + Shift + F opens Fantasy
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::F)) && scr != Screen::Fantasy {
