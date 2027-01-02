@@ -292,6 +292,17 @@ pub fn load(import: &Path) -> (Option<PriceSheet>, Option<TeamSheet>, Vec<String
 
 // ------------------------------------------------------------------ fixtures
 
+/// Where the coming fixtures start: `today`, or the end of a matchday that is under way on it. Its deadline has passed, and
+/// without the cut the clubs still to play would show this matchday beside the next one of the others.
+pub fn fixtures_from(today: &str) -> String {
+    let mut days: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for c in FIXTURES.lines().skip(1).map(cells).filter(|c| c.len() == 4) {
+        let d = days.entry(c[0].clone()).or_insert_with(|| (c[1].clone(), c[1].clone()));
+        *d = (d.0.clone().min(c[1].clone()), d.1.clone().max(c[1].clone()));
+    }
+    days.into_values().find(|d| d.0.as_str() < today && today <= d.1.as_str()).map(|d| d.1 + "~").unwrap_or_else(|| today.to_string())
+}
+
 /// The coming fixtures of every club from the bundled DFL schedule, soonest first; what kicked off before `today` is gone.
 pub fn scheduled_next(today: &str) -> BTreeMap<String, Vec<Next>> {
     let mut out: BTreeMap<String, Vec<Next>> = BTreeMap::new();

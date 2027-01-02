@@ -173,8 +173,8 @@ impl App {
     fn fantasy_start(&mut self, ctx: &egui::Context) {
         let now = self.fantasy_from();
         let old = self.fantasy.from.as_ref();
-        // a fetch rewrites the catalog match by match: read again once, when it is done
-        if old.is_some_and(|o| o.0 == now.0 && (self.data.task.lock().unwrap().running || match (&o.1, &now.1) {
+        // one reading at a time: a fetch that runs for hours rewrites the catalog every few matches
+        if old.is_some_and(|o| o.0 == now.0 && (self.fantasy.load.lock().unwrap().running || match (&o.1, &now.1) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (a, b) => a.is_none() && b.is_none(),
         })) {
@@ -236,7 +236,7 @@ impl App {
     /// The next three Bundesliga opponents of every club: the pulled ESPN fixtures, else the schedule fallback.
     fn fantasy_pulled_next(&self) -> BTreeMap<String, Vec<Next>> {
         let mut out: BTreeMap<String, Vec<Next>> = BTreeMap::new();
-        let today = self.fantasy_today();
+        let today = fo::fixtures_from(&self.fantasy_today());
         if let Some(f) = &self.data.feeds {
             // a feed pulled weeks ago still lists what has been played since
             for x in f.fixtures.iter().filter(|x| x.league == "bundesliga" && x.kickoff.as_str() >= today.as_str()) {
@@ -318,7 +318,7 @@ impl App {
             clubs.sort();
             // the pulled feed first, then the DFL schedule that ships with the app, then a guess that is marked as one
             let pulled = self.fantasy_pulled_next();
-            let mut dfl = fo::scheduled_next(&day);
+            let mut dfl = fo::scheduled_next(&fo::fixtures_from(&day));
             dfl.retain(|c, _| clubs.iter().any(|k| k.0 == *c));
             self.fantasy.fixture_source = match (pulled.is_empty(), dfl.is_empty()) {
                 (false, _) => format!("ESPN, pulled {}", self.data.feeds.as_ref().map(|f| short_date(&f.pulled_at)).unwrap_or_default()),
@@ -504,7 +504,7 @@ impl App {
                     _ => {
                         self.fantasy_origin(ui);
                         self.fantasy_filters(ui);
-                        ui.label(RichText::new(format!("{matches} matches on this device · a Star scores 1.5x")).font(body(12.0)).color(sub()));
+                        ui.label(RichText::new(format!("Projections use {} on this device · a Star scores 1.5x", many(matches, "Bundesliga match"))).font(body(12.0)).color(sub()));
                         self.fantasy_stars(ui);
                         ui.add_space(12.0);
                         let w = ui.available_width();
@@ -682,7 +682,7 @@ impl App {
         let rows = self.fantasy_visible();
         let stale = self.fantasy_stale();
         ui.label(RichText::new("Best Buys").font(bold(15.0)).color(fg()));
-        ui.label(RichText::new(format!("{} players. Price, Pts and Avg are official{}; Proj is our model for the next matchday, Value is Proj per million, Buy ranks season, form and the next three opponents. ~ is a guessed fixture, * a projection from the official average only.", rows.len(), if stale { " and out of date" } else { "" })).font(body(12.0)).color(sub()));
+        ui.label(RichText::new(format!("{}. Price, Pts and Avg are official{}; Proj is our model for the next matchday, Value is Proj per million, Buy ranks season, form and the next three opponents. ~ is a guessed fixture, * a projection from the official average only.", many(rows.len(), "player"), if stale { " and out of date" } else { "" })).font(body(12.0)).color(sub()));
         ui.add_space(6.0);
         // the player column stands still, the figures scroll sideways
         #[derive(Clone, Copy, PartialEq)]
@@ -921,6 +921,7 @@ impl App {
     /// Keeps a start chance. The usual one (fit, or out for a player the official app marks as unavailable) needs no entry.
     pub(super) fn fantasy_set_start(&mut self, id: u64, pct: u8) {
         let usual = if self.fantasy_player(id).is_some_and(|p| p.unavailable()) { 0 } else { 100 };
+        self.fantasy.note = None;
         if pct == usual {
             self.fantasy.keep.start.remove(&id);
         } else {
@@ -1065,9 +1066,9 @@ impl App {
             let mut x = r.left() + cols[0].1;
             for (k, val) in v.iter().enumerate() {
                 x += cols[k + 1].1;
-                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{val:.0}"), fig(if compact { 13.0 } else { 15.0 }), TEXT_PRIMARY);
+                ui.painter().text(egui::pos2(x - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, fantasy_views::grouped(val.round() as i32), fig(if compact { 13.0 } else { 15.0 }), TEXT_PRIMARY);
             }
-            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("{:.0}", v.iter().sum::<f64>()), fig(if compact { 13.0 } else { 15.0 }), accent());
+            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, fantasy_views::grouped(v.iter().sum::<f64>().round() as i32), fig(if compact { 13.0 } else { 15.0 }), accent());
         });
     }
 
@@ -1088,7 +1089,7 @@ impl App {
             let (hits, picks): (usize, usize) = self.fantasy.cards.iter().fold((0, 0), |a, c| (a.0 + c.star_hits, a.1 + c.star_picks));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{mae:.1}")).font(fig(26.0)).color(fg()));
-                ui.add(egui::Label::new(RichText::new(format!("MAE · Stars {hits}/{picks} · {} matchdays", self.fantasy.cards.len())).font(body(12.0)).color(sub())).truncate());
+                ui.add(egui::Label::new(RichText::new(format!("MAE · Stars {hits}/{picks} · {}", many(self.fantasy.cards.len(), "matchday"))).font(body(12.0)).color(sub())).truncate());
             });
             for c in self.fantasy.cards.iter().take(3) {
                 ui.add_space(4.0);

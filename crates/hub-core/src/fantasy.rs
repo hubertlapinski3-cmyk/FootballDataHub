@@ -684,8 +684,9 @@ pub fn strengths(matches: &[Match]) -> BTreeMap<String, Strength> {
     acc.into_iter().map(|(k, (n, f, a))| (k, Strength { matches: n, xg_90: f / n as f64, xga_90: a / n as f64 })).collect()
 }
 
-/// Strengths of clubs without match data, from the official points of their players: a club whose players collect more
-/// than the league mean is taken to create that much more and to concede that much less.
+/// Brings the official points of a club's players into its strength: a club whose players collect more than the league mean
+/// is taken to create that much more and to concede that much less. That estimate counts as `PRIOR_MATCHES` matches, so it
+/// is all there is for a club without match data and one freak result does not make a club strong.
 pub fn fill_strengths(st: &mut BTreeMap<String, Strength>, players: &[PlayerSeason]) {
     let mut sum: BTreeMap<&str, f64> = BTreeMap::new();
     for p in players.iter().filter(|p| !p.club.is_empty()) {
@@ -697,14 +698,14 @@ pub fn fill_strengths(st: &mut BTreeMap<String, Strength>, players: &[PlayerSeas
     if mean <= 0.0 {
         return;
     }
-    let known: Vec<Strength> = st.values().filter(|s| s.matches > 0).copied().collect();
-    let of = |f: fn(&Strength) -> f64| if known.is_empty() { 1.0 } else { known.iter().map(f).sum::<f64>() / known.len() as f64 };
+    let played: f64 = st.values().map(|s| s.matches as f64).sum();
+    let of = |f: fn(&Strength) -> f64| if played == 0.0 { 1.0 } else { st.values().map(|s| f(s) * s.matches as f64).sum::<f64>() / played };
     let (xg, xga) = (of(|s| s.xg_90), of(|s| s.xga_90));
     for (club, v) in sum {
-        if st.get(club).is_none_or(|s| s.matches == 0) {
-            let r = (v / mean).clamp(0.5, 2.0);
-            st.insert(club.to_string(), Strength { matches: 1, xg_90: xg * r, xga_90: xga / r });
-        }
+        let r = (v / mean).clamp(0.5, 2.0);
+        let s = st.entry(club.to_string()).or_default();
+        let own = s.matches as f64 / (s.matches as f64 + crate::fantasy_model::PRIOR_MATCHES);
+        *s = Strength { matches: s.matches.max(1), xg_90: s.xg_90 * own + xg * r * (1.0 - own), xga_90: s.xga_90 * own + xga / r * (1.0 - own) };
     }
 }
 

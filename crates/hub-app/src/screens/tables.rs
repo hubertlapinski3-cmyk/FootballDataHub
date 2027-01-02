@@ -165,7 +165,7 @@ impl App {
                 if self.data.t_sort != usize::MAX && visible.contains(&self.data.t_sort) {
                     tables::sort(&mut rows, self.data.t_sort, self.data.t_desc);
                 }
-                let about = if phone { format!("{} · {season} · {} clubs{}", competition_name(slug), rows.len(), if box_only { " · no event data, so no xG or PPDA" } else { "" }) } else { format!("{} · season {} · {} clubs · 3 points a win, 1 a draw{}", competition_name(slug), season, rows.len(), if box_only { " · box scores only: xG, PPDA and field tilt need event data, so their columns are hidden".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) }) };
+                let about = if phone { format!("{} · {season} · {}{}", competition_name(slug), many(rows.len(), "club"), if box_only { " · no event data, so no xG or PPDA" } else { "" }) } else { format!("{} · season {} · {} · 3 points a win, 1 a draw{}", competition_name(slug), season, many(rows.len(), "club"), if box_only { " · box scores only: xG, PPDA and field tilt need event data, so their columns are hidden".to_string() } else { format!(" · PPDA and tilt are means over matches with event data ({})", pv.name()) }) };
                 ui.label(RichText::new(about).font(body(12.0)).color(TEXT_SECONDARY));
                 ui.add_space(6.0);
                 if rows.is_empty() {

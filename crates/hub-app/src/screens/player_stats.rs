@@ -255,7 +255,7 @@ impl App {
         let u = &self.data.p_ui;
         let (per90, all) = (u.per90, u.league.is_empty());
         let scope = if all { "five leagues, one line per player and league".to_string() } else { League::from_slug(&u.league).map(|l| l.name().to_string()).unwrap_or_default() };
-        ui.label(RichText::new(format!("{} players · {scope} · {} · {}", count(rows.len()), t.season, if per90 { "per 90 minutes" } else { "season totals" })).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} · {scope} · {} · {}", many(rows.len(), "player"), t.season, if per90 { "per 90 minutes" } else { "season totals" })).font(body(12.0)).color(TEXT_SECONDARY));
         // a column nobody has a figure for is left out, and said so
         let have_extras = t.players.iter().any(|p| !p.extra.is_empty());
         let stats: Vec<&'static Stat> = GROUPS[u.group].1.iter().filter(|s| have_extras || !s.needs_extras()).collect();
@@ -457,7 +457,7 @@ impl App {
         let split = self.data.p_ui.league.is_empty();
         let title = format!("{} against {}", axis_name(sy, per90), axis_name(sx, per90));
         section_title(ui, &title, true);
-        let about = if split { format!("{} players, one plot per league, each on its own scale", count(pts.len())) } else { format!("{} players · {}", count(pts.len()), pill_of(&self.data.p_ui.league)) };
+        let about = if split { format!("{}, one plot per league, each on its own scale", many(pts.len(), "player")) } else { format!("{} · {}", many(pts.len(), "player"), pill_of(&self.data.p_ui.league)) };
         let about = if floor > 0.0 { format!("{about} · {floor:.0}+ minutes") } else { about };
         ui.label(RichText::new(format!("{about} · best towards the top right · dashed lines are the medians · tap a dot for the player")).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
@@ -526,7 +526,7 @@ impl App {
         card(true).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(&p.name).font(semi(16.0)).color(TEXT_PRIMARY));
-            ui.label(RichText::new(format!("{} · {} · {} matches, {:.0} minutes", p.team, pill_of(&p.league), p.matches, p.minutes)).font(body(12.0)).color(TEXT_SECONDARY));
+            ui.label(RichText::new(format!("{} · {} · {}, {:.0} minutes", p.team, pill_of(&p.league), many(p.matches as usize, "match"), p.minutes)).font(body(12.0)).color(TEXT_SECONDARY));
             for s in [sx, sy] {
                 let v = |per90| s.value(p, per90).map(|v| s.text(v, per90)).unwrap_or_else(|| "-".into());
                 ui.label(RichText::new(if s.is_share() { format!("{}: {}", s.label, v(false)) } else { format!("{}: {} in total, {} per 90", s.label, v(false), v(true)) }).font(body(13.0)).color(TEXT_PRIMARY));

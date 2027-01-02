@@ -141,7 +141,25 @@ pub fn store_dir(root: &std::path::Path, mode: &str) -> std::path::PathBuf {
     if mode == MODE_MAC { root.join("ingest").join("data") } else { root.join("catalog") }
 }
 
+/// What the season data holds, in the words of every screen: `50 league matches · 8 Champions League`.
+pub fn count_line(c: &Catalog) -> Option<String> {
+    let of = |f: &dyn Fn(League) -> bool| c.leagues.iter().filter(|l| League::from_slug(&l.slug).is_some_and(f)).map(|l| l.matches.len()).sum::<usize>();
+    let (five, cl) = (of(&|l| l.top5()), of(&|l| l == League::ChampionsLeague));
+    let rest = c.total_matches() - five - cl;
+    let mut v = vec![crate::style::many(five, "league match")];
+    if cl > 0 {
+        v.push(format!("{cl} Champions League"));
+    }
+    if rest > 0 {
+        v.push(format!("{rest} other"));
+    }
+    (five + cl + rest > 0).then(|| v.join(" · "))
+}
+
 impl DataState {
+    pub fn count_line(&self) -> Option<String> {
+        count_line(self.catalog.as_ref()?)
+    }
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
@@ -175,7 +193,12 @@ impl DataState {
 
     /// Puts freshly read files in place and forgets everything worked out from the old ones.
     pub fn take(&mut self, d: SeasonData) {
+        let had = self.team_rows.as_ref().is_some_and(|t| !t.rows.is_empty());
         (self.catalog, self.index, self.euro_index, self.team_rows, self.players, self.feeds) = (d.catalog, d.index, d.euro_index, d.team_rows, d.players, d.feeds);
+        // the tables open on a league that has matches
+        if let Some(t) = self.team_rows.as_ref().filter(|_| !had) {
+            self.t_league = League::TOP5.iter().position(|l| t.rows.iter().any(|r| r.season == t.season && r.league == l.slug())).unwrap_or(self.t_league);
+        }
         self.p_ui.forget();
         self.scenes.clear();
         self.team_scenes.clear();
@@ -383,7 +406,7 @@ pub struct WeeklySummary {
 
 impl WeeklySummary {
     pub fn line(&self) -> String {
-        let mut s = format!("{} league matches", self.league);
+        let mut s = crate::style::many(self.league, "league match");
         // only the Champions League is counted apart now (it feeds the BVB tab)
         if self.european[0] > 0 {
             s += &format!(" · {} Champions League", self.european[0]);
@@ -527,7 +550,7 @@ impl App {
             match r {
                 Ok((c, _)) => {
                     t.reload = true;
-                    t.summary = Some(format!("{} matches in the catalog", c.total_matches()));
+                    t.summary = count_line(&c);
                 }
                 Err(e) => t.error = Some(format!("{e:#}")),
             }

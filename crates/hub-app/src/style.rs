@@ -466,6 +466,11 @@ pub fn count(n: usize) -> String {
     out
 }
 
+/// `1 match`, `2 matches`, `2,500 players`.
+pub fn many(n: usize, one: &str) -> String {
+    format!("{} {one}{}", count(n), if n == 1 { "" } else if one.ends_with("ch") { "es" } else { "s" })
+}
+
 /// The type scale. Nine steps, each with one job: a screen picks a step, it does not invent a size.
 /// Text steps are snapped in the screens; the shared chrome below reads the steps by name.
 pub mod scale {

@@ -156,6 +156,8 @@ fn matches_fetched_while_the_app_is_open_reach_fantasy() {
     app.stack = vec![Screen::Home, Screen::Fantasy];
     run(&mut app, &ctx, 412.0, 2);
     assert_eq!(app.fantasy.load.lock().unwrap().matches, 0);
+    // a fetch of a whole season runs for hours: what it has so far counts already
+    app.data.task.lock().unwrap().running = true;
     let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout");
     std::fs::copy(fx.join("catalog.json"), dir.join("catalog/catalog.json")).unwrap();
     assert!(app.watch_data_now(&ctx));
@@ -189,4 +191,37 @@ fn a_newer_price_list_is_taken_without_a_restart_and_leaves_the_squad_alone() {
     run(&mut app, &ctx, 412.0, 2);
     assert_eq!(app.fantasy.sheet.as_ref().unwrap().captured.to_string(), "2027-01-05");
     assert_eq!(app.fantasy.keep.squad, squad);
+}
+
+#[test]
+fn the_same_fifteen_keep_their_value_and_the_official_team_clears_the_note() {
+    let (mut app, ctx) = app("value");
+    let text = |app: &mut App, w: f32| -> Vec<String> {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, 3000.0))), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+        out.textures_delta.clear();
+        fn walk(s: &egui::Shape, v: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => v.push(t.galley.text().to_string()),
+                egui::Shape::Vec(x) => x.iter().for_each(|s| walk(s, v)),
+                _ => {}
+            }
+        }
+        let mut v = vec![];
+        out.shapes.iter().for_each(|s| walk(&s.shape, &mut v));
+        v
+    };
+    assert!(text(&mut app, 412.0).iter().any(|t| t == "144.05M"));
+    app.fantasy_optimize_xi();
+    let t = text(&mut app, 412.0);
+    assert!(t.iter().any(|t| t == "144.05M") && t.iter().any(|t| t == "39.18M"), "{t:?}");
+    assert!(app.fantasy.note.is_some());
+    app.fantasy_star(id(&app, "Karius"));
+    assert!(app.fantasy.note.is_none(), "its points were those of other Stars");
+    // whoever is out is refused on his own page too, with the reason
+    for (name, why) in [("Kane", "marked unavailable"), ("Olise", "6 MID at most"), ("Díaz", "15 players already")] {
+        app.fantasy.selected = Some(id(&app, name));
+        let t = text(&mut app, 320.0);
+        assert!(t.iter().any(|t| t == "Buy") && t.iter().any(|t| t.contains(why)), "{name}: {t:?}");
+    }
 }

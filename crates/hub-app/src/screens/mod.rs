@@ -240,12 +240,12 @@ impl App {
         let mut f = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(Layout::bottom_up(egui::Align::Min)));
         f.set_width(foot.width());
         let t = self.data.task.lock().unwrap().clone();
-        let matches = self.data.catalog.as_ref().map(|c| c.leagues.iter().filter(|l| matchhub::catalog::League::from_slug(&l.slug).map(|x| x.top5() || x == matchhub::catalog::League::ChampionsLeague).unwrap_or(false)).map(|l| l.matches.len()).sum::<usize>()).unwrap_or(0);
+        let matches = self.data.count_line();
         let season = self.data.catalog.as_ref().map(|c| c.season.clone()).unwrap_or_default();
         let last = self.last_weekly().map(|d| d.format("%a %-d %b").to_string());
         let due = self.weekly_due();
         // bottom_up: the last line is added first
-        f.label(RichText::new(if matches > 0 { format!("{matches} league data matches · {season}") } else { "No league data yet".to_string() }).font(body(12.0)).color(idle));
+        f.label(RichText::new(matches.map(|m| format!("{m} · {season}")).unwrap_or_else(|| "No league data yet".into())).font(body(12.0)).color(idle));
         if t.running {
             f.add_space(4.0);
             f.add(egui::ProgressBar::new(if t.total > 0 { t.done as f32 / t.total as f32 } else { 0.0 }).fill(accent()).desired_height(6.0));

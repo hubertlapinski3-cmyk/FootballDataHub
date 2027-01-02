@@ -401,10 +401,45 @@ fn the_next_opponent_counts_without_any_match_data() {
         assert!(ease(pos, &next("1. FC Union Berlin", true), &st) > ease(pos, &next("FC Bayern München", true), &st), "{pos:?}");
         assert_eq!(ease(pos, &any, &st), None, "a guessed opponent has no say");
     }
-    // strengths from matches stay as they are
-    let mut own = BTreeMap::from([(club_key("FC Bayern München"), Strength { matches: 9, xg_90: 2.5, xga_90: 0.7 })]);
-    fill_strengths(&mut own, &m.players);
-    assert_eq!(own[&club_key("FC Bayern München")].xg_90, 2.5);
+}
+
+#[test]
+fn a_squad_gets_other_figures_each_matchday_and_one_freak_match_makes_no_giant() {
+    let team = TeamSheet::bundled();
+    let mut m = merge(vec![], &sheet(), team.as_ref(), 14);
+    matchhub::fantasy_model::fit(&mut m.players, &EXTRA_POINTS);
+    let squad = m.team.as_ref().unwrap().squad();
+    let (union, bayern, bvb) = (club_key("1. FC Union Berlin"), club_key("FC Bayern München"), club_key("Borussia Dortmund"));
+    // no match on the device, then one in which the outsider shot the favourite to pieces
+    for freak in [false, true] {
+        let mut st = BTreeMap::new();
+        if freak {
+            st.insert(union.clone(), Strength { matches: 1, xg_90: 4.5, xga_90: 0.1 });
+            st.insert(bayern.clone(), Strength { matches: 1, xg_90: 0.1, xga_90: 4.5 });
+        }
+        fill_strengths(&mut st, &m.players);
+        assert_eq!(st.len(), 18);
+        assert!(st.values().all(|s| s.xg_90 > 0.3 && s.xg_90 < 6.0 && s.xga_90 > 0.3));
+        assert!(st[&bayern].xg_90 > st[&bvb].xg_90 * 0.8, "{:?} {:?}", st[&bayern], st[&bvb]);
+        let pr = project(&m.players, &st, &scheduled_next("2027-01-02"), &BTreeMap::new());
+        let sum = |md| squad.iter().map(|i| pr.expected(*i, md)).sum::<f64>().round();
+        assert!(sum(1) != sum(2) && sum(2) != sum(3) && sum(1) != sum(3), "{} {} {}", sum(1), sum(2), sum(3));
+    }
+    // a season of matches outweighs the estimate
+    let mut st = BTreeMap::from([(union.clone(), Strength { matches: 14, xg_90: 2.5, xga_90: 0.7 }), (bayern.clone(), Strength { matches: 14, xg_90: 1.0, xga_90: 1.8 })]);
+    fill_strengths(&mut st, &m.players);
+    assert!(st[&union].xg_90 > st[&bayern].xg_90 && st[&union].matches == 14);
+}
+
+#[test]
+fn a_matchday_under_way_is_over_for_every_club() {
+    for (today, first) in [("2027-01-02", "2027-01-08"), ("2027-01-08", "2027-01-08"), ("2027-01-09", "2027-01-12"), ("2027-01-10", "2027-01-12"), ("2027-01-11", "2027-01-12")] {
+        let next = scheduled_next(&fixtures_from(today));
+        assert_eq!(next.len(), 18);
+        let days: Vec<&str> = next.values().map(|v| &v[0].date[..10]).collect();
+        assert_eq!(days.iter().min(), Some(&first), "{today}");
+        assert_eq!(next.values().map(|v| v.len()).min(), next.values().map(|v| v.len()).max(), "{today}: one matchday for all");
+    }
 }
 
 #[test]

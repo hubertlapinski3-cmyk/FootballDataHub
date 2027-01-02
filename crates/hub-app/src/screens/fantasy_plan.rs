@@ -64,6 +64,11 @@ pub fn start(slot: &Arc<Mutex<PlanSlot>>, input: PlanInput, wait: bool, ctx: &eg
     });
 }
 
+/// Whole cents, and never a minus before a zero.
+pub(super) fn cents(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0 + 0.0
+}
+
 fn note(ui: &mut Ui, t: impl Into<String>, c: Color32) {
     ui.label(RichText::new(t.into()).font(body(12.0)).color(c));
 }
@@ -139,7 +144,7 @@ impl App {
         let min = f.min_minutes as f64;
         let cands = f.rated.iter().filter(|p| f.keep.squad.contains(&p.id) || (p.plays(min) && self.fantasy_block(p).is_none())).map(|p| fx::Candidate { id: p.id, pos: p.pos, club: p.club.clone(), price: f.team.as_ref().filter(|t| t.unpriced.contains(&p.id)).map(|t| t.open_m).unwrap_or_else(|| self.fantasy_price(p)), e: f.proj.expected(p.id, 1) }).collect();
         let squad = f.keep.squad.iter().filter_map(|id| self.fantasy_player(*id)).map(|p| self.fantasy_pool_player(p)).collect();
-        PlanInput { key, cands, squad, proj: f.proj.clone(), budget: f.keep.budget_m as f64 }
+        PlanInput { key, cands, squad, proj: f.proj.clone(), budget: f.keep.budget_m as f64 + self.fantasy_cent() }
     }
 
     /// Where the numbers come from: one line for each source, and the details on request.
@@ -175,7 +180,7 @@ impl App {
             note(ui, sheet.label(), if stale { RATING_MID } else { fg() });
             let modelled = self.fantasy.rated.iter().filter(|p| p.model.as_ref().is_some_and(|m| !m.fallback)).count();
             note(ui, format!("Projections are our own model, not official. {}", if modelled == 0 { "No match data yet, so they rest on the official averages alone.".to_string() } else { format!("{modelled} players from match data, the rest from official averages.") }), sub());
-            note(ui, "The next opponent counts: its expected goals for and against (from official club points where there are no matches) move a projection by up to 25%, home or away by 5%, which is our own assumption.", sub());
+            note(ui, "The next opponent counts: its expected goals for and against (while there are few matches, mostly from the official points of its players) move a projection by up to 25%, home or away by 5%, which is our own assumption.", sub());
             note(ui, format!("Fixtures: {}", self.fantasy.fixture_source), sub());
             ui.horizontal(|ui| {
                 if ghost(ui, if open { "Hide details" } else { "Matching and calibration" }, lt()) {
@@ -274,7 +279,8 @@ impl App {
                 figure(ui, "After", &fantasy_views::grouped(sol.total.round() as i32));
                 figure(ui, "Gain", &format!("{:+.0}", sol.total - plan.before));
             });
-            note(ui, format!("Projected points of the best eleven, three Stars at 1.5x included. The best 15 costs at most {:.2}M, at least {:.2}M stays in the bank.", sol.cost, budget - sol.cost), sub());
+            let left = cents(budget + self.fantasy_cent() - sol.cost).max(0.0);
+            note(ui, format!("Projected points of the best eleven, three Stars at 1.5x included. The best 15 costs at most {:.2}M, at least {left:.2}M stays in the bank.", budget - left), sub());
             let none: Vec<String> = self.fantasy.keep.squad.iter().filter_map(|id| self.fantasy_player(*id)).filter(|p| p.model.is_none()).map(|p| p.short.clone()).collect();
             if !none.is_empty() {
                 note(ui, format!("No projection for {}: counted as 0, so the gain is the upper end.", none.join(", ")), RATING_MID);
@@ -297,7 +303,7 @@ impl App {
                 let pts = |p: &PlayerSeason| if p.model.is_some() { format!("{:.0} pts", self.fantasy.proj.expected(p.id, 1)) } else { "no projection".into() };
                 let price = |p: &PlayerSeason| format!("{}{:.2}M", if p.price_m.is_some() { "" } else { "about " }, self.fantasy_price(p));
                 note(ui, format!("In: {} {}, {}, {}", n.pos.label(), n.team, price(n), pts(n)), sub());
-                note(ui, format!("Out: {} {}, {}. Left after it {:.2}M", o.pos.label(), price(o), pts(o), m.left.max(-999.0)), sub());
+                note(ui, format!("Out: {} {}, {}. Left after it {:.2}M", o.pos.label(), price(o), pts(o), cents(m.left.max(-999.0))), sub());
                 if n.model.as_ref().is_some_and(|x| x.fallback) {
                     note(ui, "Projection from the official average only", RATING_MID);
                 }

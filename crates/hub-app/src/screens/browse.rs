@@ -1398,7 +1398,7 @@ impl App {
         card(lt()).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let n: usize = counts.iter().map(|c| c.1).sum();
-            ui.label(RichText::new(format!("{n} matches · {:.0} MB", library::dir_size_soon(&dir) as f64 / 1e6)).font(semi(15.0)).color(fg()));
+            ui.label(RichText::new(format!("{} in all competitions · {:.0} MB", many(n, "match"), library::dir_size_soon(&dir) as f64 / 1e6)).font(semi(15.0)).color(fg()));
             ui.label(RichText::new("Reports, tables, Scout and Fantasy are made from these. An app update keeps them.").font(body(12.0)).color(sub()));
             for (l, n) in &counts {
                 ui.horizontal(|ui| {

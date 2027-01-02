@@ -356,3 +356,21 @@ fn a_saved_report_without_desktop_boards_is_built_again_on_open() {
     app.open_saved(&ctx, 0);
     assert_eq!(app.screen(), Screen::Hub(0));
 }
+
+#[test]
+fn tables_open_on_a_league_that_has_matches_and_counts_say_what_they_count() {
+    let (mut app, ctx) = app_with_fixture("tables_open");
+    assert_eq!(app.data.count_line().unwrap(), "50 league matches · 8 Champions League · 36 other");
+    let fx = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout/team_matches.json");
+    let mut t: TeamMatches = serde_json::from_slice(&std::fs::read(fx).unwrap()).unwrap();
+    t.rows.retain(|r| r.league == "bundesliga");
+    std::fs::write(app.data.store.dir.join("team_matches.json"), serde_json::to_vec(&t).unwrap()).unwrap();
+    app.data.reload();
+    assert_eq!(League::TOP5[app.data.t_league], League::Bundesliga);
+    // a league the person chose stays, matches or not
+    app.data.t_league = 0;
+    app.data.reload();
+    assert_eq!(app.data.t_league, 0);
+    app.stack = vec![Screen::Home, Screen::Table];
+    run(&mut app, &ctx, 412.0, 2);
+}

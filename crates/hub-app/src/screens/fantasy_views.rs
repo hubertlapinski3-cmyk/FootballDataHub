@@ -170,15 +170,20 @@ impl App {
         ids.iter().filter_map(|i| self.fantasy_player(*i)).map(|p| self.fantasy_price(p)).sum()
     }
 
-    /// What the bank holds with this squad. The official market value and the sum of the prices differ by a rounding cent:
-    /// with the official team the official bank must come out.
-    fn fantasy_bank(&self, ids: &[u64]) -> f64 {
+    /// The official market value and the sum of the prices differ by a rounding cent: what it takes for the official bank to
+    /// come out with the official team.
+    pub(super) fn fantasy_cent(&self) -> f64 {
         let f = &self.fantasy;
         let cent = match (&f.team_sheet, &f.team) {
             (Some(s), Some(t)) if (s.spend_m() - f.keep.budget_m as f64).abs() < 0.01 => self.fantasy_cost(&t.squad()) - s.market_value_m,
             _ => 0.0,
         };
-        f.keep.budget_m as f64 - self.fantasy_cost(ids) + if cent.abs() < 0.1 { cent } else { 0.0 }
+        if cent.abs() < 0.1 { cent } else { 0.0 }
+    }
+
+    /// What the bank holds with this squad.
+    fn fantasy_bank(&self, ids: &[u64]) -> f64 {
+        fantasy_plan::cents(self.fantasy.keep.budget_m as f64 - self.fantasy_cost(ids) + self.fantasy_cent())
     }
 
     /// The eleven as set, as long as it is a legal one of this squad; else the best one.
@@ -403,7 +408,6 @@ impl App {
 
     fn fantasy_line_up(&mut self, ui: &mut Ui) {
         let (xi, bench) = self.fantasy_line();
-        let value = self.fantasy_cost(&self.fantasy.keep.squad);
         let official = self.fantasy_is_official();
         // a warning belongs above the figures, the usual line below them
         let warn = self.fantasy.sheet.is_none() || self.fantasy_stale() || !self.fantasy.report.alarm.is_empty();
@@ -411,10 +415,8 @@ impl App {
             self.fantasy_origin(ui);
             ui.add_space(6.0);
         }
-        let (mv, bank) = match self.fantasy.team_sheet.as_ref().filter(|_| official) {
-            Some(t) => (t.market_value_m, t.bank_m),
-            None => (value, self.fantasy_bank(&self.fantasy.keep.squad)),
-        };
+        let bank = self.fantasy_bank(&self.fantasy.keep.squad);
+        let mv = self.fantasy.keep.budget_m as f64 - bank;
         figures(ui, &[("Market value", format!("{mv:.2}M"), TEXT_PRIMARY), ("Bank", format!("{bank:.2}M"), if bank < 0.0 { RATING_LOW } else { TEXT_PRIMARY }), ("Deadline", self.fantasy_countdown(), if self.fantasy_stale() { RATING_MID } else { TEXT_PRIMARY })]);
         ui.add_space(8.0);
         self.fantasy_strip(ui, &xi);
@@ -431,7 +433,7 @@ impl App {
             if !official && self.fantasy.team.is_some() && ghost(ui, "Official team", lt()) {
                 if let (Some(s), Some(t)) = (self.fantasy.team_sheet.clone(), self.fantasy.team.clone()) {
                     fo::put_team(&mut self.fantasy.keep, &s, &t);
-                    self.fantasy.sub = None;
+                    (self.fantasy.sub, self.fantasy.note) = (None, None);
                     self.fantasy_save();
                 }
             }
@@ -717,23 +719,24 @@ impl App {
     }
 
     /// Why this player cannot be bought into the draft now. The short text fits the action block.
-    fn fantasy_no_buy(&self, draft: &[u64], bank: f64, p: &PlayerSeason) -> Option<(&'static str, String)> {
+    fn fantasy_no_buy(&self, draft: &[u64], bank: f64, p: &PlayerSeason) -> Option<(String, String)> {
         // somebody of the squad who was sold in the draft can always be kept
         if let Some(why) = self.fantasy_block(p).filter(|_| !self.fantasy.keep.squad.contains(&p.id)) {
-            return Some((if p.unavailable() { "out" } else { "no price" }, why));
+            return Some((if p.unavailable() { "out" } else { "no price" }.into(), why));
         }
         let of = |i: &u64| self.fantasy_player(*i);
         if draft.iter().filter_map(of).filter(|q| !p.club.is_empty() && q.club == p.club).count() >= fx::MAX_PER_CLUB {
-            return Some(("3 of this club", format!("already {} players of {}", fx::MAX_PER_CLUB, p.team)));
+            return Some(("3 of this club".into(), format!("already {} players of {}", fx::MAX_PER_CLUB, p.team)));
         }
         if draft.iter().filter_map(of).filter(|q| q.pos == p.pos).count() >= fx::SQUAD_MAX[p.pos.idx()] {
-            return Some(("position full", format!("{} {} at most, sell one first", fx::SQUAD_MAX[p.pos.idx()], p.pos.label())));
+            let pos = p.pos.label();
+            return Some((format!("sell a {pos}"), format!("{} {pos} at most: sell one first", fx::SQUAD_MAX[p.pos.idx()])));
         }
         if draft.len() >= fx::SQUAD_SIZE {
-            return Some(("sell first", format!("{} players already: sell one first", fx::SQUAD_SIZE)));
+            return Some(("sell first".into(), format!("{} players already: sell one first", fx::SQUAD_SIZE)));
         }
         if self.fantasy_price(p) > bank + 1e-6 {
-            return Some(("over budget", format!("costs {:.2}M, the bank holds {bank:.2}M", self.fantasy_price(p))));
+            return Some(("over budget".into(), format!("costs {:.2}M, the bank holds {bank:.2}M", self.fantasy_price(p))));
         }
         None
     }
@@ -900,7 +903,7 @@ impl App {
         });
         let ids = self.fantasy_market_ids(&draft, bank);
         ui.add_space(4.0);
-        ui.label(RichText::new(format!("{} players by {}{}", ids.len(), MARKET_SORTS[self.fantasy.market.sort].to_lowercase(), if self.fantasy.market.mine { ", my squad only" } else { "" })).font(body(12.5)).color(sub()));
+        ui.label(RichText::new(format!("{} by {}{}", many(ids.len(), "player"), MARKET_SORTS[self.fantasy.market.sort].to_lowercase(), if self.fantasy.market.mine { ", my squad only" } else { "" })).font(body(12.5)).color(sub()));
         self.fantasy_origin(ui);
         ui.add_space(6.0);
         if ids.is_empty() {
@@ -912,7 +915,7 @@ impl App {
                 return Block { icon: crate::icon::X, label: if squad.contains(&p.id) { "sell" } else { "take back" }.into(), col: RATING_LOW, on: true };
             }
             match s.fantasy_no_buy(d, bank, p) {
-                Some((t, _)) => Block { icon: "", label: t.into(), col: TEXT_MUTED, on: false },
+                Some((t, _)) => Block { icon: "", label: t, col: TEXT_MUTED, on: false },
                 None => Block { icon: crate::icon::PLUS, label: if squad.contains(&p.id) { "keep" } else { "buy" }.into(), col: ACCENT, on: true },
             }
         });
@@ -1014,7 +1017,7 @@ impl App {
                 if ghost(ui, "Reset", lt()) {
                     self.fantasy.market.reset();
                 }
-                if cta(ui, &format!("Show {n} player{}", if n == 1 { "" } else { "s" }), true) {
+                if cta(ui, &format!("Show {}", many(n, "player")), true) {
                     self.fantasy.market.open = false;
                 }
             });
@@ -1081,11 +1084,17 @@ impl App {
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             let price = p.price_m.map(|v| format!(" {v:.2}M")).unwrap_or_default();
+            // the same words and the same refusals as the market row
+            let no = if inn { None } else { self.fantasy_no_buy(&d, self.fantasy_bank(&d), &p) };
+            let word = if mine { "Keep" } else { "Buy" };
             if inn {
-                if ghost(ui, &format!("Sell{price}"), lt()) {
+                if ghost(ui, &format!("{}{price}", if mine { "Sell" } else { "Take back" }), lt()) {
                     self.fantasy_trade(id);
                 }
-            } else if cta(ui, &format!("Buy{price}"), true) {
+            } else if let Some((_, why)) = no {
+                cta(ui, word, false);
+                ui.add(egui::Label::new(RichText::new(why).font(body(12.5)).color(TEXT_SECONDARY)).wrap());
+            } else if cta(ui, &format!("{word}{price}"), true) {
                 self.fantasy_trade(id);
                 if self.fantasy_draft().contains(&id) {
                     self.toast = Some((format!("{} is in the transfers, not confirmed yet", p.short), self.now + 3.0));
@@ -1109,6 +1118,7 @@ impl App {
         if !had {
             self.fantasy.keep.stars.push(id);
         }
+        self.fantasy.note = None;
         self.fantasy_save();
     }
 

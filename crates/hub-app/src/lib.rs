@@ -557,8 +557,8 @@ impl App {
         self.data.take(f.data);
         self.relist(|lib| lib.entries = f.entries);
         if f.say && !self.data.task.lock().unwrap().running {
-            let total = self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0);
-            self.toast(ctx, &format!("League data updated: {total} matches"));
+            let have = self.data.count_line().unwrap_or_else(|| "no matches".into());
+            self.toast(ctx, &format!("League data updated: {have}"));
         }
         ctx.request_repaint();
     }

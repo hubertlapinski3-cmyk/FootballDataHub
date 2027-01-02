@@ -273,7 +273,7 @@ impl App {
         let list = self.data.match_list(self.data.league, &self.data.query);
         let rows: Vec<_> = list.iter().map(|(l, m)| (&cat.leagues[*l], &cat.leagues[*l].matches[*m])).collect();
         let busy = self.data.task.lock().unwrap().running;
-        ui.label(RichText::new(format!("{} {}, season {}{}", rows.len(), if rows.len() == 1 { "match" } else { "matches" }, cat.season, if busy { ", updating" } else { "" })).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{}, season {}{}", many(rows.len(), "league match"), cat.season, if busy { ", updating" } else { "" })).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(4.0);
         if rows.is_empty() {
             ui.label(RichText::new("No match fits this filter").font(body(13.0)).color(TEXT_SECONDARY));

@@ -185,7 +185,7 @@ impl App {
         let page = ui.data(|d| d.get_temp::<usize>(more)).unwrap_or(60);
         let shown = limit.unwrap_or(page).min(rows.len());
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("{} matches · season {}", rows.len(), cat.season)).font(body(12.0)).color(sub()));
+            ui.label(RichText::new(format!("{} · season {}", many(rows.len(), "league match"), cat.season)).font(body(12.0)).color(sub()));
             if running {
                 ui.label(RichText::new("· updating").font(body(12.0)).color(sub()));
             }
@@ -304,7 +304,7 @@ impl App {
             }
             ui.label(RichText::new(match have {
                 0 => "Get matches from WhoScored".to_string(),
-                n => format!("{n} matches on this phone"),
+                n => format!("{} on this phone", many(n, "league match")),
             }).font(semi(16.0)).color(fg()));
             let last = self.last_weekly().map(|d| format!("Last complete fetch {}. ", d.format("%a %-d %b"))).unwrap_or_default();
             ui.label(RichText::new(match have {
@@ -515,13 +515,14 @@ impl App {
                 });
             }
             let mac = self.data.mode == crate::data::MODE_MAC;
-            let (matches, players) = (self.data.catalog.as_ref().map(|c| c.total_matches()).unwrap_or(0), self.data.index.as_ref().map(|i| i.players.len()).unwrap_or(0));
+            let players = self.data.index.as_ref().map(|i| i.players.len()).unwrap_or(0);
+            let matches = self.data.count_line().unwrap_or_else(|| "No matches yet".into());
             ui.label(RichText::new(if mac {
                 format!("This {} fetches WhoScored with the Chrome that is installed, once a week or whenever you press the button. Everything stays in the app's data folder.", local_ingest::COMPUTER)
             } else {
                 "League data is collected every night by the job in your repository, which publishes a catalog of the Top 5 leagues and the Champions League (for the BVB tab) plus a season scouting index to the data-catalog branch. This device only downloads it: the repository is filled in above, so just add your GitHub token under Scrape relay. To use matches fetched on this computer, pick the other source.".to_string()
             }).font(body(12.0)).color(sub()));
-            ui.label(RichText::new(format!("{matches} matches · {players} league players cached")).font(semi(13.0)).color(fg()));
+            ui.label(RichText::new(format!("{matches} · {}", many(players, "league player"))).font(semi(13.0)).color(fg()));
             if t.running {
                 self.task_progress(ui, &t);
                 return;
@@ -638,7 +639,7 @@ impl App {
         let rows = self.data.leaderboard_order();
         let total = rows.len();
         ui.add_space(8.0);
-        ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} · {} · per 90", many(total, "player"), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(8.0);
         if rows.is_empty() {
             ui.label(RichText::new("No players match these filters").font(body(13.0)).color(TEXT_PRIMARY));
@@ -820,7 +821,7 @@ impl App {
         let table_w = ui.available_width();
         let rows = self.data.leaderboard_order();
         let total = rows.len();
-        ui.label(RichText::new(format!("{} players · {} · per 90", count(total), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
+        ui.label(RichText::new(format!("{} · {} · per 90", many(total, "player"), ix.season)).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
         if rows.is_empty() {
             ui.label(RichText::new("No players match these filters").font(body(13.0)).color(TEXT_PRIMARY));
