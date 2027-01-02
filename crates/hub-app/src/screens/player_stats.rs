@@ -1,7 +1,6 @@
 //! Tables > Players and Charts: season totals and per-90 figures of every player, split per league, as a table, a
 //! scatter plot of any two stats, a ranking and a league comparison.
 
-use super::stats_board::{nice, tick};
 use super::*;
 use crate::layout::Class;
 use egui::{pos2, Align2, Pos2, Rect, ScrollArea, Shape};
@@ -415,10 +414,14 @@ impl App {
             }
         });
         // the ranking follows the upright axis, so the list comes sorted by it
-        let (kept_sort, kept_desc) = (u.sort, u.desc);
+        let (kept_sort, kept_desc, kept_min) = (u.sort, u.desc, u.min);
         (u.sort, u.desc) = (u.y, true);
-        let rows = u.order(t, false);
-        (u.sort, u.desc) = (kept_sort, kept_desc);
+        // a share of two or three tries says nothing and would take the best corner
+        if stat(u.x).is_share() || stat(u.y).is_share() {
+            u.min = Some(u.min.unwrap_or(PER90_FLOOR));
+        }
+        let (rows, floor) = (u.order(t, false), u.floor());
+        (u.sort, u.desc, u.min) = (kept_sort, kept_desc, kept_min);
         let (sx, sy, per90) = (stat(u.x), stat(u.y), u.per90);
         ui.add_space(8.0);
         let q = u.query.trim().to_lowercase();
@@ -439,10 +442,11 @@ impl App {
         let split = self.data.p_ui.league.is_empty();
         let title = format!("{} against {}", axis_name(sy, per90), axis_name(sx, per90));
         section_title(ui, &title, true);
-        let about = if split { format!("{} players, one plot per league on the same scale", count(pts.len())) } else { format!("{} players · {}", count(pts.len()), pill_of(&self.data.p_ui.league)) };
-        ui.label(RichText::new(format!("{about} · dashed lines are the medians · tap a dot for the player")).font(body(12.0)).color(TEXT_SECONDARY));
+        let about = if split { format!("{} players, one plot per league, each on its own scale", count(pts.len())) } else { format!("{} players · {}", count(pts.len()), pill_of(&self.data.p_ui.league)) };
+        let about = if floor > 0.0 { format!("{about} · {floor:.0}+ minutes") } else { about };
+        ui.label(RichText::new(format!("{about} · best towards the top right · dashed lines are the medians · tap a dot for the player")).font(body(12.0)).color(TEXT_SECONDARY));
         ui.add_space(6.0);
-        let axes = Axes::of(&pts, sx, sy, per90);
+        let axes = |pts: &[Dot]| Axes::of(pts, sx, sy, per90);
         let picked = self.data.p_ui.picked.clone();
         let mut pick = None;
         if split {
@@ -456,14 +460,14 @@ impl App {
                         ui.allocate_ui_with_layout(Vec2::new(cw, 0.0), Layout::top_down(Align::Min), |ui| {
                             let own: Vec<Dot> = pts.iter().filter(|d| t.players[d.i].league == l.slug()).copied().collect();
                             ui.label(RichText::new(format!("{} · {}", l.name(), count(own.len()))).font(semi(13.0)).color(TEXT_PRIMARY));
-                            pick = scatter(ui, Vec2::new(cw, (cw * 0.8).min(340.0)), t, &own, &axes, &picked, 5).or(pick);
+                            pick = scatter(ui, Vec2::new(cw, (cw * 0.8).min(340.0)), t, &own, &axes(&own), &picked, 5).or(pick);
                         });
                     }
                 });
                 ui.add_space(10.0);
             }
         } else {
-            pick = scatter(ui, Vec2::new(w, if phone { w * 1.05 } else { (w * 0.52).min(620.0) }), t, &pts, &axes, &picked, if phone { 9 } else { 18 });
+            pick = scatter(ui, Vec2::new(w, if phone { w * 1.05 } else { (w * 0.52).min(620.0) }), t, &pts, &axes(&pts), &picked, if phone { 12 } else { 18 });
         }
         if let Some(i) = pick {
             let p = &t.players[i];
@@ -604,11 +608,9 @@ struct Dot {
     lit: bool,
 }
 
-/// Scale and wording of both axes, shared by every plot of a page.
+/// Scale and wording of both axes of a plot.
 struct Axes {
-    lo: [f32; 2],
-    hi: [f32; 2],
-    step: [f32; 2],
+    of: [pt::Axis; 2],
     share: [bool; 2],
     names: [String; 2],
     /// goals and expected goals: the line where both are equal means something
@@ -617,20 +619,26 @@ struct Axes {
 
 impl Axes {
     fn of(pts: &[Dot], sx: &Stat, sy: &Stat, per90: bool) -> Axes {
-        let (mut lo, mut hi, mut step) = ([0.0; 2], [1.0; 2], [1.0; 2]);
-        for k in 0..2 {
-            let max = pts.iter().map(|d| d.at[k]).fold(0.0, f32::max);
-            let min = pts.iter().map(|d| d.at[k]).fold(0.0, f32::min);
-            (_, step[k]) = nice((max - min).max(1e-3));
-            hi[k] = (max / step[k] - 1e-3).ceil().max(1.0) * step[k];
-            lo[k] = (min / step[k]).floor() * step[k];
-        }
+        let fit = |k: usize, s: &Stat| pt::Axis::fit(&pts.iter().map(|d| d.at[k] as f64).collect::<Vec<_>>(), s);
+        let mut of = [fit(0, sx), fit(1, sy)];
         let pair = (sx.label, sy.label);
         let equal = matches!(pair, ("xG", "Goals") | ("Goals", "xG") | ("xA (inferred)", "Assists") | ("Assists", "xA (inferred)"));
-        Axes { lo, hi, step, share: [sx.is_share(), sy.is_share()], names: [axis_name(sx, per90), axis_name(sy, per90)], equal }
+        // the line of equal figures is straight only when both axes stretch the same way
+        if equal {
+            let root = of.iter().any(|a| a.root);
+            of.iter_mut().for_each(|a| a.root = root);
+        }
+        let name = |s: &Stat| if s.fewer_is_better() { format!("{}, reversed: fewer is better", axis_name(s, per90)) } else { axis_name(s, per90) };
+        Axes { of, share: [sx.is_share(), sy.is_share()], names: [name(sx), name(sy)], equal }
     }
-    fn tick(&self, k: usize, v: f32) -> String {
-        if self.share[k] { format!("{:.0}%", v * 100.0) } else { tick(v, self.step[k]) }
+    /// The place in the plot, both from 0 to 1.
+    fn place(&self, at: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|k| self.of[k].at(at[k] as f64) as f32)
+    }
+    fn tick(&self, k: usize, v: f64) -> String {
+        if self.share[k] { return format!("{:.0}%", v * 100.0) }
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
     }
 }
 
@@ -640,34 +648,39 @@ fn scatter(ui: &mut Ui, size: Vec2, t: &PlayerTable, pts: &[Dot], ax: &Axes, pic
     let p = ui.painter_at(outer);
     p.rect_filled(outer, CARD_RADIUS as f32, BG_SURFACE);
     let r = Rect::from_min_max(outer.min + Vec2::new(46.0, 34.0), outer.max - Vec2::new(18.0, 46.0));
-    let at = |v: [f32; 2]| pos2(r.left() + (v[0] - ax.lo[0]) / (ax.hi[0] - ax.lo[0]) * r.width(), r.bottom() - (v[1] - ax.lo[1]) / (ax.hi[1] - ax.lo[1]) * r.height());
+    // room for the outermost dots and their names
+    let inner = r.shrink(14.0);
+    let at = |v: [f32; 2]| {
+        let [x, y] = ax.place(v);
+        pos2(inner.left() + x * inner.width(), inner.bottom() - y * inner.height())
+    };
     let grid = Stroke::new(1.0, BORDER_SUBTLE);
     for k in 0..2 {
-        let n = ((ax.hi[k] - ax.lo[k]) / ax.step[k]).round() as usize;
-        for i in 0..=n {
-            let v = ax.lo[k] + i as f32 * ax.step[k];
+        let gap = if k == 0 { 44.0 / inner.width() } else { 26.0 / inner.height() };
+        for v in ax.of[k].ticks(gap as f64) {
+            let c = at([v as f32; 2]);
             if k == 0 {
-                let x = at([v, ax.lo[1]]).x;
-                p.line_segment([pos2(x, r.top()), pos2(x, r.bottom())], grid);
-                p.text(pos2(x, r.bottom() + 11.0), Align2::CENTER_CENTER, ax.tick(0, v), body(11.0), TEXT_SECONDARY);
+                p.line_segment([pos2(c.x, r.top()), pos2(c.x, r.bottom())], grid);
+                p.text(pos2(c.x, r.bottom() + 11.0), Align2::CENTER_CENTER, ax.tick(0, v), body(11.0), TEXT_SECONDARY);
             } else {
-                let y = at([ax.lo[0], v]).y;
-                p.line_segment([pos2(r.left(), y), pos2(r.right(), y)], grid);
-                p.text(pos2(r.left() - 7.0, y), Align2::RIGHT_CENTER, ax.tick(1, v), body(11.0), TEXT_SECONDARY);
+                p.line_segment([pos2(r.left(), c.y), pos2(r.right(), c.y)], grid);
+                p.text(pos2(r.left() - 7.0, c.y), Align2::RIGHT_CENTER, ax.tick(1, v), body(11.0), TEXT_SECONDARY);
             }
         }
     }
     p.text(pos2(r.center().x, r.bottom() + 30.0), Align2::CENTER_CENTER, &ax.names[0], semi(12.0), TEXT_PRIMARY);
     p.text(pos2(outer.left() + 14.0, outer.top() + 16.0), Align2::LEFT_CENTER, &ax.names[1], semi(12.0), TEXT_PRIMARY);
     if ax.equal {
-        let (a, b) = (ax.lo[0].max(ax.lo[1]), ax.hi[0].min(ax.hi[1]));
-        p.line_segment([at([a, a]), at([b, b])], Stroke::new(1.0, TEXT_MUTED));
+        let (a, b) = (ax.of[0].lo.max(ax.of[1].lo) as f32, ax.of[0].hi.min(ax.of[1].hi) as f32);
+        if b > a {
+            p.line_segment([at([a, a]), at([b, b])], Stroke::new(1.0, TEXT_MUTED));
+        }
         p.text(pos2(outer.right() - 14.0, outer.top() + 16.0), Align2::RIGHT_CENTER, "above the line: more than expected", body(10.5), TEXT_SECONDARY);
     }
     for k in 0..2 {
         if let Some([_, m, _]) = pt::quartiles(pts.iter().map(|d| d.at[k] as f64).collect()) {
             let m = m as f32;
-            let line = if k == 0 { [pos2(at([m, 0.0]).x, r.top()), pos2(at([m, 0.0]).x, r.bottom())] } else { [pos2(r.left(), at([0.0, m]).y), pos2(r.right(), at([0.0, m]).y)] };
+            let line = if k == 0 { [pos2(at([m, m]).x, r.top()), pos2(at([m, m]).x, r.bottom())] } else { [pos2(r.left(), at([m, m]).y), pos2(r.right(), at([m, m]).y)] };
             p.extend(Shape::dashed_line(&line, Stroke::new(1.0, TEXT_MUTED), 5.0, 5.0));
         }
     }
@@ -686,17 +699,28 @@ fn scatter(ui: &mut Ui, size: Vec2, t: &PlayerTable, pts: &[Dot], ax: &Axes, pic
         p.circle_stroke(at(d.at), rad + 4.0, Stroke::new(1.5, TEXT_PRIMARY));
     }
     // names: the chosen ones, then those furthest out, where there is room
-    let out = |d: &Dot| (0..2).map(|k| (d.at[k] - ax.lo[k]) / (ax.hi[k] - ax.lo[k])).map(|v| v * v).sum::<f32>();
+    let out = |d: &Dot| ax.place(d.at).iter().map(|v| v * v).sum::<f32>();
     let mut order: Vec<&Dot> = pts.iter().collect();
     order.sort_by(|a, b| (is_picked(b), b.lit).cmp(&(is_picked(a), a.lit)).then(out(b).total_cmp(&out(a))));
-    let mut taken: Vec<Rect> = order.iter().take(names * 3).map(|d| Rect::from_center_size(at(d.at), Vec2::splat(rad * 1.8))).collect();
-    for d in order.into_iter().take(names) {
+    let mut taken: Vec<Rect> = order.iter().map(|d| Rect::from_center_size(at(d.at), Vec2::splat(rad * 1.6))).collect();
+    let mut left = names;
+    // many hits of a search leave room for the best players
+    let mut hits = 0;
+    order.retain(|d| {
+        hits += d.lit as usize;
+        !d.lit || hits <= names / 2
+    });
+    for d in order.into_iter().take(names * 3) {
+        if left == 0 {
+            break;
+        }
         let g = one_line(ui, &t.players[d.i].short, semi(11.0), TEXT_PRIMARY, 120.0);
         let (c, s, o) = (at(d.at), g.size(), rad + 3.0);
-        let spots = [Vec2::new(-s.x / 2.0, -o - s.y), Vec2::new(-s.x / 2.0, o), Vec2::new(o, -s.y / 2.0), Vec2::new(-o - s.x, -s.y / 2.0)];
+        let spots = [Vec2::new(-s.x / 2.0, -o - s.y), Vec2::new(-s.x / 2.0, o), Vec2::new(o, -s.y / 2.0), Vec2::new(-o - s.x, -s.y / 2.0), Vec2::new(rad, -o - s.y), Vec2::new(-rad - s.x, -o - s.y), Vec2::new(rad, o), Vec2::new(-rad - s.x, o)];
         if let Some(b) = spots.iter().map(|v| Rect::from_min_size(c + *v, s)).find(|b| r.expand(14.0).contains_rect(*b) && !taken.iter().any(|x| x.intersects(*b))) {
             p.galley(b.min, g, TEXT_PRIMARY);
-            taken.push(b);
+            taken.push(b.expand2(Vec2::new(4.0, 0.0)));
+            left -= 1;
         }
     }
     if let (Some(d), true) = (near, resp.hovered()) {

@@ -367,6 +367,11 @@ fn player_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     h.shot(&o("55c_charts_dense.png"), -3000.0);
     h.shot(&o("55d_charts_dense.png"), 300.0);
     h.app.data.p_ui.query.clear();
+    for (i, (x, y)) in [("Dispossessed", "Progressive actions"), ("Pass completion", "Passes"), ("Goals minus xG", "Shots")].into_iter().enumerate() {
+        (h.app.data.p_ui.x, h.app.data.p_ui.y) = (x, y);
+        h.shot(&o(&format!("55e_charts_{i}.png")), 300.0);
+    }
+    (h.app.data.p_ui.x, h.app.data.p_ui.y) = ("xG", "Goals");
     h.app.data.p_ui.league.clear();
     h.app.data.p_ui.per90 = true;
     h.shot(&o("56_charts_leagues.png"), 0.0);

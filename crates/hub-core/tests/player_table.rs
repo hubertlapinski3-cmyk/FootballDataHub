@@ -66,3 +66,32 @@ fn old_row_files_are_topped_up_without_a_download() {
     assert!(t.players.iter().filter_map(|p| Stat::of("Pass completion").unwrap().value(p, false)).all(|v| v <= 1.0));
     let _ = std::fs::remove_dir_all(&out);
 }
+
+/// The best players stand at the top right end whatever the stat, and the others do not crowd in a corner.
+#[test]
+fn an_axis_ends_at_the_best_player() {
+    let s = |l: &str| Stat::of(l).unwrap();
+    // goals: most players have none or one
+    let goals: Vec<f64> = (0..60).map(|i| [0.0, 0.0, 1.0, 1.0, 2.0, 3.0][i % 6]).chain([19.0, 27.0]).collect();
+    let a = pt::Axis::fit(&goals, s("Goals"));
+    assert!(a.root && a.at(27.0) == 1.0 && a.at(0.0) == 0.0);
+    assert!(a.at(1.0) > 0.15 && a.at(19.0) > 0.8);
+    let t = a.ticks(0.1);
+    assert!(t.iter().all(|v| v.fract() == 0.0) && t.contains(&0.0) && t.len() >= 4 && t.windows(2).all(|w| a.at(w[1]) - a.at(w[0]) >= 0.1 - 1e-9), "{t:?}");
+    // fewer is better: the axis is turned
+    let a = pt::Axis::fit(&[0.0, 4.0, 6.0, 9.0], s("Dribbled past"));
+    assert!(a.reversed && a.at(0.0) == 1.0 && a.at(9.0) == 0.0);
+    // a share: one odd low figure stays on the edge, the rest fills the plot
+    let pass: Vec<f64> = (0..40).map(|i| 0.75 + i as f64 * 0.005).chain([0.2]).collect();
+    let a = pt::Axis::fit(&pass, s("Pass completion"));
+    assert!(a.lo > 0.5 && a.at(0.2) == 0.0 && (a.at(0.945) - 1.0).abs() < 1e-9);
+    let t = a.ticks(0.1);
+    assert!(t.len() >= 3 && t.iter().all(|v| (a.lo - 1e-9..=a.hi + 1e-9).contains(v)), "{t:?}");
+    // below zero, all equal, nobody
+    let a = pt::Axis::fit(&[-3.0, -1.0, 0.5, 4.2], s("Goals minus xG"));
+    assert!(!a.root && a.at(-3.0) == 0.0 && a.at(4.2) == 1.0);
+    for v in [vec![2.0, 2.0], vec![0.0], vec![]] {
+        let a = pt::Axis::fit(&v, s("Goals"));
+        assert!(a.hi > a.lo && a.at(2.0).is_finite() && !a.ticks(0.1).is_empty());
+    }
+}

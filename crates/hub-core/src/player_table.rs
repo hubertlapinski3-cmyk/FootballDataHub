@@ -245,6 +245,10 @@ impl Stat {
     pub fn needs_extras(&self) -> bool {
         matches!(self.from, From::Extra(_) | From::ShareOf(..))
     }
+    /// Fewer is better: such an axis runs the other way round.
+    pub fn fewer_is_better(&self) -> bool {
+        matches!(self.label, "Dispossessed" | "Dribbled past" | "Yellow cards" | "Red cards")
+    }
     /// The figure of a player, `None` where it is not known or has nothing to be a share of.
     pub fn value(&self, p: &PlayerSeasonRow, per90: bool) -> Option<f64> {
         let m = |l: &str| metric_index(l).and_then(|i| p.sum.get(i)).map(|v| *v as f64);
@@ -281,4 +285,70 @@ pub fn quartiles(mut v: Vec<f64>) -> Option<[f64; 3]> {
         v[i] + (v[(i + 1).min(v.len() - 1)] - v[i]) * f
     };
     (!v.is_empty()).then(|| [at(0.25), at(0.5), at(0.75)])
+}
+
+/// An axis of the scatter plot, cut to the players shown: the best figure stands at the far end (right or top), the
+/// weakest at the near one. Where most players crowd at the low end, as with goals, a root scale gives them room.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Axis {
+    pub lo: f64,
+    pub hi: f64,
+    pub root: bool,
+    /// fewer is better
+    pub reversed: bool,
+    /// whole figures only, such as goals: no 1.5 on the scale
+    pub whole: bool,
+}
+
+impl Axis {
+    pub fn fit(v: &[f64], s: &Stat) -> Axis {
+        let (mut lo, mut hi) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
+        if !lo.is_finite() {
+            (lo, hi) = (0.0, 1.0);
+        }
+        // a share has a few odd low figures that would push all others into one corner: they stand on the edge instead
+        if let (true, Some([q1, _, q3])) = (s.is_share(), quartiles(v.to_vec())) {
+            lo = lo.max(q1 - 2.0 * (q3 - q1));
+        }
+        if hi - lo < 1e-6 {
+            (lo, hi) = (if lo >= 0.0 { (lo - 1.0).max(0.0) } else { lo - 1.0 }, hi + 1.0);
+        }
+        let mid = quartiles(v.to_vec()).map_or(0.5, |q| (q[1] - lo) / (hi - lo));
+        Axis { lo, hi, root: lo >= 0.0 && !s.is_share() && mid < 0.3, reversed: s.fewer_is_better(), whole: v.iter().all(|x| x.fract().abs() < 1e-6) }
+    }
+    /// The place from 0 (near end) to 1 (far end).
+    pub fn at(&self, v: f64) -> f64 {
+        let f = |v: f64| if self.root { v.max(0.0).sqrt() } else { v };
+        let t = (f(v.clamp(self.lo, self.hi)) - f(self.lo)) / (f(self.hi) - f(self.lo));
+        if self.reversed { 1.0 - t } else { t }
+    }
+    /// Round figures at least `gap` of the axis apart, the widest step first.
+    pub fn ticks(&self, gap: f64) -> Vec<f64> {
+        let mut out: Vec<f64> = vec![];
+        let top = (self.hi - self.lo).log10().ceil() as i32;
+        for (e, m) in (top - 3..=top).rev().flat_map(|e| [5.0, 2.0, 1.0].map(|m| (e, m))) {
+            let step = m * 10f64.powi(e);
+            if self.whole && step < 1.0 {
+                break;
+            }
+            let n = ((self.hi - self.lo) / step) as usize;
+            // an even row: an even scale keeps the finest step that fits whole
+            let row: Vec<f64> = (0..=n + 1).map(|i| ((self.lo / step - 1e-9).ceil() + i as f64) * step).filter(|v| *v <= self.hi + step * 1e-9).map(|v| (v * 1e6).round() / 1e6).collect();
+            if !self.root {
+                if row.windows(2).any(|w| (self.at(w[1]) - self.at(w[0])).abs() < gap) {
+                    break;
+                }
+                out = row;
+            } else {
+                // a fine step serves the low end only, where the scale is wide
+                for v in row.into_iter().filter(|v| *v <= step * 10.0) {
+                    if out.iter().all(|o| (self.at(*o) - self.at(v)).abs() >= gap) {
+                        out.push(v);
+                    }
+                }
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out
+    }
 }
