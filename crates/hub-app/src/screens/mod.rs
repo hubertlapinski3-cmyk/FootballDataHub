@@ -292,7 +292,7 @@ impl App {
             let c = if active { ON_PRIMARY } else { TEXT_SECONDARY };
             let cy = r.center().y - 10.0;
             icon::paint(ui.painter(), egui::pos2(r.center().x, cy), icon, 23.0, active, c);
-            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 18.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(11.0, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
+            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 18.0), egui::Align2::CENTER_CENTER, *label, egui::FontId::new(if unit < 44.0 { 10.0 } else { 11.0 }, if active { egui::FontFamily::Name("semibold".into()) } else { egui::FontFamily::Proportional }), c);
             if resp.clicked() && !active {
                 self.tab(target.clone());
             }
@@ -690,6 +690,13 @@ fn card_text_h() -> f32 {
 
 /// A galley that is never wider than `max_w`: the text is cut with an ellipsis instead of wrapping.
 fn one_line(ui: &Ui, text: &str, font: egui::FontId, col: Color32, max_w: f32) -> std::sync::Arc<egui::Galley> {
+    let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
+    if whole.size().x <= max_w {
+        return whole;
+    }
+    // enlarged text gives up some of its extra size before it loses letters
+    let mut font = font;
+    font.size *= (max_w / whole.size().x * 0.99).max(100.0 / text_scale_pct() as f32);
     let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
     if whole.size().x <= max_w {
         return whole;

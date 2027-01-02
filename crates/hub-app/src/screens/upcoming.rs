@@ -14,7 +14,9 @@ pub fn kickoff_text_in(iso: &str, offset: chrono::FixedOffset) -> String {
 
 /// Kick-off in this computer's time zone.
 pub fn kickoff_text(iso: &str) -> String {
-    kickoff_text_in(iso, *chrono::Local::now().offset())
+    // the offset of that day, not of today: the clocks may change in between
+    let offset = chrono::DateTime::parse_from_str(&iso.replace('Z', "+0000"), "%Y-%m-%dT%H:%M%z").map(|t| *t.with_timezone(&chrono::Local).offset());
+    kickoff_text_in(iso, offset.unwrap_or_else(|_| *chrono::Local::now().offset()))
 }
 
 impl App {

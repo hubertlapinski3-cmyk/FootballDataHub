@@ -141,12 +141,15 @@ impl PlayerStatsUi {
 /// A chooser that fills `w`.
 fn choose(ui: &mut Ui, id: &str, w: f32, now: &str, items: &[String]) -> Option<usize> {
     let mut hit = None;
-    egui::ComboBox::from_id_salt(id).truncate().width(w).height(360.0).selected_text(RichText::new(now).color(TEXT_PRIMARY)).show_ui(ui, |ui| {
-        for (i, l) in items.iter().enumerate() {
-            if ui.selectable_label(l == now, l).clicked() {
-                hit = Some(i);
+    // the cell holds a long label to `w`; the box itself would take all the room there is
+    ui.allocate_ui(Vec2::new(w, ui.spacing().interact_size.y), |ui| {
+        egui::ComboBox::from_id_salt(id).truncate().width(w).height(360.0).selected_text(RichText::new(now).color(TEXT_PRIMARY)).show_ui(ui, |ui| {
+            for (i, l) in items.iter().enumerate() {
+                if ui.selectable_label(l == now, l).clicked() {
+                    hit = Some(i);
+                }
             }
-        }
+        })
     });
     hit
 }
@@ -227,8 +230,10 @@ impl App {
                 choosers(ui, u, w);
             });
         } else {
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(280.0, 48.0), Layout::top_down(Align::Min), |ui| Self::search_box(ui, &mut u.query, "Player or club", true));
+            // a turned phone: the field gives way first, then the choosers wrap
+            let field = (ui.available_width() - 320.0 - 165.0 * text_scale_pct() as f32 / 100.0).clamp(160.0, 280.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.allocate_ui_with_layout(Vec2::new(field, 48.0), Layout::top_down(Align::Min), |ui| Self::search_box(ui, &mut u.query, "Player or club", true));
                 modes(ui, u);
                 choosers(ui, u, 150.0);
             });
@@ -403,16 +408,26 @@ impl App {
         }
         let all: Vec<&'static Stat> = pt::stats().filter(|s| usable(s.label)).collect();
         let labels: Vec<String> = all.iter().map(|s| s.label.to_string()).collect();
-        ui.horizontal(|ui| {
-            let w = ((ui.available_width() - 100.0) / 2.0).min(240.0);
-            for (name, id) in [("Across", "ps_ax"), ("Up", "ps_ay")] {
-                ui.label(RichText::new(name).font(semi(12.0)).color(TEXT_SECONDARY));
-                let now = if id == "ps_ax" { u.x } else { u.y };
-                if let Some(i) = choose(ui, id, w, now, &labels) {
-                    *(if id == "ps_ax" { &mut u.x } else { &mut u.y }) = all[i].label;
-                }
+        // larger text on a phone: the two axes go below each other
+        let (k, room) = (text_scale_pct() as f32 / 100.0, ui.available_width());
+        let stacked = k > 1.1 && room < 480.0;
+        let w = if stacked { room - 50.0 * k - 8.0 } else { ((room - 60.0 * k - 28.0) / 2.0).min(240.0) };
+        let mut axis = |ui: &mut Ui, name: &str, id: &str| {
+            ui.label(RichText::new(name).font(semi(12.0)).color(TEXT_SECONDARY));
+            let now = if id == "ps_ax" { u.x } else { u.y };
+            if let Some(i) = choose(ui, id, w, now, &labels) {
+                *(if id == "ps_ax" { &mut u.x } else { &mut u.y }) = all[i].label;
             }
-        });
+        };
+        if stacked {
+            ui.horizontal(|ui| axis(ui, "Across", "ps_ax"));
+            ui.horizontal(|ui| axis(ui, "Up", "ps_ay"));
+        } else {
+            ui.horizontal(|ui| {
+                axis(ui, "Across", "ps_ax");
+                axis(ui, "Up", "ps_ay");
+            });
+        }
         // the ranking follows the upright axis, so the list comes sorted by it
         let (kept_sort, kept_desc, kept_min) = (u.sort, u.desc, u.min);
         (u.sort, u.desc) = (u.y, true);
@@ -581,9 +596,9 @@ impl App {
         for (l, q, best) in sets {
             let (r, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
             let pa = ui.painter().clone();
-            pa.text(pos2(r.left() + 2.0, r.top() + 10.0), Align2::LEFT_CENTER, l.name(), semi(13.0), TEXT_PRIMARY);
+            let name = pa.text(pos2(r.left() + 2.0, r.top() + 10.0), Align2::LEFT_CENTER, l.name(), semi(13.0), TEXT_PRIMARY);
             let note = format!("median {} · {} {}", s.text(q[1], true), best.1, s.text(best.0, true));
-            let g = one_line(ui, &note, body(12.0), TEXT_SECONDARY, w - 130.0);
+            let g = one_line(ui, &note, body(12.0), TEXT_SECONDARY, (w - 130.0).min(r.right() - name.right() - 12.0));
             pa.galley(pos2(r.right() - g.size().x - 2.0, r.top() + 10.0 - g.size().y / 2.0), g, TEXT_SECONDARY);
             let (x0, x1, y) = (r.left() + 6.0, r.right() - 8.0, r.top() + 32.0);
             let at = |v: f64| x0 + ((v - lo) / (hi - lo).max(1e-9)) as f32 * (x1 - x0);
@@ -668,14 +683,16 @@ fn scatter(ui: &mut Ui, size: Vec2, t: &PlayerTable, pts: &[Dot], ax: &Axes, pic
             }
         }
     }
-    p.text(pos2(r.center().x, r.bottom() + 30.0), Align2::CENTER_CENTER, &ax.names[0], semi(12.0), TEXT_PRIMARY);
-    p.text(pos2(outer.left() + 14.0, outer.top() + 16.0), Align2::LEFT_CENTER, &ax.names[1], semi(12.0), TEXT_PRIMARY);
+    let g = one_line(ui, &ax.names[0], semi(12.0), TEXT_PRIMARY, outer.width() - 28.0);
+    p.galley(pos2(r.center().x.min(outer.right() - 14.0 - g.size().x / 2.0) - g.size().x / 2.0, r.bottom() + 30.0 - g.size().y / 2.0), g, TEXT_PRIMARY);
+    let name = p.text(pos2(outer.left() + 14.0, outer.top() + 16.0), Align2::LEFT_CENTER, &ax.names[1], semi(12.0), TEXT_PRIMARY);
     if ax.equal {
         let (a, b) = (ax.of[0].lo.max(ax.of[1].lo) as f32, ax.of[0].hi.min(ax.of[1].hi) as f32);
         if b > a {
             p.line_segment([at([a, a]), at([b, b])], Stroke::new(1.0, TEXT_MUTED));
         }
-        p.text(pos2(outer.right() - 14.0, outer.top() + 16.0), Align2::RIGHT_CENTER, "above the line: more than expected", body(10.5), TEXT_SECONDARY);
+        let g = one_line(ui, "above the line: more than expected", body(10.5), TEXT_SECONDARY, outer.right() - 14.0 - name.right() - 10.0);
+        p.galley(pos2(outer.right() - 14.0 - g.size().x, outer.top() + 16.0 - g.size().y / 2.0), g, TEXT_SECONDARY);
     }
     for k in 0..2 {
         if let Some([_, m, _]) = pt::quartiles(pts.iter().map(|d| d.at[k] as f64).collect()) {

@@ -761,7 +761,9 @@ pub fn top_bar(ui: &mut Ui, eyebrow: &str, title: &str) -> bool {
         let mut job = faded(title, head(size), TEXT_PRIMARY, TEXT_MUTED);
         job.wrap = egui::text::TextWrapping::truncate_at_width(w);
         let title_g = ui.painter().layout_job(job);
-        let over_g = ui.painter().layout_no_wrap(eyebrow.to_string(), body(over), TEXT_SECONDARY);
+        let mut job = egui::text::LayoutJob::simple_singleline(eyebrow.to_string(), body(over), TEXT_SECONDARY);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+        let over_g = ui.painter().layout_job(job);
         // the two lines sit close together: the condensed face carries a lot of empty line height
         let lap = size * 0.12;
         let top = r.center().y - (over_g.size().y + title_g.size().y - lap) / 2.0;
@@ -843,10 +845,10 @@ pub fn brand_mark(ui: &Ui, r: egui::Rect) {
 pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
     // larger text: a scrolling row of pills, which keeps its place in the page
     if text_scale_pct() > 125 {
-        return chip_row(ui, "tabs", labels, &|i| i == active);
+        return chip_row(ui, &labels.concat(), labels, &|i| i == active);
     }
     let mut hit = None;
-    egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels.len())).show(ui, |ui| {
+    egui::ScrollArea::horizontal().auto_shrink([false, true]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).id_salt(("tabs", labels)).show(ui, |ui| {
         // at normal text size the tabs share the width evenly, so every label fits; larger text scrolls
         let even = text_scale_pct() <= 125;
         let track_w = ui.available_width();
@@ -867,7 +869,7 @@ pub fn tab_row(ui: &mut Ui, labels: &[&str], active: usize) -> Option<usize> {
             // the cell is the button: its own padding would push four tabs out of a narrow panel
             row.spacing_mut().button_padding.x = 2.0;
             // one lime thumb that slides to the chosen tab
-            let x = glide(ui.ctx(), ui.scope_id().with(("thumb", labels.len())), active as f32, ARRIVE);
+            let x = glide(ui.ctx(), ui.scope_id().with(("thumb", labels)), active as f32, ARRIVE);
             let r = egui::Rect::from_min_size(egui::pos2(track.left() + 4.0 + x * cell, track.top() + 4.0), Vec2::new(cell - 4.0, h));
             ui.painter().rect_filled(r, h / 2.0, ACCENT);
         }
@@ -1031,7 +1033,7 @@ pub fn outcome_tiles(ui: &mut Ui, w: u32, d: u32, l: u32) {
     let parts: Vec<_> = [(w, "won", ACCENT, ON_SILVER), (d, "drawn", blend(ACCENT, BG_CONTROL, 38), TEXT_PRIMARY), (l, "lost", BG_CONTROL, TEXT_PRIMARY)].into_iter().filter(|p| p.0 > 0).collect();
     let gap = 4.0;
     // even one match in thirty keeps the room its label needs
-    let least = 78.0 * k;
+    let least = (78.0 * k).min((width - gap * (parts.len().max(1) - 1) as f32) / parts.len().max(1) as f32);
     let spare = (width - gap * (parts.len().max(1) - 1) as f32 - least * parts.len() as f32).max(0.0);
     let mut x = rect.left();
     for (v, label, fill, ink) in parts {
@@ -1040,7 +1042,7 @@ pub fn outcome_tiles(ui: &mut Ui, w: u32, d: u32, l: u32) {
         ui.painter().rect_filled(r, 12.0, fill);
         let mut job = egui::text::LayoutJob::default();
         job.append(&v.to_string(), 0.0, egui::TextFormat::simple(fig(19.0), ink));
-        job.append(label, 6.0, egui::TextFormat::simple(semi(13.0), ink));
+        job.append(&if pw < 78.0 * k { label[..1].to_uppercase() } else { label.to_string() }, 6.0, egui::TextFormat::simple(semi(13.0), ink));
         let g = ui.painter().layout_job(job);
         ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
         x += pw + gap;

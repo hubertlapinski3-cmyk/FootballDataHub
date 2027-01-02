@@ -649,8 +649,17 @@ impl App {
         card(false).show(ui, |ui| {
             let w = ui.available_width();
             ui.set_width(w);
+            let k = text_scale_pct() as f32 / 100.0;
+            let title = RichText::new(if two && w > 290.0 * k { "Momentum and chances" } else { "Momentum" }).font(semi(15.0)).color(TEXT_PRIMARY);
+            // the two names go below the title when they would run into it
+            let narrow = w < 210.0 * k;
+            if narrow {
+                ui.label(title.clone());
+            }
             ui.horizontal(|ui| {
-                ui.label(RichText::new(if two { "Momentum and chances" } else { "Momentum" }).font(semi(15.0)).color(TEXT_PRIMARY));
+                if !narrow {
+                    ui.label(title);
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (name, col) in [(&s.away_short, side_col(1)), (&s.home_short, side_col(0))] {
                         ui.label(RichText::new(name).font(body(12.0)).color(TEXT_SECONDARY));
@@ -702,7 +711,7 @@ impl App {
                 if cta(ui, "Match report", true) {
                     self.push(Screen::Report(m));
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ghost(ui, "Players", false) {
                         self.push(Screen::Players(m));
                     }
@@ -976,13 +985,16 @@ fn box_rows(ui: &mut Ui, s: &library::Summary) {
     ui.spacing_mut().item_spacing.y = 8.0;
     for side in [0usize, 1] {
         let (all, shot) = (s.teams[side].box_entries, s.teams[side].box_entries_shot);
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0 * k), Sense::hover());
+        let pct = if all > 0 { shot as f64 / all as f64 * 100.0 } else { 0.0 };
+        let text = one_line(ui, &format!("{all} entries, {shot} with a shot ({pct:.0}%)"), body(12.0), TEXT_SECONDARY, w);
+        // large text: the figures go under the name
+        let two = text.size().x > w * 0.6 - 8.0;
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, if two { 52.0 } else { 34.0 } * k), Sense::hover());
         let p = ui.painter().clone();
         let col = side_col(side);
         let name = one_line(ui, if side == 0 { &s.home_short } else { &s.away_short }, semi(12.0), TEXT_PRIMARY, w * 0.4);
         p.galley(r.min, name, TEXT_PRIMARY);
-        let pct = if all > 0 { shot as f64 / all as f64 * 100.0 } else { 0.0 };
-        p.text(r.right_top(), egui::Align2::RIGHT_TOP, format!("{all} entries, {shot} with a shot ({pct:.0}%)"), body(12.0), TEXT_SECONDARY);
+        p.galley(if two { egui::pos2(r.left(), r.top() + 18.0 * k) } else { egui::pos2(r.right() - text.size().x, r.top()) }, text, TEXT_SECONDARY);
         let bar = Rect::from_min_size(egui::pos2(r.left(), r.bottom() - 11.0), Vec2::new(w, 9.0));
         p.rect_filled(bar, 4.5, BG_BASE);
         for (n, a) in [(all, 90u8), (shot, 255)] {

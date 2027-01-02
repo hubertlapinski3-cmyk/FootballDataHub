@@ -234,7 +234,7 @@ impl App {
                     if let (Some(x), Some(xp)) = (xpts, xplace) {
                         chips.push(("xPts", format!("{x:.1} ({xp}{})", ordinal(xp))));
                     }
-                    let cols = if ui.available_width() < 560.0 { 3 } else { 6 };
+                    let cols = ((ui.available_width() / (108.0 * text_scale_pct() as f32 / 100.0)) as usize).clamp(1, 6);
                     for chunk in chips.chunks(cols) {
                         ui.horizontal(|ui| {
                             for (label, value) in chunk {
