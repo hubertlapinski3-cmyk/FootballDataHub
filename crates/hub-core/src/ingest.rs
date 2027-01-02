@@ -28,8 +28,9 @@ pub struct RowFile {
     pub rev: u32,
 }
 
-/// Bump when the rows gain a figure the season index needs. 1: VAEP by action family.
-pub const ROWS_REV: u32 = 1;
+/// Bump when the rows gain a figure the season index needs. 1: VAEP by action family. 2: the counts of
+/// `player_table::EXTRAS`, which come straight from the events: `top_up` adds them without a new analysis.
+pub const ROWS_REV: u32 = 2;
 
 #[derive(Debug, Clone)]
 pub struct IngestOptions {
@@ -164,10 +165,48 @@ pub fn stale(out: &Path) -> bool {
     }
     let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     // the last file `finalize` writes for the lists tells whether it got to its end
-    let lists = ["catalog.json", "scout_index.json", "team_matches.json"].map(|f| out.join(f));
+    let lists = ["catalog.json", "scout_index.json", "team_matches.json", crate::player_table::FILE].map(|f| out.join(f));
     let Some(made) = lists.iter().map(|f| time(f)).collect::<Option<Vec<_>>>().and_then(|v| v.into_iter().min()) else { return true };
     let whole = lists.iter().all(|f| std::fs::read(f).is_ok_and(|b| serde_json::from_slice::<serde::de::IgnoredAny>(&b).is_ok()));
     !whole || rows.iter().any(|f| time(f).is_some_and(|t| t > made))
+}
+
+/// Adds the figures of revision 2 to a row file of revision 1 from the packet beside it, without analysing the
+/// match again. True when the file was changed. The phone does this at start while a fetch may be running, so one
+/// file is handled at a time.
+fn top_up_one(l: League, key: &str, out: &Path) -> Result<bool> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = rows_path(out, l, key);
+    let Ok(mut rf) = serde_json::from_slice::<RowFile>(&std::fs::read(&path)?) else { return Ok(false) };
+    if rf.rev != 1 {
+        return Ok(false);
+    }
+    let extras = crate::player_table::extras_of(&read_packet(&out.join(packet_rel(l, key)))?);
+    for r in rf.rows.iter_mut() {
+        r.x = extras.get(&r.player_id).copied().unwrap_or_default().to_vec();
+    }
+    rf.rev = 2;
+    write_whole(&path, &serde_json::to_vec(&rf)?)?;
+    Ok(true)
+}
+
+/// `top_up_one` for every match under `out`. Returns how many files were changed; a match whose packet cannot be
+/// read keeps its old figures.
+pub fn top_up(out: &Path) -> usize {
+    let mut n = 0;
+    for l in League::COMPETITIONS {
+        let Ok(rd) = std::fs::read_dir(out.join("rows").join(l.slug())) else { continue };
+        for f in rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
+            let Some(key) = f.file_stem().and_then(|k| k.to_str()) else { continue };
+            match top_up_one(l, key, out) {
+                Ok(true) => n += 1,
+                Ok(false) => {}
+                Err(e) => eprintln!("{} keeps its old figures: {e:#}", f.display()),
+            }
+        }
+    }
+    n
 }
 
 /// Rebuilds a row file written by an older version from the packet next to it, calling `start` first.
@@ -185,6 +224,9 @@ fn refresh_rows(l: League, key: &str, out: &Path, start: &mut dyn FnMut()) -> Re
     };
     if h.rev >= ROWS_REV {
         return Ok(false);
+    }
+    if h.rev == 1 && top_up_one(l, key, out).unwrap_or(false) {
+        return Ok(true);
     }
     start();
     write_rows(&read_packet(&out.join(packet_rel(l, key)))?, h.entry, l, out)?;
@@ -307,6 +349,8 @@ pub fn finalize(out: &Path, season: &str, pool_minutes: f32) -> Result<(Catalog,
     let cat = build_catalog(season, &entries, &now);
     let mut idx = build_index(&rows, season, &now, pool_minutes);
     idx.evaluation = std::fs::read(out.join(EVAL_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    // before the catalog: the app reads everything again as soon as that one changes
+    write_whole(&out.join(crate::player_table::FILE), &serde_json::to_vec(&crate::player_table::build(&rows, season, &now))?)?;
     write_whole(&out.join("catalog.json"), &serde_json::to_vec(&cat)?)?;
     write_whole(&out.join("scout_index.json"), &serde_json::to_vec(&idx)?)?;
     let mut tm = TeamMatches { version: CATALOG_VERSION, season: season.into(), generated_at: now.clone(), rows: team_rows };

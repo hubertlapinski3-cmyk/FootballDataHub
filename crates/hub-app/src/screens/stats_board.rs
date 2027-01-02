@@ -278,13 +278,13 @@ fn man(p: &egui::Painter, c: Pos2, r: f32, col: Color32, n: u32, lit: bool) {
 }
 
 /// A round upper end for an axis and the step between its lines.
-fn nice(max: f32) -> (f32, f32) {
+pub(super) fn nice(max: f32) -> (f32, f32) {
     let raw = (max / 4.0).max(1e-6);
     let mag = 10f32.powf(raw.log10().floor());
     let step = [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().map(|s| s * mag).find(|s| *s >= raw * 0.999).unwrap_or(raw);
     ((max / step).ceil().max(1.0) * step, step)
 }
-fn tick(v: f32, step: f32) -> String {
+pub(super) fn tick(v: f32, step: f32) -> String {
     let d = if step >= 1.0 && step.fract() == 0.0 { 0 } else if step * 10.0 == (step * 10.0).round() { 1 } else { 2 };
     format!("{v:.d$}")
 }

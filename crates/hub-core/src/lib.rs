@@ -13,6 +13,7 @@ pub mod fantasy_official;
 pub mod feeds;
 pub mod definitions;
 pub mod catalog;
+pub mod player_table;
 pub mod derive;
 pub mod fonts;
 pub mod harvest;

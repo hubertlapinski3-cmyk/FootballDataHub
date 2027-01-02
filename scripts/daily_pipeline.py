@@ -45,7 +45,7 @@ DATA_BRANCH = "data-catalog"
 DEFAULT_REMOTE = "https://github.com/hubertlapinski3-cmyk/FootballDataHub.git"
 # what `matchhub ingest` writes for the app, and therefore what the data branch holds: the same
 # set the ingest-leagues workflow publishes from its work/data checkout
-PUBLISH_FILES = ("catalog.json", "scout_index.json", "team_matches.json")
+PUBLISH_FILES = ("catalog.json", "scout_index.json", "team_matches.json", "player_seasons.json")
 PUBLISH_GLOBS = ("scout_index_*.json",)
 PUBLISH_DIRS = ("matches", "rows")
 

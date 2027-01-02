@@ -63,7 +63,7 @@ fn the_bundled_models_carry_a_holdout_from_seasons_they_were_not_trained_on() {
 fn row(id: u64, game: usize, minutes: f64, xg90: f64) -> PlayerMatchRow {
     let mut m = vec![0.0; METRICS.len()];
     m[metric_index("xG").unwrap()] = xg90 * minutes / 90.0;
-    PlayerMatchRow { match_id: format!("m{game}"), league: "la-liga".into(), date: format!("2026-09-{:02}", game + 1), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes, m, avg_x: 0.0, avg_y: 0.0, actions: vec![] }
+    PlayerMatchRow { match_id: format!("m{game}"), league: "la-liga".into(), date: format!("2026-09-{:02}", game + 1), player_id: id, name: format!("P{id}"), short: format!("P{id}"), team: "T".into(), position: "FW".into(), role: Some(ScoutRole::FW), minutes, m, avg_x: 0.0, avg_y: 0.0, actions: vec![], x: vec![] }
 }
 
 #[test]

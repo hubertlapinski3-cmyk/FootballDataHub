@@ -188,6 +188,14 @@ Entity map: `scripts/build_entity_map.py` builds `scripts/data/entity_clubs.tsv.
 ## Tables, team seasons, BVB and season compare
 
 - League table (`screens/tables.rs`): one pill per Top 5 league, sortable columns (MP W D L GF GA GD Pts xG xGA xGD PPDA Tilt%), frozen club column with the stat columns scrolling sideways on narrow screens, zebra rows, hover BG_HOVER, GD and xGD in the rating colours, points in lime. A row opens the team season.
+- Tables has three pages: Clubs (the league table), Players and Charts (`screens/player_stats.rs`, figures from
+  `hub-core/src/player_table.rs`, file `player_seasons.json`). Players: one line per player and competition, season
+  totals or per 90, stat groups Attack, Passing, Defending, Goalkeeping and Cards, every heading sorts, the name column
+  and the heading stay in view, only the lines in view are drawn. Per 90 starts at 270 minutes, totals at any.
+  A count the stored matches do not have yet reads a dash or hides its column, never a zero.
+- Charts: a scatter of any two stats (one plot per league on a shared scale under All five), the fifteen best as bars,
+  and the middle half, median and best per league (always per 90). One series colour (SERIES_A); lime marks the searched
+  or tapped players only; solid diagonal where goals meet xG or assists meet xA; dashed lines are medians.
 - Team season: crest on its silver plate and place, serif club name, stat cards, a match log with W/D/L badges, and the aggregate boards (xG for and against by match, average positions of the squad) in the series colour of the side.
 - BVB tab (`screens/bvb.rs`): first-class nav destination in both layouts, built only from data the app
   already has. Dortmund hero (crest plate, form, league position/points, xG/xGA/xGD and xPts chips),

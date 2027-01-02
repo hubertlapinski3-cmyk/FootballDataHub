@@ -47,6 +47,10 @@ pub struct DataState {
     pub euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
     /// team rows of the season: league tables, team seasons, season comparison (`team_matches.json`)
     pub team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
+    /// season sums of every player, per league (`player_seasons.json`)
+    pub players: Option<Arc<matchhub::player_table::PlayerTable>>,
+    /// Tables: the Players and Charts pages
+    pub p_ui: crate::screens::PlayerStatsUi,
     /// ESPN fixtures and standings notes, FPL difficulty and availability: the last pull (`feeds.json`)
     pub feeds: Option<Arc<matchhub::feeds::Feeds>>,
     /// League table: competition (index into `League::TOP5`), sort column (`tables::COLUMNS`, `usize::MAX` = league order) and direction
@@ -100,15 +104,21 @@ pub struct SeasonData {
     index: Option<Arc<ScoutIndex>>,
     euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>>,
     team_rows: Option<Arc<matchhub::catalog::TeamMatches>>,
+    players: Option<Arc<matchhub::player_table::PlayerTable>>,
     feeds: Option<Arc<matchhub::feeds::Feeds>>,
 }
 
 impl SeasonData {
     pub fn read(store: &CatalogStore) -> SeasonData {
+        let index = store.load_scout().map(Arc::new);
+        let euro_index: std::collections::BTreeMap<League, Arc<ScoutIndex>> = [League::ChampionsLeague].iter().filter_map(|l| store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect();
+        // a data folder from before the player table: the scouting indexes hold most of it
+        let players = store.load_player_table().or_else(|| index.as_ref().map(|i| matchhub::player_table::from_indexes(std::iter::once(i).chain(euro_index.values()).map(|i| &**i))));
         SeasonData {
             catalog: store.load_catalog().map(Arc::new),
-            index: store.load_scout().map(Arc::new),
-            euro_index: [League::ChampionsLeague].iter().filter_map(|l| store.load_scout_competition(*l).map(|ix| (*l, Arc::new(ix)))).collect(),
+            index,
+            euro_index,
+            players: players.map(Arc::new),
             team_rows: store.load_team_matches_all().map(Arc::new),
             feeds: store.load_feeds().map(Arc::new),
         }
@@ -135,7 +145,7 @@ impl DataState {
     pub fn open(root: &std::path::Path, mode: &str) -> DataState {
         let mode = if mode == MODE_MAC { MODE_MAC } else { MODE_DOWNLOAD };
         let store = CatalogStore::new(&store_dir(root, mode));
-        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), days: Default::default(), scenes: Default::default(), team_scenes: Default::default(), log: Default::default() };
+        let mut d = DataState { root: root.to_path_buf(), mode: mode.to_string(), store, catalog: None, index: None, euro_index: Default::default(), team_rows: None, players: None, p_ui: Default::default(), feeds: None, t_league: 0, t_season: String::new(), t_sort: usize::MAX, t_desc: true, task: Default::default(), refresh_started: false, league: 0, query: String::new(), scout_on: false, s_league: 0, s_role: 0, s_min: 0, s_query: String::new(), s_sort: 0, s_desc: true, s_rows: 40, c_query: String::new(), today: None, catalog_stamp: None, board: Default::default(), tables: Default::default(), seasons: Default::default(), days: Default::default(), scenes: Default::default(), team_scenes: Default::default(), log: Default::default() };
         d.reload();
         d.catalog_stamp = d.catalog_mtime();
         d
@@ -165,7 +175,8 @@ impl DataState {
 
     /// Puts freshly read files in place and forgets everything worked out from the old ones.
     pub fn take(&mut self, d: SeasonData) {
-        (self.catalog, self.index, self.euro_index, self.team_rows, self.feeds) = (d.catalog, d.index, d.euro_index, d.team_rows, d.feeds);
+        (self.catalog, self.index, self.euro_index, self.team_rows, self.players, self.feeds) = (d.catalog, d.index, d.euro_index, d.team_rows, d.players, d.feeds);
+        self.p_ui.forget();
         self.scenes.clear();
         self.team_scenes.clear();
         self.log.replace(None);

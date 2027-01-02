@@ -18,6 +18,8 @@ mod scout;
 mod fantasy;
 mod fantasy_plan;
 mod tables;
+mod player_stats;
+pub use player_stats::PlayerStatsUi;
 mod upcoming;
 pub use bvb::BvbData;
 pub use fantasy::FantasyUi;

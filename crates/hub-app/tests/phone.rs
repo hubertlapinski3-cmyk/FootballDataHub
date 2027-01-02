@@ -127,10 +127,55 @@ fn damaged_and_interrupted_downloads_heal_without_fetching_the_rest_again() {
     assert_eq!(go(), 1);
     assert_eq!(listed(), 2);
     // closed before the lists were written
-    for f in ["catalog.json", "scout_index.json", "team_matches.json"] {
+    for f in ["catalog.json", "scout_index.json", "team_matches.json", "player_seasons.json"] {
         std::fs::remove_file(out.join(f)).unwrap();
     }
     assert!(phone_ingest::repair(&root).unwrap());
     assert_eq!(listed(), 2);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Tables > Players and Charts draw with the sample season, in every mode, and after the files were read again.
+#[test]
+fn player_tables_and_charts_draw() {
+    let root = std::env::temp_dir().join(format!("datahub_players_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("catalog")).unwrap();
+    for f in ["catalog.json", "scout_index.json", "scout_index_champions-league.json", "team_matches.json"] {
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hub-core/tests/fixtures/scout").join(f), root.join("catalog").join(f)).unwrap();
+    }
+    let ctx = egui::Context::default();
+    let mut app = hub_app::App::new(&ctx, root.clone());
+    app.data.refresh_started = true;
+    app.data.switch_mode("download");
+    app.data.refresh_started = true;
+    app.stack = vec![hub_app::Screen::Table];
+    let draw = |app: &mut hub_app::App, w: f32| {
+        for _ in 0..3 {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, 900.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.frame(ui));
+            out.textures_delta.clear();
+        }
+    };
+    // no player file here: the scouting indexes stand in, the Champions League apart from the leagues
+    let t = app.data.players.clone().unwrap();
+    assert!(t.players.iter().any(|p| p.league == "champions-league") && t.players.iter().any(|p| p.league == "bundesliga"));
+    for w in [412.0, 1400.0] {
+        for page in [1, 2] {
+            for league in ["", "bundesliga", "champions-league", "no-such-league"] {
+                for per90 in [false, true] {
+                    app.data.p_ui.page = page;
+                    app.data.p_ui.league = league.into();
+                    app.data.p_ui.per90 = per90;
+                    draw(&mut app, w);
+                }
+            }
+        }
+    }
+    let few = std::sync::Arc::make_mut(app.data.players.as_mut().unwrap());
+    few.players.truncate(1);
+    draw(&mut app, 412.0);
+    app.data.reload();
+    draw(&mut app, 412.0);
     let _ = std::fs::remove_dir_all(&root);
 }

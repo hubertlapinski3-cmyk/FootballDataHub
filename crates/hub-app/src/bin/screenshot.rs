@@ -127,7 +127,7 @@ impl Harness {
         };
         self.ctx.set_pixels_per_point(self.ppp);
         let app = &mut self.app;
-        let out = self.ctx.run_ui(input, |ui| app.frame(ui));
+        let mut out = self.ctx.run_ui(input, |ui| app.frame(ui));
         for (id, ds) in &out.textures_delta.set {
             for d in ds.iter() {
                 apply_delta(&mut self.texs, *id, d);
@@ -136,6 +136,7 @@ impl Harness {
         for id in &out.textures_delta.free {
             self.texs.remove(id);
         }
+        out.textures_delta.clear();
         self.ctx.tessellate(out.shapes, out.pixels_per_point)
     }
     /// Run frames until background rasterisation settles, then capture.
@@ -310,6 +311,68 @@ fn rename_dortmund(app: &mut App) {
     }
 }
 
+/// SHOT_PLAYERS=1: Tables > Players and Charts with the sample leagues. The counts the sample lacks are invented.
+fn player_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
+    use matchhub::player_table as pt;
+    h.app.data.feeds = None;
+    h.app.stack = vec![Screen::Home, Screen::Table];
+    h.app.data.p_ui.page = 1;
+    h.shot(&o("50_players_old_data.png"), 0.0);
+    let ps = std::sync::Arc::make_mut(h.app.data.players.as_mut().unwrap());
+    for (i, p) in ps.players.iter_mut().enumerate() {
+        let n = p.matches as f32;
+        let m = |l: &str| p.sum[matchhub::catalog::metric_index(l).unwrap()];
+        let v = ((i * 7) % 5) as f32;
+        p.extra = pt::EXTRAS.iter().map(|e| match *e {
+            "Assists" => (m("Inferred xA") * (0.6 + 0.2 * v)).round(),
+            "Shots on target" => (m("Shots") * 0.35).round().max(m("Goals")),
+            "Passes completed" => (m("Passes") * m("Completion")).round(),
+            "Take-ons tried" => (m("Take-ons won") * (1.4 + 0.2 * v)).round(),
+            "Aerials contested" => (m("Aerials won") * (1.5 + 0.2 * v)).round(),
+            "Yellow cards" => (v / 2.0).floor(),
+            "Red cards" => (i % 31 == 0) as u32 as f32,
+            _ => (n * (0.4 + 0.5 * v)).round(),
+        }).collect();
+    }
+    h.shot(&o("51_players_total.png"), 0.0);
+    h.shot(&o("52_players_scrolled.png"), 700.0);
+    h.app.data.p_ui.per90 = true;
+    h.app.data.p_ui.group = 2;
+    h.app.data.p_ui.sort = "Tackles won";
+    h.app.data.p_ui.league.clear();
+    h.shot(&o("53_players_all_per90.png"), 0.0);
+    h.app.data.p_ui.league = "bundesliga".into();
+    h.app.data.p_ui.page = 2;
+    h.app.data.p_ui.per90 = false;
+    let p = h.app.data.players.as_ref().unwrap().players.iter().filter(|p| p.league == "bundesliga").max_by(|a, b| a.sum[2].total_cmp(&b.sum[2])).map(|p| (p.league.clone(), p.id));
+    h.app.data.p_ui.picked = p;
+    h.shot(&o("54_charts.png"), 0.0);
+    h.shot(&o("55_charts_lower.png"), 800.0);
+    h.shot(&o("55b_charts_end.png"), 3000.0);
+    // as many players as a real league has
+    let ps = std::sync::Arc::make_mut(h.app.data.players.as_mut().unwrap());
+    let more: Vec<_> = (1..7u64).flat_map(|n| ps.players.iter().filter(|p| p.league == "bundesliga").enumerate().map(move |(i, p)| {
+        let mut q = p.clone();
+        q.id += n * 1_000_000;
+        let k = 0.4 + ((i as u64 * 13 + n * 29) % 37) as f32 / 12.0;
+        q.sum.iter_mut().for_each(|v| *v = *v * k);
+        q.sum[0] = (q.sum[2] * (0.5 + ((i as u64 + n) % 7) as f32 / 5.0)).round();
+        q
+    }).collect::<Vec<_>>()).collect();
+    ps.players.extend(more);
+    h.app.data.p_ui.picked = None;
+    h.app.data.p_ui.query = "okafor".into();
+    h.shot(&o("55c_charts_dense.png"), -3000.0);
+    h.shot(&o("55d_charts_dense.png"), 300.0);
+    h.app.data.p_ui.query.clear();
+    h.app.data.p_ui.league.clear();
+    h.app.data.p_ui.per90 = true;
+    h.shot(&o("56_charts_leagues.png"), 0.0);
+    h.app.data.p_ui.query = "zzz".into();
+    h.app.data.p_ui.page = 1;
+    h.shot(&o("57_players_none.png"), 0.0);
+}
+
 /// SHOT_PHONE=1: the Android version: before the first fetch, while it runs, after a stop, and the screens it has.
 fn phone_pages(h: &mut Harness, o: &dyn Fn(&str) -> String) {
     use hub_app::data::Task;
@@ -457,6 +520,10 @@ if pw.is_none() {
     // SHOT_CREATOR=1: just the action creator
     if std::env::var("SHOT_FANTASY").is_ok() {
         fantasy_pages(&mut h, &o);
+        return;
+    }
+    if std::env::var("SHOT_PLAYERS").is_ok() {
+        player_pages(&mut h, &o);
         return;
     }
     if std::env::var("SHOT_CREATOR").is_ok() {

@@ -71,7 +71,7 @@ Every Tuesday the app offers a weekly update that fetches the weekend matches (t
    until the match is three days old.
 3. `matchhub ingest` turns the raw files into packets, the catalog and the scouting indexes — incrementally:
    matches that already have a packet are skipped.
-4. Publish: `catalog.json`, the scouting indexes, `team_matches.json`, `matches/` and `rows/` are pushed to
+4. Publish: `catalog.json`, the scouting indexes, `team_matches.json`, `player_seasons.json`, `matches/` and `rows/` are pushed to
    the orphan `data-catalog` branch (commit only when something changed), which is what the phone downloads.
    Git uses this Mac's existing credentials. `--no-publish` skips it; an empty catalog is never published,
    and a publish failure exits non-zero while leaving the local catalog valid. A league whose fixtures

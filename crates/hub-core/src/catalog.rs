@@ -531,6 +531,9 @@ pub struct PlayerMatchRow {
     pub avg_x: f64,
     #[serde(default)]
     pub avg_y: f64,
+    /// aligned with `player_table::EXTRAS`; empty in rows written before revision 2
+    #[serde(default)]
+    pub x: Vec<f64>,
 }
 
 /// The earliest date any match or season may carry. Everything older is rejected at every entry point.
@@ -748,6 +751,7 @@ pub fn format_metric(label: &str, v: f64) -> String {
 }
 
 pub fn match_rows(m: &Match, a: &Analysis, league: League) -> Vec<PlayerMatchRow> {
+    let extras = crate::player_table::extras_of(m);
     a.players
         .iter()
         .filter(|p| p.minutes > 0.0)
@@ -769,6 +773,7 @@ pub fn match_rows(m: &Match, a: &Analysis, league: League) -> Vec<PlayerMatchRow
                 actions: p.actions.iter().map(|(n, v)| [*n as f64, (v * 1e5).round() / 1e5]).collect(),
                 avg_x: p.avg_x,
                 avg_y: p.avg_y,
+                x: extras.get(&p.id).copied().unwrap_or_default().to_vec(),
             })
         })
         .collect()
@@ -1106,6 +1111,10 @@ impl CatalogStore {
     fn competition_path(&self, l: League) -> PathBuf {
         self.dir.join(format!("scout_index_{}.json", l.slug()))
     }
+    /// Season sums of every player, per league (`player_seasons.json`).
+    pub fn load_player_table(&self) -> Option<crate::player_table::PlayerTable> {
+        serde_json::from_slice(&std::fs::read(self.dir.join(crate::player_table::FILE)).ok()?).ok()
+    }
     pub fn load_catalog(&self) -> Option<Catalog> {
         serde_json::from_slice(&std::fs::read(self.catalog_path()).ok()?).ok()
     }
@@ -1146,6 +1155,9 @@ impl CatalogStore {
         // team rows for league tables are optional too: an older data branch has none
         if let Some(t) = remote.fetch("team_matches.json", 60).ok().and_then(|b| serde_json::from_slice::<TeamMatches>(&b).ok()) {
             self.save_team_matches(&t)?;
+        }
+        if let Some(b) = remote.fetch(crate::player_table::FILE, 60).ok().filter(|b| serde_json::from_slice::<crate::player_table::PlayerTable>(b).is_ok()) {
+            std::fs::write(self.dir.join(crate::player_table::FILE), b)?;
         }
         // the UEFA competition indexes are optional: a repository that has none yet is not an error
         // only the Champions League index is fetched apart now (it feeds the BVB tab)

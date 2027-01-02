@@ -62,6 +62,7 @@ pub fn repair(root: &Path) -> Result<bool> {
     if !ingest::stale(&out) {
         return Ok(false);
     }
+    ingest::top_up(&out);
     make_lists(&out)?;
     Ok(true)
 }

@@ -76,7 +76,7 @@ impl App {
         self.data.team_rows.clone().filter(|t| !t.rows.is_empty())
     }
 
-    fn no_team_data(&mut self, ui: &mut Ui) {
+    pub(super) fn no_team_data(&mut self, ui: &mut Ui) {
         ui.add_space(24.0);
         card(true).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -125,6 +125,14 @@ impl App {
         egui::Frame::new().inner_margin(self.page()).show(ui, |ui| {
             if top_bar(ui, "League", "Tables") {
                 self.back();
+            }
+            ui.add_space(4.0);
+            if let Some(i) = tab_row(ui, &["Clubs", "Players", "Charts"], self.data.p_ui.page) {
+                self.data.p_ui.page = i;
+            }
+            ui.add_space(4.0);
+            if self.data.p_ui.page > 0 {
+                return self.player_stats_page(ui);
             }
             let Some(t) = self.team_data() else {
                 return self.no_team_data(ui);
